@@ -73,7 +73,7 @@ export const ANCIENT_DRAGON = {
   breath: { warningMs: 1_200, range: 12, halfAngle: Math.PI / 6 },
   slam: { warningMs: 1_500, radius: 4 },
   reward: {
-    contributionRatio: 0.01, xp: 1_200, goldMin: 100, goldMax: 160, sigils: 6,
+    contributionRatio: 0.01, xp: 250, goldMin: 100, goldMax: 160, sigils: 6,
     embers: 1, privateDropMs: 120_000,
     /** 达标者每人一份的锻造材料，缓解精铁矿等材料的瓶颈。 */
     materials: [{ item: 'refined_iron', count: 2 }, { item: 'rift_crystal', count: 3 }, { item: 'guard_bone', count: 3 }],
@@ -93,7 +93,20 @@ export function monsterDamage(kind: RegularMonsterKind, level: number): number {
 }
 
 export function monsterXp(level: number): number {
-  return 12 + 3 * Math.max(1, Math.floor(level));
+  const lv = Math.min(30, Math.floor(level));
+  return lv <= 5 ? 3 : lv <= 7 ? 4 : lv <= 9 ? 5 : lv - 4;
+}
+
+export const XP_SCALE = 1000;
+
+/** 贡献、等级差和组队加成全部算完再取千分之一，避免多人蹭伤害每次保底 1 点。 */
+export function monsterXpMilli(level: number, elite: boolean, playerLevel: number,
+  contribution = 1, partyBonus = 0): number {
+  const base = monsterXp(Math.min(level, playerLevel + 2));
+  const gap = playerLevel - level;
+  const scale = gap >= 7 ? 100 : gap >= 4 ? 500 : XP_SCALE;
+  return Math.round(base * scale * (elite ? 1.5 : 1) * (playerLevel <= 4 ? 2 : 1)
+    * Math.max(0, Math.min(1, contribution)) * (1 + partyBonus));
 }
 
 export type BossSkill = 'breath' | 'slam';
@@ -167,7 +180,7 @@ export function dragonStats(level: number) {
   const { maxHp, damage, breath, slam } = DRAGON_LEVEL_STATS[index]!;
   return {
     maxHp, damage, breath, slam,
-    xp: ANCIENT_DRAGON.reward.xp + step * 100,
+    xp: ANCIENT_DRAGON.reward.xp + index * 20,
     goldMin: ANCIENT_DRAGON.reward.goldMin + step * 10,
     goldMax: ANCIENT_DRAGON.reward.goldMax + step * 10,
   };

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultAppearance, ELITE_MONSTER_COUNT, emptyMap, generateMap, inStarterRegion, isWalkable, LEGACY_MAP_SIZE, MONSTER_COUNT,
   MONSTER_RESPAWN_MIN_MS, MONSTER_RESPAWN_MAX_MS,
-  MONSTERS, monsterPopulation, monsterXp, Pathfinder, questSnapshot, readQuestState,
+  MONSTERS, monsterPopulation, monsterXpMilli, Pathfinder, questSnapshot, readQuestState,
   MONSTER_HABITAT_RADIUS, REGULAR_MONSTER_KINDS, SAFE_ZONE_RADIUS, STARTER_HIGH_LEVEL_MARGIN, STARTER_MONSTERS,
   riverBank, Terrain, TICK_MS, totalXpForLevel, villagePositions, WILD_MONSTER_COUNT,
 } from '@mmo/shared';
@@ -166,7 +166,9 @@ describe('双村和外围怪物规划', () => {
     while (!world.getMonster(monsterId)!.dead && now < 5000) world.tick(now += TICK_MS);
     expect(world.getMonster(monsterId)!.dead).toBe(true);
     const killedAt = now;
-    expect(world.getPlayer(player)).toMatchObject({ xp: xp + monsterXp(point.level), quests: { storyCount: 1, active: [{ count: 1 }] } });
+    const milli = monsterXpMilli(point.level, false, 10);
+    expect(world.getPlayer(player)).toMatchObject({ xp: xp + Math.floor(milli / 1000),
+      quests: { xpRemainder: milli % 1000, storyCount: 1, active: [{ count: 1 }] } });
     for (let i = 0; i < 20; i++) world.tick(now += TICK_MS);
     expect(world.stats.hits).toBeGreaterThan(0);
     expect(world.stats.pickedUp).toBeGreaterThan(0);

@@ -43,11 +43,11 @@ describe('法师七阶武器', () => {
     expect(enhanced.interval).toBe(plain.interval);
   });
 
-  it('法师武器每级额外增加 1% 法伤，且受总上限约束', () => {
+  it('法师武器强化到 +10 共增加 10 个百分点法伤，且受总上限约束', () => {
     const map: EnhanceMap = { mainHand: 10 };
     const plain = combatStats({ mainHand: 'mage_staff_7' });
     const enhanced = combatStats({ mainHand: 'mage_staff_7' }, {}, map);
-    expect(enhanced.mage.spellPower).toBeGreaterThan(plain.mage.spellPower);
+    expect(enhanced.mage.spellPower - plain.mage.spellPower).toBeCloseTo(.1);
     expect(enhanced.mage.spellPower).toBeLessThanOrEqual(1);
   });
 

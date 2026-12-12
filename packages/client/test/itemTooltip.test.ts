@@ -1,7 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { buildItemTooltip, equipmentSlotTooltipRequest } from '../src/itemTooltip';
+import { buildItemTooltip, equipmentPreview, equipmentSlotTooltipRequest } from '../src/itemTooltip';
 
 describe('物品属性提示数据', () => {
+  it('同款只看背包详情，人物仍保留已穿戴的强化与符文', () => {
+    const gear = { mainHand: 'blade_5', offHand: 'shield_3' } as const;
+    const enhances = { mainHand: 8, offHand: 7 };
+    const affixes = { mainHand: [{ kind: 'critRate', tier: 2 } as const] };
+    const view = equipmentPreview(gear, affixes, enhances, { item: 'blade_5' });
+    expect(view).toEqual({ equipment: gear, affixes, enhances, slot: undefined });
+    expect(equipmentSlotTooltipRequest('mainHand', gear, 'blade_5', affixes, [], enhances, 0))
+      .toEqual({ item: 'blade_5', equipped: true, affixes: affixes.mainHand, enhance: 8 });
+    expect(buildItemTooltip({ item: 'blade_5' }, gear, 20, affixes, enhances))
+      .toMatchObject({ name: '霜星之刃', status: '已装备同款', comparisons: [] });
+  });
+
+  it('试穿只替换对应槽的强化与符文，双手装备清除副手预览，原始装备不变', () => {
+    const gear = { mainHand: 'blade_5', offHand: 'shield_3' } as const;
+    const enhances = { mainHand: 8, offHand: 7 };
+    const affixes = { offHand: [{ kind: 'thorns', tier: 2 } as const] };
+    const runes = [{ kind: 'lifesteal', tier: 1 } as const];
+    expect(equipmentSlotTooltipRequest('offHand', gear, 'blade_6', affixes, runes, enhances, 4))
+      .toEqual({ item: 'shield_3', equipped: true, affixes: affixes.offHand, enhance: 7 });
+    expect(equipmentSlotTooltipRequest('mainHand', gear, 'blade_6', affixes, runes, enhances, 4))
+      .toEqual({ item: 'blade_6', equipped: false, affixes: runes, enhance: 4 });
+    const preview = equipmentPreview(gear, affixes, enhances, { item: 'pistol_6' });
+    expect(preview).toEqual({ equipment: { mainHand: 'pistol_6' }, affixes: {}, enhances: {}, slot: 'mainHand' });
+    expect(gear.offHand).toBe('shield_3');
+    expect(enhances).toEqual({ mainHand: 8, offHand: 7 });
+    expect(affixes.offHand).toHaveLength(1);
+  });
+
+  it('攻击间隔对比可以看出 50 毫秒的变化', () => {
+    const view = buildItemTooltip({ item: 'dragon_pistol' }, { mainHand: 'pistol_7' }, 30);
+    expect(view.comparisons.find(c => c.label === '攻击间隔')).toMatchObject({
+      before: '0.85秒', after: '0.8秒', delta: '-0.05秒', tone: 'good',
+    });
+  });
   it('稀有与传奇武器明示附魔，传奇护甲只标品质和真实来源', () => {
     const blade = buildItemTooltip({ item: 'dragon_blade' });
     expect(blade).toMatchObject({ quality: 'legendary', meta: '传奇 · 8 阶 · 主手', description: '南境桥远古巨龙专属战利品。' });
@@ -36,6 +70,7 @@ describe('物品属性提示数据', () => {
     expect(model.stats).toEqual([
       { label: '攻击力', value: '+21' },
       { label: '攻击间隔', value: '1.1 秒' },
+      { label: '需求等级', value: '5 级' },
     ]);
     expect(model.comparisons.find(row => row.label === '攻击力')).toMatchObject({ tone: 'good' });
     expect(model.comparisons.find(row => row.label === '攻击间隔')).toMatchObject({
@@ -105,4 +140,13 @@ describe('物品属性提示数据', () => {
     });
     expect(equipmentSlotTooltipRequest('head', equipment, 'potion')).toBeNull();
   });
+});
+
+it('装备门槛变红时仍能预览属性，法伤保留半个百分点', () => {
+  const item = { item: 'mage_staff_5' as const, enhance: 5 };
+  const low = buildItemTooltip(item, {}, 19);
+  expect(low.stats).toContainEqual({ label: '需求等级', value: '20 级', tone: 'bad' });
+  expect(low.stats).toContainEqual({ label: '法术伤害', value: '+14.5%' });
+  expect(low.comparisons.find(c => c.label === '法术伤害')?.after).toBe('14.5%');
+  expect(buildItemTooltip(item, {}, 20).stats).toContainEqual({ label: '需求等级', value: '20 级' });
 });

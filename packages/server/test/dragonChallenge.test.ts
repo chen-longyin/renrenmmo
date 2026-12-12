@@ -43,8 +43,8 @@ describe('中桥巨龙挑战', () => {
     expect(dragonLevelFor([22, 24, 21, 23, 20, 10, 3])).toBe(22);
     expect(dragonLevelFor([30, 30, 30, 30, 30, 30])).toBe(30);
     expect(dragonLevelFor([35, 40])).toBe(30);
-    expect(dragonStats(20)).toEqual({ maxHp: 78_000, damage: 40, breath: 55, slam: 60, xp: 1200, goldMin: 100, goldMax: 160 });
-    expect(dragonStats(30)).toEqual({ maxHp: 110_000, damage: 50, breath: 65, slam: 70, xp: 2200, goldMin: 200, goldMax: 260 });
+    expect(dragonStats(20)).toEqual({ maxHp: 78_000, damage: 40, breath: 55, slam: 60, xp: 250, goldMin: 100, goldMax: 160 });
+    expect(dragonStats(30)).toEqual({ maxHp: 110_000, damage: 50, breath: 65, slam: 70, xp: 450, goldMin: 200, goldMax: 260 });
     expect(ANCIENT_DRAGON.reward.materials).toEqual([
       { item: 'refined_iron', count: 2 }, { item: 'rift_crystal', count: 3 }, { item: 'guard_bone', count: 3 },
     ]);
@@ -78,7 +78,7 @@ describe('中桥巨龙挑战', () => {
     const rolls = [.99, 0, .9999];
     const battle = dragon.finish(now, () => rolls.shift()!, id => id === 11 ? true : undefined, wall, noThreat);
     expect(battle.rewards.map(r => [r.characterId, r.xp, r.gold, r.story])).toEqual([
-      [11, 1200, 100, true], [22, 1200, 160, true],
+      [11, 250, 100, true], [22, 250, 160, true],
     ]);
     expect(battle.rewards.every(r => r.equipment === undefined)).toBe(true);
     expect(battle.equipment).toBe('pistol_5');
@@ -158,7 +158,7 @@ describe('中桥巨龙挑战', () => {
     expect(keptItems.refined_iron).toBe(rewardItems.refined_iron);
     expect(keptItems.gold).toBe((rewardItems.gold ?? 0) - 10);
     expect(keptItems.battle_sigil).toBe((rewardItems.battle_sigil ?? 0) - 1);
-    expect(writes[0][1]).toMatchObject({ xp: 1200, quests: { storyCount: 1 } });
+    expect(writes[0][1]).toMatchObject({ xp: 250, quests: { storyCount: 1 } });
     expect(conn.messages.some(m => m.t === 'inv' || m.t === 'progression' || m.t === 'quests')).toBe(false);
     expect(conn.messages).toContainEqual({ t: 'bossStatus', status: { level: 20, defeats: 0, phase: 'settling' } });
     world.tick(nextSpawnAt - 1);
@@ -171,7 +171,7 @@ describe('中桥巨龙挑战', () => {
     expect(gear.partyEligibleIds).toEqual([4]);
     expect(gear.reservedFor?.characterId).toBe(4);
     writes[0][3]('reward', now + 2);
-    expect(conn.messages).toContainEqual(expect.objectContaining({ t: 'progression', xp: 1200 }));
+    expect(conn.messages).toContainEqual(expect.objectContaining({ t: 'progression', xp: 250 }));
     writes[1][3]('death', now + 3);
     expect(world.getPlayer(playerId)!.items).toEqual(keptItems);
 
@@ -449,7 +449,7 @@ describe('中桥巨龙挑战', () => {
     const last = world.join('末击者', connection(), 0, boss, undefined, {}, null, profile(102));
     world['dealDamage'](world['players'].get(last)!, boss, 20_000, now);
     // 末击者的溢出伤害不算贡献，但他在场且仇恨占比达到达标线，同样达标。
-    expect(saved.rewards).toMatchObject([{ characterId: 101, story: true, xp: 1200 }, { characterId: 102, xp: 1200 }]);
+    expect(saved.rewards).toMatchObject([{ characterId: 101, story: true, xp: 250 }, { characterId: 102, xp: 250 }]);
     expect(saved.equipment).toBe('blade_5');
     // 装备落地：没有队伍时归属人按伤害和仇恨加权抽，名单是本场达标者。
     const gear = [...world['persistentDrops']].find(drop => drop.item === 'blade_5')!;
@@ -482,7 +482,7 @@ describe('中桥巨龙挑战', () => {
     world.disconnect(id);
     expect(world.canLeave(id, now)).toBe(false);
     world['dealDamage'](world['players'].get(other)!, boss, 1, now);
-    expect(world['dragon'].pending(101)).toMatchObject([{ characterId: 101, xp: 1200 }]);
+    expect(world['dragon'].pending(101)).toMatchObject([{ characterId: 101, xp: 250 }]);
     // 装备随场次原子落库，确认后无需挂到在线队友的背包事务上。
     expect(writes.map(([, , change]) => change.kind)).toEqual(['dragon']);
     expect(world.getPlayer(id)).toMatchObject({ items: stock, xp: 0, quests: { storyCount: 0 } });
@@ -505,7 +505,7 @@ describe('中桥巨龙挑战', () => {
     world.disconnect(id);
     world.reconnect(id, conn, loginAt + 1);
     const claim = writes.filter(([, , change]) => change.kind === 'dragon').at(-1)!;
-    expect(claim[1]).toMatchObject({ xp: 1200, quests: { storyCount: 1 } });
+    expect(claim[1]).toMatchObject({ xp: 250, quests: { storyCount: 1 } });
     expect(world.dropCount).toBe(route === '留场重连' ? 1 : 0);
     const settledAt = loginAt + 10;
     claim[3]('reward', settledAt);

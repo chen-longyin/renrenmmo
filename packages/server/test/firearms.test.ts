@@ -95,10 +95,10 @@ describe('权威手枪战斗', () => {
     world.tick(1999);
     expect(hits(gunner.messages, gunner.id)).toHaveLength(0);
     world.tick(2000);
-    expect(world.getPlayer(target.id)?.hp).toBe(80);
+    expect(world.getPlayer(target.id)?.hp).toBe(79);
     expect(ammunition(gunner.messages)).toEqual({ rounds: 7, reloadUntil: null });
     expect(hits(gunner.messages, gunner.id)).toEqual([
-      { t: 'hit', from: gunner.id, to: target.id, damage: 20,
+      { t: 'hit', from: gunner.id, to: target.id, damage: 21,
         shot: { origin: { x: 80.5, z: 80.5 }, target: { x: 90.5, z: 80.5 }, interval: 800 } },
     ]);
     expect(target.messages.filter(m => m.t === 'firearmState')).toHaveLength(1);
@@ -152,7 +152,7 @@ describe('权威手枪战斗', () => {
     expect(ammunition(gunner.messages)).toEqual({ rounds: 0, reloadUntil: 2000 });
     expect(world.reload(gunner.id, 1000)).toBe(false);
     world.tick(2000);
-    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 16 }]);
+    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 17 }]);
     expect(ammunition(gunner.messages)).toEqual({ rounds: 7, reloadUntil: null });
   });
 
@@ -164,7 +164,7 @@ describe('权威手枪战斗', () => {
     expect(world.moveTo(gunner.id, 80.5, 90.5, 2100)).toBe(true);
     world.tick(2800);
     expect(requests).toHaveLength(1);
-    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 20 }, { damage: 20 }]);
+    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 21 }, { damage: 21 }]);
     expect(world.reload(gunner.id, 2800)).toBe(false);
     requests[0].finish();
     expect(world.reload(gunner.id, 3000)).toBe(false);

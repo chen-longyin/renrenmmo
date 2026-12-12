@@ -36,3 +36,14 @@ describe('背包右键操作', () => {
       .toMatchObject({ id: 'unequip', enabled: false, reason: '背包已满' });
   });
 });
+
+it('未达等级仍可查看和整理，升级后右键立即允许穿戴，职业限制保持', () => {
+  const options = { bag: { gold: 0, slots: [{ item: 'blade_5' as const, count: 1 }] },
+    gear: {}, item: 'blade_5' as const, alive: true, canUse: false, trading: false };
+  const locked = itemContextActions({ ...options, level: 19 });
+  expect(locked[0]).toMatchObject({ id: 'equip', enabled: false, reason: '需要 20 级' });
+  expect(locked.find(a => a.id === 'detail')?.enabled).toBe(true);
+  expect(locked.find(a => a.id === 'move')?.enabled).toBe(true);
+  expect(itemContextActions({ ...options, level: 20 })[0].enabled).toBe(true);
+  expect(itemContextActions({ ...options, level: 30, classId: 'mage' })[0].enabled).toBe(false);
+});

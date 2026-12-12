@@ -175,7 +175,7 @@ export class StoryDialog {
     } else if (this.mode === 'mentor' && clue && !state.storyAccepted) {
       this.action.textContent = '接下任务'; this.action.onclick = () => this.submit({ t: 'storyAccept', chapter: this.chapter });
     } else if (this.mode === 'mentor' && storyReady(state)) {
-      this.action.textContent = `交付任务 · ${chapter.xp} 经验`;
+      this.action.textContent = `交付任务 · ${state.storyXp} 经验`;
       this.action.onclick = () => this.submit({ t: 'storyClaim', chapter: this.chapter });
     } else {
       this.action.textContent = '继续冒险'; this.action.onclick = () => this.close();

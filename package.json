@@ -22,6 +22,7 @@
     "test": "vitest run",
     "typecheck": "pnpm -r typecheck",
     "bots": "pnpm --filter @mmo/server bots",
+    "balance": "pnpm --filter @mmo/server balance",
     "capacity": "pnpm --filter @mmo/server capacity",
     "preview": "pnpm build && pnpm --filter @mmo/server preview"
   },

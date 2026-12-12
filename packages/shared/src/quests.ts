@@ -1,7 +1,7 @@
 import type { ItemId } from './items';
 import type { GameMap } from './map';
 import type { MonsterKind, RegularMonsterKind } from './monsters';
-import { MONSTERS, REGULAR_MONSTER_KINDS } from './monsters';
+import { MONSTERS, REGULAR_MONSTER_KINDS, XP_SCALE } from './monsters';
 import type { Point } from './pathfinding';
 import { MAX_LEVEL, xpForNextLevel } from './progression';
 import type { Faction } from './villages';
@@ -27,23 +27,40 @@ export interface StoryChapter {
 }
 
 export const STORY_CHAPTERS: readonly StoryChapter[] = [
-  { target: 'wolf', count: 8, xp: 600 },
-  { target: 'slime', count: 10, xp: 900 },
-  { target: 'mushroom', count: 12, xp: 1_400 },
-  { target: 'bull', count: 14, xp: 2_200 },
-  { target: 'ghost', count: 16, xp: 3_000 },
-  { target: 'skullGhost', count: 18, xp: 3_800 },
-  { target: 'demon', count: 20, xp: 4_800 },
-  { target: 'ancientDragon', count: 1, xp: 3_200 },
+  { target: 'wolf', count: 8, xp: 700 },
+  { target: 'slime', count: 10, xp: 950 },
+  { target: 'mushroom', count: 12, xp: 300 },
+  { target: 'bull', count: 14, xp: 1_100 },
+  { target: 'ghost', count: 16, xp: 1_300 },
+  { target: 'skullGhost', count: 18, xp: 1_500 },
+  { target: 'demon', count: 20, xp: 1_900 },
+  { target: 'ancientDragon', count: 1, xp: 2_200 },
 ] as const;
+
+const LEGACY_STORY_XP = [600, 900, 1_400, 2_200, 3_000, 3_800, 4_800, 3_200];
+
+export function storyXp(state: Pick<QuestState, 'storyChapter' | 'legacyStory'>): number {
+  const chapter = state.storyChapter;
+  return (state.legacyStory === chapter ? LEGACY_STORY_XP[chapter] : STORY_CHAPTERS[chapter]?.xp) ?? 0;
+}
 
 export type ContractKind = 'hunt' | 'patrol' | 'supply';
 export type ContractDifficulty = 'easy' | 'normal' | 'hard';
 
-const DIFFICULTY = {
-  easy: { required: 12, patrol: 2, supply: 2, xp: 0.12, gold: 30, sigils: 2 },
-  normal: { required: 18, patrol: 3, supply: 3, xp: 0.18, gold: 60, sigils: 3 },
-  hard: { required: 24, patrol: 4, supply: 4, xp: 0.25, gold: 100, sigils: 5 },
+const CONTRACT_XP = {
+  hunt: { easy: .015, normal: .020, hard: .025 },
+  patrol: { easy: .006, normal: .010, hard: .014 },
+  supply: { easy: .002, normal: .005, hard: .008 },
+};
+
+export function contractXp(kind: ContractKind, difficulty: ContractDifficulty, level: number): number {
+  return Math.max(1, Math.round(xpForNextLevel(level) * CONTRACT_XP[kind][difficulty]));
+}
+
+export const CONTRACT_DIFFICULTIES = {
+  easy: { required: 12, patrol: 2, supply: 2, legacyXp: 0.12, gold: 30, sigils: 2 },
+  normal: { required: 18, patrol: 3, supply: 3, legacyXp: 0.18, gold: 60, sigils: 3 },
+  hard: { required: 24, patrol: 4, supply: 4, legacyXp: 0.25, gold: 100, sigils: 5 },
 } as const;
 
 const SLOT_KINDS: readonly ContractKind[] = ['hunt', 'hunt', 'patrol', 'patrol', 'supply'];
@@ -65,6 +82,7 @@ export interface ContractOffer {
 }
 
 export interface ContractProgress {
+  legacyReward?: true;
   offerId: number;
   slot: number;
   count: number;
@@ -72,6 +90,9 @@ export interface ContractProgress {
 }
 
 export interface QuestState {
+  rewardVersion: 1;
+  xpRemainder: number;
+  legacyStory?: number;
   mageInitiationClaimed?: boolean;
   storyChapter: number;
   storyCount: number;
@@ -86,7 +107,8 @@ export interface QuestState {
   weekly: WeeklyState;
 }
 
-export interface QuestSnapshot extends Omit<QuestState, 'weekly'> {
+export interface QuestSnapshot extends Omit<QuestState, 'weekly' | 'rewardVersion' | 'xpRemainder' | 'legacyStory'> {
+  storyXp: number;
   weekly: WeeklySnapshot;
   offers: ContractOffer[];
 }
@@ -102,6 +124,8 @@ function tuple(value: unknown, min: number, max: number, fallback: number): [num
 
 export function readQuestState(value: unknown, level: number, now = Date.now()): QuestState {
   const input = value && typeof value === 'object' ? value as Partial<QuestState> : {};
+  // 版本标记随角色的任务 JSON 保存，反复清洗同一存档不能再次更换任务编号。
+  const upgrade = input.rewardVersion === undefined;
   const storyChapter = safeInt(input.storyChapter, 0, STORY_CHAPTERS.length, 0);
   const story = STORY_CHAPTERS[storyChapter];
   const storyCount = story ? safeInt(input.storyCount, 0, story.count, 0) : 0;
@@ -127,16 +151,28 @@ export function readQuestState(value: unknown, level: number, now = Date.now()):
       const visited = Array.isArray(p.visited)
         ? PATROL_SITE_IDS.filter((id) => p.visited?.includes(id)).slice(0, PATROL_SITE_IDS.length)
         : undefined;
-      active.push({ offerId: expected, slot, count: safeInt(p.count, 0, 1_000_000, 0), ...(visited ? { visited } : {}) });
+      active.push({ offerId: expected, slot, ...(upgrade || p.legacyReward === true ? { legacyReward: true } : {}),
+        count: safeInt(p.count, 0, 1_000_000, 0), ...(visited ? { visited } : {}) });
     }
   }
-  return { ...(input.mageInitiationClaimed === true ? { mageInitiationClaimed: true } : {}),
+  if (upgrade && Array.isArray(input.contractRevisions)) {
+    for (let slot = 0; slot < CONTRACT_SLOTS; slot++) {
+      if (active.some(entry => entry.slot === slot)) continue;
+      contractRevisions[slot] = Math.min(MAX_CONTRACT_REVISION, contractRevisions[slot] + 1);
+      contractVariants[slot] = 0;
+    }
+  }
+  // 第三章起自动接令，已经进入该章即保留旧奖。空白新档尚未接令。
+  const keepStory = story && (upgrade ? storyAccepted || storyCount > 0 || !clue : input.legacyStory === storyChapter);
+  return { rewardVersion: 1, ...(keepStory ? { legacyStory: storyChapter } : {}),
+    xpRemainder: level >= MAX_LEVEL ? 0 : safeInt(input.xpRemainder, 0, XP_SCALE - 1, 0),
+    ...(input.mageInitiationClaimed === true ? { mageInitiationClaimed: true } : {}),
     storyChapter, storyCount, storyVersion: 1, storyAccepted, storyClues,
     contractRevisions, contractLevels, contractVariants, active,
-    weekly: readWeeklyState(input.weekly, level, now) };
+    weekly: readWeeklyState(input.weekly, level, now, upgrade) };
 }
 
-export function storyReady(state: QuestState): boolean {
+export function storyReady(state: Pick<QuestState, 'storyChapter' | 'storyCount' | 'storyAccepted' | 'storyClues'>): boolean {
   const chapter = STORY_CHAPTERS[state.storyChapter], clue = storyClue(state.storyChapter);
   return !!chapter && state.storyCount >= chapter.count && (!clue || state.storyAccepted && state.storyClues.includes(clue.id));
 }
@@ -161,7 +197,7 @@ export function contractOffer(characterId: number, slot: number, revision: numbe
   const seed = mix(characterId ^ Math.imul(slot + 1, 0x9e3779b1) ^ Math.imul(revision + 1, 0x85ebca6b));
   const difficulties: readonly ContractDifficulty[] = ['easy', 'normal', 'hard'];
   const difficulty = difficulties[seed % difficulties.length]!;
-  const values = DIFFICULTY[difficulty];
+  const values = CONTRACT_DIFFICULTIES[difficulty];
   const kind = SLOT_KINDS[slot] ?? 'hunt';
   const base: ContractOffer = {
     id: revision * CONTRACT_SLOTS + slot + 1,
@@ -169,7 +205,7 @@ export function contractOffer(characterId: number, slot: number, revision: numbe
     kind,
     difficulty,
     required: kind === 'hunt' ? values.required : kind === 'patrol' ? values.patrol : values.supply,
-    xp: Math.round(xpForNextLevel(offerLevel) * values.xp),
+    xp: contractXp(kind, difficulty, offerLevel),
     gold: values.gold,
     sigils: values.sigils,
   };
@@ -225,17 +261,24 @@ export function refreshContractBoard(state: QuestState, characterId: number, ref
   return changed;
 }
 
-export function questSnapshot(state: QuestState, characterId: number): QuestSnapshot {
+export function questSnapshot(state: QuestState, characterId: number, level?: number): QuestSnapshot {
+  const { rewardVersion: _version, xpRemainder: _remainder, legacyStory: _legacy, ...visible } = state;
   return {
-    ...state,
+    ...visible,
+    storyXp: storyXp(state),
     storyClues: [...state.storyClues],
     contractRevisions: [...state.contractRevisions],
     contractLevels: [...state.contractLevels],
     contractVariants: [...state.contractVariants],
     active: state.active.map((p) => ({ ...p, ...(p.visited ? { visited: [...p.visited] } : {}) })),
-    weekly: weeklySnapshot(state.weekly, characterId),
-    offers: state.contractRevisions.map((revision, slot) =>
-      contractOffer(characterId, slot, revision, state.contractLevels[slot], state.contractVariants[slot])),
+    weekly: weeklySnapshot(state.weekly, characterId, level),
+    offers: state.contractRevisions.map((revision, slot) => {
+      const lv = state.contractLevels[slot];
+      const offer = contractOffer(characterId, slot, revision, lv, state.contractVariants[slot]);
+      if (state.active.some(entry => entry.slot === slot && entry.legacyReward))
+        offer.xp = Math.round(xpForNextLevel(lv) * CONTRACT_DIFFICULTIES[offer.difficulty].legacyXp);
+      return offer;
+    }),
   };
 }
 

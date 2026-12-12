@@ -42,7 +42,7 @@ describe('委托生成与存档清洗', () => {
 
   it('只保留匹配当前栏位版本的三份有效进度', () => {
     const value = {
-      storyChapter: 999,
+      rewardVersion: 1, storyChapter: 999,
       storyCount: 999,
       contractRevisions: [2, 0, 0, 0, 0],
       contractLevels: [8, 8, 8, 8, 8],

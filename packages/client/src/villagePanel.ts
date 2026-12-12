@@ -1,4 +1,4 @@
-import { ITEMS, MERIT_OFFERS, WAREHOUSE_BASE_SIZE, WAREHOUSE_CATEGORIES, WAREHOUSE_CATEGORY_NAMES, WAREHOUSE_MAX_SIZE, bagCapacity, enhanceName, honorTitle, warehouseCategory, warehouseSlotPrice, warehouseTransfer, exchangeMerit, warehouseUpgradeProblem } from '@mmo/shared';
+import { canEquipClass, ITEMS, MERIT_OFFERS, WAREHOUSE_BASE_SIZE, WAREHOUSE_CATEGORIES, WAREHOUSE_CATEGORY_NAMES, WAREHOUSE_MAX_SIZE, bagCapacity, enhanceName, honorTitle, warehouseCategory, warehouseSlotPrice, warehouseTransfer, exchangeMerit, warehouseUpgradeProblem } from '@mmo/shared';
 import type { Bag, ItemId, VillageMessage, WarehouseCategory, WarehouseRequest } from '@mmo/shared';
 import type { Hud } from './hud';
 import { itemIcon, uiIcon, uiText } from './ui';
@@ -370,6 +370,10 @@ export class VillagePanel {
     if (!shown) store.grid.append(uiText('pack-empty',
       this.category === 'all' ? '这里还没有物品' : `没有符合条件的${WAREHOUSE_CATEGORY_NAMES[this.category]}`));
   }
+  levelChanged(): void {
+    if (this.mode === 'merit') this.render();
+  }
+
   private render(): void {
     this.hud.itemTooltip?.hide();
     const focus = document.activeElement instanceof HTMLElement && this.storage.contains(document.activeElement) ?
@@ -392,12 +396,19 @@ export class VillagePanel {
       this.title.textContent = '战团功勋';
       this.tabs.textContent = '可用 ' + this.balance + ' · 累计 ' + this.earned + (honorTitle(this.earned) ? ' · ' + honorTitle(this.earned) : '');
       for (const o of MERIT_OFFERS) {
+        const item = o.items[0].item;
+        const { characterClass, characterLevel } = this.hud;
+        const need = ITEMS[item].requiredLevel;
+        if (need && !canEquipClass(characterClass, item)) continue;
         const name = o.items.map(i => ITEMS[i.item].name + (i.count > 1 ? ' ×' + i.count : '')).join('、');
         const b = btn(name + '  ·  ' + o.cost + ' 功勋', () => {
           if (this.waiting) return;
           this.waiting = true; this.render(); this.send({ t: 'meritExchange', offer: o.id });
         });
-        b.prepend(itemIcon(o.items[0].item)); b.disabled = this.waiting || !exchangeMerit(this.bag, this.balance, o.id);
+        b.prepend(itemIcon(item));
+        if (need) b.append(uiText(need > characterLevel ? 'merit-level level-warning' : 'merit-level', `${need} 级`));
+        b.disabled = this.waiting || !exchangeMerit(this.bag, this.balance, o.id, characterClass, characterLevel);
+        this.hud.itemTooltip?.bind(b, () => ({ item }));
         this.list.append(b);
       }
       return;

@@ -136,7 +136,8 @@ describe('按人物阶级的套装', () => {
     expect(equipmentDrop(10, () => 0.999, seq(0.159, 0), 'mage')).toBe('firefly_head');
     expect(equipmentDrop(15, () => 0.999, seq(0.059, 0), 'mage')).toBe('riftweaver_head');
     expect(equipmentDrop(20, () => 0.999, seq(0.019, 0), 'mage')).toBe('moonveil_head');
-    expect(equipmentDrop(25, () => 0.999, seq(0.009, 0), 'mage')).toBe('sundrake_head');
+    expect(equipmentDrop(25, () => 0.999, seq(0.01499, 0), 'mage')).toBe('sundrake_head');
+    expect(equipmentDrop(30, () => 0.999, seq(0.015, 0), 'mage')).toBeNull();
     expect(equipmentDrop(12, () => 0.999, seq(0.159, 0))).toBe('windstalker_head');
   });
 
@@ -176,12 +177,12 @@ describe('按人物阶级的套装', () => {
     expect(equipmentDrop(15, () => 0.999, seq(0.059, 0))).toBe('breaker_head');
     expect(equipmentDrop(15, () => 0.999, seq(0.061, 0))).toBeNull();
     expect(equipmentDrop(19, () => 0.999, seq(0.059, 0))).toBe('breaker_head');
-    // 20–24 级守誓者 2%，25–30 级龙裔 1%。
+    // 20–24 级守誓者 2%，25–30 级龙裔 1.5%。
     expect(equipmentDrop(20, () => 0.999, seq(0.019, 0))).toBe('oathkeeper_head');
     expect(equipmentDrop(20, () => 0.999, seq(0.021, 0))).toBeNull();
     expect(equipmentDrop(24, () => 0.999, seq(0.019, 0))).toBe('oathkeeper_head');
-    expect(equipmentDrop(25, () => 0.999, seq(0.009, 0))).toBe('dragonspawn_head');
-    expect(equipmentDrop(25, () => 0.999, seq(0.011, 0))).toBeNull();
-    expect(equipmentDrop(30, () => 0.999, seq(0.009, 0))).toBe('dragonspawn_head');
+    expect(equipmentDrop(25, () => 0.999, seq(0.01499, 0))).toBe('dragonspawn_head');
+    expect(equipmentDrop(25, () => 0.999, seq(0.015, 0))).toBeNull();
+    expect(equipmentDrop(30, () => 0.999, seq(0.01499, 0.99))).toBe('dragonspawn_feet');
   });
 });

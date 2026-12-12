@@ -4,7 +4,7 @@ import { ActionBar } from './actionBar';
 import { MouseSkillBar } from './mouseSkills';
 import type { MouseAction, MouseSlot } from './mouseSkills';
 import {
-  attackDamage, bagTotals, FACTION_NAMES, GAME_VERSION, ITEM_IDS, ITEMS, levelDamage, PLAYER_MAX_HP,
+  attackDamage, bagTotals, canEquip, FACTION_NAMES, GAME_VERSION, ITEM_IDS, ITEMS, levelDamage, PLAYER_MAX_HP,
   totalXpForLevel, xpForNextLevel,
 } from '@mmo/shared';
 import type {
@@ -101,6 +101,7 @@ class UnitFrame {
 /** 状态框、动作栏、小地图和窗口；输入仍由 Game 处理。 */
 export class Hud {
   private classId: CharacterClass = 'adventurer';
+  get characterLevel(): number { return this.level; }
   get characterClass(): CharacterClass { return this.classId; }
   private mana = 0; private maxMana = 0; private spellReadyAt = 0;
   private mageCast: MageCast | null = null;
@@ -535,8 +536,14 @@ export class Hud {
   }
 
   setProgression(level: number, xp: number): void {
+    const changed = this.level !== level;
     this.level = level;
     this.itemTooltip.setLevel(level);
+    if (changed) {
+      this.bag.setLevel(level);
+      this.updateIdleWeapon();
+      this.syncPanels();
+    }
     const base = totalXpForLevel(level);
     const needed = xpForNextLevel(level);
     const current = Math.max(0, xp - base);
@@ -636,10 +643,14 @@ export class Hud {
     this.itemTooltip.setEquipment(gear, affixes, enhances);
     this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances);
     this.shop.setInventory(items, bag.slots);
-    // 背包里有武器但还没装备时，给背包槽一个小金色标记。
-    this.hasIdleWeapon = weapon === null && ITEM_IDS.some((id) => ITEMS[id].weapon && (items[id] ?? 0) > 0);
+    this.updateIdleWeapon();
     this.syncPanels();
     this.updateCooldown(performance.now());
+  }
+
+  private updateIdleWeapon(): void {
+    this.hasIdleWeapon = !this.currentWeapon && ITEM_IDS.some(id => ITEMS[id].weapon &&
+      (this.currentItems[id] ?? 0) > 0 && canEquip(this.classId, this.level, id));
   }
 
   setPartyState(state: PartyState | null): void { this.party.setState(state); }

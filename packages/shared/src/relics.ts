@@ -1,7 +1,8 @@
 import { bagRoom, cloneSlots, putInBag, takeFromBag } from './bag';
 import type { Bag } from './bag';
-import { ITEM_IDS, ITEMS, isItemId, sanitizeEnhance } from './items';
+import { ITEM_IDS, ITEMS, canEquip, isItemId, sanitizeEnhance } from './items';
 import { SCAVENGER_ITEMS } from './sets';
+import type { CharacterClass } from './classes';
 import type { ItemId } from './items';
 import type { Point } from './pathfinding';
 import type { Faction } from './villages';
@@ -51,25 +52,25 @@ export interface MeritOffer { id: string; cost: number; items: { item: ItemId; c
 export const MERIT_OFFERS: MeritOffer[] = [
   { id: 'supplies', cost: 10, items: [{ item: 'greater_potion', count: 3 }, { item: 'battle_sigil', count: 5 }] },
 ];
+const MERIT_GEAR_PRICES: Readonly<Record<number, number>> = { 5: 15, 10: 25, 15: 35, 20: 50, 25: 60, 30: 75 };
 for (const item of ITEM_IDS) {
   const d = ITEMS[item];
   // 套装件主要靠掉落，不能用功勋直接换齐，避免跳过阶级成长。
-  if (d.set) continue;
-  const melee = d.weapon && ['blade', 'axe', 'hammer'].includes(d.weapon.kind);
-  const cost = melee ? ([0, 0, 0, 30, 60, 120][d.tier]) :
-    item === 'shield_3' ? 60 : item === 'shield_2' || (d.material && d.tier === 2) ? 30 : undefined;
+  if (d.set || d.quality === 'legendary') continue;
+  const cost = d.weapon || d.slot === 'offHand' ? MERIT_GEAR_PRICES[d.requiredLevel ?? 1] :
+    d.material && d.tier === 2 ? 30 : undefined;
   if (cost) MERIT_OFFERS.push({ id: item, cost, items: [{ item, count: 1 }] });
 }
 // 套装件不进自动档位表：拾荒者可逐件用 70 功勋兑换。
 for (const item of SCAVENGER_ITEMS) MERIT_OFFERS.push({ id: item, cost: 70, items: [{ item, count: 1 }] });
 MERIT_OFFERS.sort((a, b) => a.cost - b.cost);
 
-export function exchangeMerit(bag: Bag, merit: number, id: string): { bag: Bag; merit: number } | null {
+export function exchangeMerit(bag: Bag, merit: number, id: string, classId: CharacterClass = 'adventurer', level = 1): { bag: Bag; merit: number; offer: MeritOffer } | null {
   const offer = MERIT_OFFERS.find(o => o.id === id);
-  if (!offer || merit < offer.cost) return null;
+  if (!offer || merit < offer.cost || offer.items.some(({ item }) => ITEMS[item].slot && !canEquip(classId, level, item))) return null;
   const next = copyBag(bag);
   for (const { item, count } of offer.items) if (putInBag(next, item, count) !== count) return null;
-  return { bag: next, merit: merit - offer.cost };
+  return { bag: next, merit: merit - offer.cost, offer };
 }
 export type RelicRequest =
   | { t: 'relic'; action: 'take' | 'deliver' | 'drop' | 'cancel' }

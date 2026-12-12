@@ -169,7 +169,8 @@ describe('组队基础', () => {
     monster.contributions.set(a.id, { damage: monster.maxHp, lastAt: 0 });
     const before = a.p.xp;
     (world as unknown as { rewardRegularMonster(m: unknown, now: number): void }).rewardRegularMonster(monster, 0);
-    expect(a.p.xp - before).toBe(Math.max(1, Math.round(monsterXp(1) * 1.05)));
+    expect(a.p.xp - before).toBe(monsterXp(1) * 2);
+    expect(world.getPlayer(a.id)!.quests.xpRemainder).toBe(300);
     expect(b.p.xp).toBe(0);
   });
 

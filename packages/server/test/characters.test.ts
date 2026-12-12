@@ -457,16 +457,25 @@ describe('格子、装备与旧角色', () => {
         if (loseAck) { loseAck = false; throw new Error('模拟回执丢失'); }
         return result;
       } });
-      store.queueLoot(characterId, state(61, 62, 83, { gold: 9, potion: 1 }, 'sword'), { kind: 'inventory' }, () => { confirmations++; });
+      const quests = readQuestState({ storyVersion: 1, storyAccepted: true }, 1);
+      quests.xpRemainder = 375;
+      store.queueLoot(characterId, { ...state(61, 62, 83, { gold: 9, potion: 1 }, 'sword'), xp: 11, quests },
+        { kind: 'inventory' }, () => { confirmations++; });
       await expect(store.flush()).rejects.toThrow('模拟回执丢失');
       expect(confirmations).toBe(0);
       const next = new CharacterStore(reader);
-      expect(await next.load(characterId)).toMatchObject({ x: 61, items: { gold: 9, potion: 1 }, equipment: { mainHand: 'sword' } });
+      expect(await next.load(characterId)).toMatchObject({
+        x: 61, items: { gold: 9, potion: 1 }, equipment: { mainHand: 'sword' },
+        xp: 11, quests: { xpRemainder: 375, rewardVersion: 1, legacyStory: 0 },
+      });
       store.markVitals(characterId, { x: 63, z: 64, hp: 79 });
       await store.flush();
       expect(confirmations).toBe(1);
       expect((await reader.query('SELECT id FROM pvp_loot_transfers WHERE character_id=$1', [characterId])).rowCount).toBe(1);
-      expect(await next.load(characterId)).toMatchObject({ x: 63, z: 64, hp: 79, items: { gold: 9, potion: 1 }, equipment: { mainHand: 'sword' } });
+      expect(await next.load(characterId)).toMatchObject({
+        x: 63, z: 64, hp: 79, items: { gold: 9, potion: 1 }, equipment: { mainHand: 'sword' },
+        xp: 11, quests: { xpRemainder: 375, rewardVersion: 1, legacyStory: 0 },
+      });
     } finally {
       try {
         if (accountId !== undefined) await writer.query('DELETE FROM accounts WHERE id=$1 AND username=$2', [accountId, name]);

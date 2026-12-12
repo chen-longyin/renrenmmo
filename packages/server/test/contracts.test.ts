@@ -75,7 +75,8 @@ describe('委托去重与旧档兼容', () => {
     expect(world.contract(id, action, 1)).toBe(true);
     const after = world.getPlayer(id)!;
     const offers = questSnapshot(after.quests, characterId).offers;
-    expect(after.quests.active).toEqual([{ slot: 1, offerId: 2, count: 7 }]);
+    expect(after.quests.active).toEqual([{ slot: 1, offerId: 2, count: 7, legacyReward: true }]);
+    expect(original[1].xp).toBe(594);
     expect(offers[1]).toEqual(original[1]);
     expect(offers[0].target).not.toBe(offers[1].target);
     expect(world.contract(id, 'accept', 1)).toBe(false);

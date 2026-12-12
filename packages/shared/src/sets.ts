@@ -139,7 +139,7 @@ export const EQUIPMENT_SETS: Readonly<Record<SetId, EquipmentSetDef>> = {
     ],
   },
   dragonspawn: {
-    id: 'dragonspawn', name: '龙裔', tier: 6, levelRange: [25, 30], dropChance: 0.01, quality: 'rare',
+    id: 'dragonspawn', name: '龙裔', tier: 6, levelRange: [25, 30], dropChance: 0.015, quality: 'rare',
     description: '以巨龙余烬锻造的鳞甲，生命越低，龙血越沸腾。',
     color: 0xa83b36,
     glow: { intensity: 0.38, layers: 5, color: 0xff3d32, particles: 18, rings: 2 },
@@ -211,7 +211,7 @@ export const EQUIPMENT_SETS: Readonly<Record<SetId, EquipmentSetDef>> = {
     ],
   },
   sundrake: {
-    id: 'sundrake', name: '曜龙', tier: 6, levelRange: [25, 30], dropChance: 0.01, quality: 'rare',
+    id: 'sundrake', name: '曜龙', tier: 6, levelRange: [25, 30], dropChance: 0.015, quality: 'rare',
     description: '以曜龙鳞光浸染的终局法衣，生命越低，法术越亮。',
     color: 0xd25b3f,
     glow: { intensity: 0.38, layers: 5, color: 0xffb45e, particles: 18, rings: 2 },

@@ -62,15 +62,15 @@ describe('暴击', () => {
 
   it('装备词条提高暴击率与暴击伤害', () => {
     const w = world(() => 0.5, () => 0, () => 0.1);
-    const monsterId = w.spawnMonster(100.5, 100.5);
+    const monsterId = w.spawnMonster(100.5, 100.5, 'wolf', 2);
     const c = conn();
     const id = w.join('暴击者', c, 0, { x: 101.5, z: 100.5 }, undefined, {}, null,
       profile(1, 0, { equipment: { mainHand: 'blade_5' },
         equipmentAffixes: { mainHand: [{ kind: 'critRate', tier: 3 }, { kind: 'critDamage', tier: 3 }] } }));
     w.setTarget(id, monsterId);
     w.tick(0);
-    // 暴击率 5% + 6% = 11% > 0.1；暴击伤害 150% + 30% = 180%，5 阶剑单击 32 → 58。
-    expect(c.messages.find((m) => m.t === 'hit' && m.from === id)).toMatchObject({ damage: 58, skillFx: { crit: true } });
+    // 暴击率 5% + 6% = 11% > 0.1；暴击伤害 150% + 30% = 180%，5 阶剑单击 34 → 61。
+    expect(c.messages.find((m) => m.t === 'hit' && m.from === id)).toMatchObject({ damage: 61, skillFx: { crit: true } });
   });
 });
 

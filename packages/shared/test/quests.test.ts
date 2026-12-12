@@ -16,7 +16,7 @@ describe('委托内容去重', () => {
     const state = readQuestState(undefined, 15), characterId = 900002;
     const before = questSnapshot(state, characterId).offers;
     for (const offer of before.slice(0, 2)) {
-      expect(offer).toMatchObject({ target: 'ghost', required: 18, xp: 594, gold: 60, sigils: 3 });
+      expect(offer).toMatchObject({ target: 'ghost', required: 18, xp: 66, gold: 60, sigils: 3 });
     }
     expect(refreshContractBoard(state, characterId)).toBe(true);
     const after = questSnapshot(state, characterId).offers;

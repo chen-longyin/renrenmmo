@@ -72,7 +72,8 @@ it.each([4, 5])('%i 名 22 级中期角色走位、用药后能在狂暴前击�
   const { world, bossId, elapsed } = fight(count, 400_000);
   expect(world.getMonster(bossId)!.dead).toBe(true);
   expect(elapsed).toBeLessThan(ANCIENT_DRAGON.enrageMs);
-  expect(elapsed).toBeGreaterThanOrEqual(210_000);
+  // 22 级五阶剑现在为 +22。五人组约 206 秒，四人组仍须持续作战超过四分钟。
+  expect(elapsed).toBeGreaterThanOrEqual(count === 5 ? 200_000 : 240_000);
 });
 
 it('3 名 22 级中期角色在狂暴后仍能持续削减巨龙生命', () => {

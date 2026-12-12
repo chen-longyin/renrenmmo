@@ -208,12 +208,12 @@ describe('生态、贡献和世界首领', () => {
     expect(sim.runUntil(() => world.getMonster(monster)!.dead, 10_000)).toBe(true);
 
     const damageA = levelDamage(PLAYER_ATTACK_DAMAGE, 1) * 2;
-    const reward = monsterXp(1);
+    const reward = monsterXp(1) * 2;
     expect(world.getPlayer(a)).toMatchObject({
-      xp: Math.round(reward * damageA / maxHp), quests: { storyCount: 1 },
+      xp: Math.floor(reward * damageA / maxHp), quests: { storyCount: 1 },
     });
     expect(world.getPlayer(b)).toMatchObject({
-      xp: Math.round(reward * (maxHp - damageA) / maxHp), quests: { storyCount: 1 },
+      xp: Math.floor(reward * (maxHp - damageA) / maxHp), quests: { storyCount: 1 },
     });
   });
 
@@ -262,7 +262,7 @@ describe('生态、贡献和世界首领', () => {
     sim.tick();
 
     expect(world.getMonster(bossId)!.dead).toBe(true);
-    expect(world.getPlayer(owner)).toMatchObject({ xp: 1_200, items: { gold: 130 } });
+    expect(world.getPlayer(owner)).toMatchObject({ xp: 250, items: { gold: 130 } });
     expect(world.dropCount).toBe(6);
     const ownerDrops = ownerConn.messages.flatMap((message) => message.t === 'enter' ? message.entities : [])
       .filter((entity) => entity.kind === 'drop');

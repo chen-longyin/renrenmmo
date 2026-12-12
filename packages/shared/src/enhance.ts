@@ -1,5 +1,6 @@
 import {
   ENHANCE_DOWNGRADE_CHANCE,
+  ENHANCE_EARLY_MAX,
   ENHANCE_GOLD_PER_TIER,
   ENHANCE_MAX,
   ENHANCE_SUCCESS_BY_TARGET,
@@ -58,7 +59,7 @@ export function enhanceKeepChance(target: number): number {
 export function enhanceCost(item: ItemId, target: number): number {
   if (!Number.isSafeInteger(target) || target < 1 || target > ENHANCE_MAX) return 0;
   const tier = ITEMS[item]?.tier ?? 1;
-  return ENHANCE_GOLD_PER_TIER * Math.max(1, tier) * target;
+  return ENHANCE_GOLD_PER_TIER[target <= ENHANCE_EARLY_MAX ? 0 : 1] * Math.max(1, tier) * target;
 }
 
 export function enhanceName(name: string, level: number): string {

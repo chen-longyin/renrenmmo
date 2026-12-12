@@ -194,9 +194,9 @@ describe('世界交互', () => {
     const index = w.getPlayer(a.id)!.slots.findIndex((s) => s?.item === 'blade_1');
     expect(w.enhance(a.id, 'forge_test', index, 'blade_1', 1, 6000)).toBe(true);
     expect(w.getPlayer(a.id)!.slots[index]).toMatchObject({ item: 'blade_1', enhance: 1 });
-    expect(w.getPlayer(a.id)!.items.gold).toBe(97);
+    expect(w.getPlayer(a.id)!.items.gold).toBe(98);
     expect(a.messages).toContainEqual({
-      t: 'enhanceResult', index, item: 'blade_1', from: 0, to: 1, success: true, downgraded: false, gold: 3,
+      t: 'enhanceResult', index, item: 'blade_1', from: 0, to: 1, success: true, downgraded: false, gold: 2,
     });
     expect(w.enhance(a.id, 'forge_test', index, 'blade_1', 1, 6001)).toBe(false);
     const b = join(w, 90, 52, { blade_1: 1, whetstone: 2, gold: 100 });

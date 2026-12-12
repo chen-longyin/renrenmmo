@@ -1,17 +1,18 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本；README 中的版本号必须同步。 */
-export const GAME_VERSION = '0.24.1';
+export const GAME_VERSION = '0.25.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 34;
+export const GAME_PROTOCOL_VERSION = 35;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;
 /** 下标是目标等级（1–10）；+9→+10 固定 10%，逐级严格递减。 */
 export const ENHANCE_SUCCESS_BY_TARGET = [1, .95, .90, .85, .75, .65, .55, .40, .25, .10] as const;
 export const ENHANCE_DOWNGRADE_CHANCE = .5;
-/** 每次强化只扣金币：3 × 物品阶级 × 目标等级。 */
-export const ENHANCE_GOLD_PER_TIER = 3;
+/** 前五级降低尝试成本，后五级仍按原价。 */
+export const ENHANCE_EARLY_MAX = 5;
+export const ENHANCE_GOLD_PER_TIER = [2, 3] as const;
 
 // ---- 法师法杖 ----
 export const STAFF_RANGE = 12;
@@ -298,11 +299,11 @@ export const SWORD_DROP_MAX_LEVEL = 6;
 export const EQUIPMENT_DROP_TIERS = [
   { tier: 1, minLevel: 1, maxLevel: 6, chance: 0.1 },
   { tier: 2, minLevel: 4, maxLevel: 12, chance: 0.03 },
-  { tier: 3, minLevel: 10, maxLevel: 18, chance: 0.01 },
-  { tier: 4, minLevel: 16, maxLevel: 25, chance: 0.002 },
-  { tier: 5, minLevel: 19, maxLevel: 30, chance: 0.0008 },
-  { tier: 6, minLevel: 25, maxLevel: 30, chance: 0.0002 },
-  { tier: 7, minLevel: 30, maxLevel: 30, chance: 0.0002 },
+  { tier: 3, minLevel: 10, maxLevel: 18, chance: 0.012 },
+  { tier: 4, minLevel: 15, maxLevel: 24, chance: 0.006 },
+  { tier: 5, minLevel: 20, maxLevel: 29, chance: 0.0045 },
+  { tier: 6, minLevel: 25, maxLevel: 30, chance: 0.0035 },
+  { tier: 7, minLevel: 30, maxLevel: 30, chance: 0.0025 },
 ] as const;
 /** 怪物掉落一枚战技徽记的概率。 */
 export const BATTLE_SIGIL_DROP_CHANCE = 0.35;

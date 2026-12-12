@@ -141,11 +141,11 @@ const KIND_MIN_LEVEL: Partial<Record<WeeklyKind, number>> = {
 const KIND_LIMIT: Partial<Record<WeeklyKind, number>> = { dragon: 1, expedition: 1 };
 
 const TIER_REWARDS: Record<WeeklyTier, { xp: number; gold: number; perLevel: number; sigils: number; merit: number }> = {
-  1: { xp: 0.30, gold: 80, perLevel: 5, sigils: 3, merit: 8 },
-  2: { xp: 0.45, gold: 130, perLevel: 7, sigils: 5, merit: 12 },
-  3: { xp: 0.65, gold: 180, perLevel: 9, sigils: 8, merit: 18 },
+  1: { xp: 0.05, gold: 80, perLevel: 5, sigils: 3, merit: 8 },
+  2: { xp: 0.08, gold: 130, perLevel: 7, sigils: 5, merit: 12 },
+  3: { xp: 0.12, gold: 180, perLevel: 9, sigils: 8, merit: 18 },
 };
-const DRAGON_REWARD = { xp: 0.80, gold: 220, perLevel: 11, sigils: 10, merit: 24 };
+const DRAGON_REWARD = { xp: 0.15, gold: 220, perLevel: 11, sigils: 10, merit: 24 };
 
 function mix(seed: number): number {
   let n = seed | 0;
@@ -203,13 +203,15 @@ export function weeklyTier(slot: number, level: number): WeeklyTier {
 
 export function weeklyReward(kind: WeeklyKind, tier: WeeklyTier, level: number): WeeklyReward {
   const lv = clampLevel(level);
-  const spec = kind === 'dragon' ? DRAGON_REWARD : TIER_REWARDS[tier];
+  const dragon = kind === 'dragon' && tier === 3;
+  const spec = dragon ? DRAGON_REWARD : TIER_REWARDS[tier];
+  const rate = lv < 10 && tier <= 2 ? (tier === 1 ? .03 : .05) : spec.xp;
   return {
-    xp: Math.max(1, Math.round(xpBase(lv) * spec.xp)),
+    xp: Math.max(1, Math.round(xpBase(lv) * rate)),
     gold: spec.gold + spec.perLevel * lv,
     sigils: spec.sigils,
     merit: spec.merit,
-    ember: kind === 'dragon' ? 1 : tier === 3 && lv >= WEEKLY_EMBER_LEVEL ? 1 : 0,
+    ember: dragon ? 1 : tier === 3 && lv >= WEEKLY_EMBER_LEVEL ? 1 : 0,
   };
 }
 
@@ -448,12 +450,18 @@ function rollover(state: WeeklyState, level: number, week: string): WeeklyState 
 }
 
 /** 读存档或协议里的周悬赏；结构非法一律重建，跨周按保留规则滚动。 */
-export function readWeeklyState(value: unknown, level: number, now = Date.now()): WeeklyState {
+export function readWeeklyState(value: unknown, level: number, now = Date.now(), upgradeRewards = false): WeeklyState {
   const week = weekKey(now);
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value as Partial<WeeklyState> : null;
   const parsed = input ? parseWeeklyState(input) : null;
   if (!parsed) return createWeeklyState(level, now);
-  return parsed.week === week ? parsed : rollover(parsed, level, week);
+  if (parsed.week !== week) return rollover(parsed, level, week);
+  if (upgradeRewards) {
+    const taken = takenSlots(parsed);
+    parsed.revisions = parsed.revisions.map((revision, slot) => taken.has(slot)
+      ? revision : Math.min(MAX_WEEKLY_REVISION, revision + 1));
+  }
+  return parsed;
 }
 
 /** 在线跨过周一 0 点时由服务端调用；返回是否换了周。 */
@@ -468,14 +476,17 @@ export function weeklyProgressComplete(progress: WeeklyProgress): boolean {
   return progress.count >= progress.offer.required;
 }
 
-export function weeklySnapshot(state: WeeklyState, characterId: number): WeeklySnapshot {
+export function weeklySnapshot(state: WeeklyState, characterId: number, level = state.levels[0]!): WeeklySnapshot {
   const offers = weeklyOffers(state, characterId);
   return {
     week: state.week,
     revisions: [...state.revisions],
     levels: [...state.levels],
     accepted: state.accepted.map((entry) => ({ ...entry, offer: cloneOffer(entry.offer), ...(entry.visited ? { visited: [...entry.visited] } : {}) })),
-    carried: state.carried.map((entry) => ({ ...entry, offer: cloneOffer(entry.offer), ...(entry.visited ? { visited: [...entry.visited] } : {}) })),
+    carried: state.carried.map((entry) => ({
+      ...entry, offer: { ...cloneOffer(entry.offer), ...weeklyReward(entry.offer.kind, 1, level), tier: 1 },
+      ...(entry.visited ? { visited: [...entry.visited] } : {}),
+    })),
     abandoned: [...state.abandoned],
     delivered: [...state.delivered],
     refreshes: state.refreshes,

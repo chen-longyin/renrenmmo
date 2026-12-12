@@ -236,17 +236,17 @@ describe('装备按怪物等级分档掉落', () => {
     // 6 级怪同时够 1、2 阶：先扣 1 阶的 10%，剩下的才轮到 2 阶的 3%。
     expect(poolOf(equipmentDrop(6, fixed(0.11)))).toEqual([2]);
     expect(equipmentDrop(6, fixed(0.2))).toBeNull();
-    // 13 级怪只有 3 阶的 1%。
+    // 13 级怪只有 3 阶的 1.2%。
     expect(poolOf(equipmentDrop(13, fixed(0.005)))).toEqual([3]);
     expect(equipmentDrop(13, fixed(0.02))).toBeNull();
-    // 20 级怪只有 4、5 阶，合计不到千分之三。
+    // 20 级怪只有 4、5 阶，合计 1.05%。
     expect(poolOf(equipmentDrop(20, fixed(0.001)))).toEqual([4]);
-    expect(poolOf(equipmentDrop(20, fixed(0.0025)))).toEqual([5]);
-    expect(equipmentDrop(20, fixed(0.01))).toBeNull();
-    // 30 级怪才有 6、7 阶，各万分之二。
-    expect(poolOf(equipmentDrop(30, fixed(0.0005)))).toEqual([5]);
+    expect(poolOf(equipmentDrop(20, fixed(0.0065)))).toEqual([5]);
+    expect(equipmentDrop(20, fixed(0.011))).toBeNull();
+    // 30 级只出 6、7 阶，5 阶在 29 级截止。
+    expect(poolOf(equipmentDrop(29, fixed(0.0005)))).toEqual([5]);
     expect(poolOf(equipmentDrop(30, fixed(0.0009)))).toEqual([6]);
-    expect(poolOf(equipmentDrop(30, fixed(0.0011)))).toEqual([7]);
+    expect(poolOf(equipmentDrop(30, fixed(0.004)))).toEqual([7]);
     expect(equipmentDrop(30, fixed(0.01))).toBeNull();
   });
 

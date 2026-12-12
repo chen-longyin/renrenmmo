@@ -10,6 +10,7 @@ import { RelicTransport } from './relicTransport';
 import type { RelicChange } from './relicStore';
 import { ARMOR_BREAK_MS, ARMOR_BREAK_MULTIPLIER, ARMOR_BREAK_MONSTER_MULTIPLIER, DODGE_DISTANCE, DODGE_IMMUNITY_MS, JUMP_DISTANCE, RUNNING_JUMP_DISTANCE, JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, REPEL_RANGE, REPEL_DISTANCE, REPEL_DAMAGE_MULTIPLIER, sampleCombatMotion, straightMotionDestination } from '@mmo/shared';
 import type { CombatMotion, SkillBusyReason, SkillErrorReason } from '@mmo/shared';
+import { GrowthStats } from './growthStats';
 import { WorldInteractions } from './worldInteractions';
 import { DragonChallenge, dragonWorldKey } from './dragonChallenge';
 import { dragonDropKey, dragonMageDropKey } from './dragonChallenge';
@@ -60,7 +61,7 @@ import {
   MOVING_PISTOL_DAMAGE_MULTIPLIER,
   monsterDamage,
   monsterMaxHp,
-  monsterXp,
+  monsterXpMilli, XP_SCALE, storyXp, canEquip, duplicateSetChance,
   MOVE_MIN_INTERVAL_MS,
   MOVE_SPEED,
   runningJumpWaypoint,
@@ -324,6 +325,7 @@ export class World {
   private relicGuard?: Monster;
   readonly chat: WorldChat;
   readonly map: GameMap;
+  readonly growth = new GrowthStats();
   readonly stats: WorldStats = {
     pathfinds: 0,
     deferredPathfinds: 0,
@@ -398,7 +400,8 @@ export class World {
     /** 铁匠强化独立随机源；失败重试沿用已算好的结果，不重新抽取。 */
     private readonly enhanceRandom: () => number = Math.random,
     /** 法师武器掉落独立随机源；没有在线法师参与时不消耗。 */
-    private readonly mageRandom: () => number = Math.random) {
+    private readonly mageRandom: () => number = Math.random,
+    private readonly duplicateRandom: () => number = Math.random) {
     this.map = map;
     this.dragon = new DragonChallenge(dragonWorldKey(map.seed));
     this.lootRandom = lootRandom;
@@ -445,6 +448,7 @@ export class World {
       save: (change, p, reward, confirm) => {
         if (p) this.transferLoot(p, { kind: 'relic', change, ...(reward && { assets: p.assets }) }, this.clock, () => {
           if (reward) {
+            this.growth.gold(p, 'relic', RELIC.gold);
             this.publishMerit(p);
             // 远征进度在交付确认之后才记，和功勋一起发布。
             if (this.creditWeekly(p, 'expedition')) p.questUpdatePending = true;
@@ -484,7 +488,11 @@ export class World {
         p.restAt = object ? { x: object.x, z: object.z } : undefined;
         this.broadcastNear(p.id, { t: 'restPose', id: p.id, at: p.restAt ?? null });
       },
-      transfer: (p, change, now, done) => this.transferLoot(p, change, now, done),
+      transfer: (p, change, now, done) => {
+        if (change.kind === 'chest') for (const stack of change.stacks)
+          this.growth.produced(p, 'chest', stack.item, stack.count);
+        this.transferLoot(p, change, now, done);
+      },
       drops: (stacks, id, at) => { stacks.forEach((stack, index) => this.restoreLoot({ ...stack, key: lootKey(id, stack.item, index),
         settledAt: at, publicAt: at + stack.exclusiveMs!, expiresAt: at + stack.lifetimeMs! })); },
       chestOpened: (p) => this.chestOpened(p),
@@ -962,6 +970,7 @@ export class World {
     const result = prepareEnhance(p.bag, index, item, target, this.enhanceRandom);
     if (typeof result === 'string') return this.enhanceError(p, result);
     p.bag = result.bag;
+    this.growth.gold(p, 'enhance', -result.gold);
     this.cancelCast(p.id, now);
     this.relics.cancel(p);
     this.cancelReload(p);
@@ -975,8 +984,10 @@ export class World {
   /** 刻符文：付一次材料换三个候选符文；距离、阵营与忙碌校验和打造共用。 */
   runeRoll(id: number, objectId: string, recipe: string, now: number): boolean {
     const p = this.players.get(id);
+    const before = p?.bag.gold ?? 0;
     const started = !!p && this.interactions.rollRunes(p, objectId, recipe, now);
     if (p && started) {
+      this.growth.gold(p, 'rune', p.bag.gold - before);
       this.cancelCast(p.id, now);
       this.relics.cancel(p);
       this.cancelReload(p);
@@ -1157,13 +1168,14 @@ export class World {
     if (!p) return false;
     if (!storyReady(p.quests)) return this.storyError(p, expectedChapter, 'notReady');
     if (!this.nearQuestPoint(p, mentorPosition(this.map.size, p.faction!))) return this.storyError(p, expectedChapter, 'outOfRange');
-    const chapter = STORY_CHAPTERS[p.quests.storyChapter];
+    const xp = storyXp(p.quests);
     this.interactions.cancel(p); this.cancelReload(p);
+    delete p.quests.legacyStory;
     p.quests.storyChapter++;
     p.quests.storyCount = 0;
     p.quests.storyAccepted = false;
     p.quests.storyClues = [];
-    this.awardXp(p, chapter.xp);
+    this.awardXp(p, xp, 'story');
     this.sendQuests(p);
     this.checkpoint(p);
     return true;
@@ -1172,7 +1184,7 @@ export class World {
   contract(id: number, action: 'accept' | 'abandon' | 'turnIn', offerId: number): boolean {
     const p = this.players.get(id);
     if (!p || p.dead || p.lootWrites || !p.faction || !this.nearQuestPoint(p, contractBoardPosition(this.map.size, p.faction))) return false;
-    const offers = questSnapshot(p.quests, p.characterId).offers;
+    const offers = questSnapshot(p.quests, p.characterId, p.level).offers;
     const offer = offers.find((entry) => entry.id === offerId);
     const active = p.quests.active.find((entry) => entry.offerId === offerId);
     if (action === 'accept') {
@@ -1187,6 +1199,11 @@ export class World {
     if (!offer || !active) return false;
     if (action === 'abandon') {
       p.quests.active = p.quests.active.filter((entry) => entry !== active);
+      if (active.legacyReward) {
+        p.quests.contractRevisions[offer.slot] = Math.min(MAX_CONTRACT_REVISION, p.quests.contractRevisions[offer.slot] + 1);
+        p.quests.contractLevels[offer.slot] = p.level;
+        p.quests.contractVariants[offer.slot] = 0;
+      }
       refreshContractBoard(p.quests, p.characterId);
       this.sendQuests(p);
       this.checkpoint(p);
@@ -1205,7 +1222,10 @@ export class World {
     p.bag = rewardBag;
     p.quests.active = p.quests.active.filter((entry) => entry !== active);
     const levelBeforeReward = p.level;
-    this.awardXp(p, offer.xp);
+    this.growth.gold(p, 'contract', offer.gold);
+    this.growth.produced(p, 'contract', 'battle_sigil', offer.sigils);
+    this.growth.produced(p, 'contract', 'dragon_ember', ember);
+    this.awardXp(p, offer.xp, 'contract');
     // 升级时 awardXp 已把所有空栏刷新到新等级；没有升级时只刷新本次完成的栏位。
     // 两边不能都递增，否则“完成委托同时升级”会无故跳过一个确定性委托版本。
     if (p.level === levelBeforeReward) {
@@ -1325,7 +1345,10 @@ export class World {
     }
     const merit = reward.merit + (clear ? WEEKLY_CLEAR_MERIT : 0);
     if (merit > 0) p.assets = { ...p.assets, merit: p.assets.merit + merit, earned: p.assets.earned + merit };
-    this.addXp(p, reward.xp);
+    this.growth.gold(p, 'weekly', reward.gold);
+    this.growth.produced(p, 'weekly', 'battle_sigil', reward.sigils);
+    this.growth.produced(p, 'weekly', 'dragon_ember', ember);
+    this.addXp(p, reward.xp, 'weekly');
     p.questUpdatePending = true;
     // 功勋、经验、任务和背包随同一笔事务确认；确认前不能显示可花费的奖励。
     this.transferLoot(p, { kind: 'village', assets: p.assets }, this.clock, () => {
@@ -1353,6 +1376,7 @@ export class World {
     for (const slot of free) weekly.revisions[slot] = Math.min(MAX_WEEKLY_REVISION, weekly.revisions[slot]! + 1);
     weekly.refreshes++;
     p.bag.gold -= cost;
+    this.growth.gold(p, 'refresh', -cost);
     refreshWeeklyBoard(weekly, p.characterId, p.level);
     p.questUpdatePending = true;
     this.commitInventory(p);
@@ -1765,7 +1789,7 @@ export class World {
 
   private refreshSupplyProgress(p: Player): boolean {
     let changed = false;
-    const offers = questSnapshot(p.quests, p.characterId).offers;
+    const offers = questSnapshot(p.quests, p.characterId, p.level).offers;
     const totals = bagTotals(p.bag);
     for (const progress of p.quests.active) {
       const offer = offers[progress.slot];
@@ -1792,7 +1816,7 @@ export class World {
     p.questUpdatePending = false;
     this.refreshSupplyProgress(p);
     this.refreshWeeklyProgress(p);
-    p.conn.send({ t: 'quests', state: questSnapshot(p.quests, p.characterId) });
+    p.conn.send({ t: 'quests', state: questSnapshot(p.quests, p.characterId, p.level) });
   }
 
   private sendSkillState(p: Player, now: number): void {
@@ -1866,7 +1890,7 @@ export class World {
   equip(id: number, item: ItemId, index?: number): boolean {
     const p = this.players.get(id);
     const mainBefore = p?.equipment.mainHand;
-    if (!p || p.dead || p.lootWrites || !canEquipClass(p.classId, item) ||
+    if (!p || p.dead || p.lootWrites || !canEquip(p.classId, p.level, item) ||
       !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance)) return false;
     this.cancelCast(p.id);
     this.cancelReload(p);
@@ -1963,6 +1987,8 @@ export class World {
     const p = this.players.get(id);
     if (!p || !this.canTrade(p) || buyProblem(bagTotals(p.bag), item, count, p.bag.slots) !== null) return false;
     p.bag.gold -= ITEMS[item].buyPrice! * count;
+    this.growth.gold(p, 'shop', -ITEMS[item].buyPrice! * count);
+    this.growth.produced(p, 'shop', item, count);
     putInBag(p.bag, item, count);
     this.stats.bought += count;
     this.commitInventory(p);
@@ -1979,6 +2005,7 @@ export class World {
     if (stack && expectedEnhance !== 0 && (stack.enhance ?? 0) !== expectedEnhance) return false;
     if (!takeFromBag(p.bag, item, count, index)) return false;
     p.bag.gold += ITEMS[item].sellPrice! * count;
+    this.growth.gold(p, 'shop', ITEMS[item].sellPrice! * count);
     this.stats.sold += count;
     this.commitInventory(p);
     return true;
@@ -2001,8 +2028,9 @@ export class World {
     if (msg.t !== 'openWarehouse' && p.lootWrites) { hint('正在保存上一笔操作，请稍后再试。'); return; }
     if (msg.t === 'meritExchange') {
       if (!this.nearQuestPoint(p, mentorPosition(this.map.size, p.faction))) { hint('请到本村导师身边兑换。'); return; }
-      const next = exchangeMerit(p.bag, p.assets.merit, msg.offer);
-      if (!next) { hint('功勋或行囊空间不足。'); return; }
+      const next = exchangeMerit(p.bag, p.assets.merit, msg.offer, p.classId, p.level);
+      if (!next) { hint('请检查职业、等级、功勋和行囊空间。'); return; }
+      for (const {item, count} of next.offer.items) this.growth.produced(p, 'merit', item, count);
       p.bag = next.bag;
       p.assets = { ...p.assets, merit: next.merit };
       this.transferLoot(p, { kind: 'village', assets: p.assets }, now, () => {
@@ -2027,6 +2055,7 @@ export class World {
       if (problem === 'gold') { hint(`金币不足，扩容下一格需要 ${warehouseSlotPrice(capacity)} 金币。`); return; }
       const price = warehouseSlotPrice(capacity);
       p.bag.gold -= price;
+      this.growth.gold(p, 'warehouse', -price);
       p.assets = { ...p.assets, bank: { ...p.assets.bank, capacity: capacity + 1 } };
       this.transferLoot(p, { kind: 'village', assets: p.assets }, now, () => {
         p.warehouseChange = { item: 'gold', amount: -price };
@@ -2349,6 +2378,8 @@ export class World {
     this.planPickUps(now);
 
     for (const p of this.players.values()) {
+      if (p.disconnectedUntil === null && this.tickCount % TICK_RATE === p.id % TICK_RATE)
+        this.growth.sample(p, !p.dead && (!!p.path || !!p.motion || p.moving || now - p.lastCombatAt < 5000));
       this.expireEffects(p, now);
       this.tickMage(p, now);
       if (p.dead) {
@@ -2457,7 +2488,7 @@ export class World {
 
   /** 只对这名玩家当前可接的巡查委托记一次；周悬赏进度由 creditWeekly 单独处理。 */
   private creditPatrolSite(p: Player, site: PatrolSiteId): boolean {
-    const offers = questSnapshot(p.quests, p.characterId).offers;
+    const offers = questSnapshot(p.quests, p.characterId, p.level).offers;
     let changed = false;
     for (const progress of p.quests.active) {
       const offer = offers[progress.slot];
@@ -3416,7 +3447,6 @@ export class World {
   }
 
   private rewardRegularMonster(monster: Monster, now: number): void {
-    const reward = Math.round(monsterXp(monster.level) * (monster.elite ? 1.5 : 1));
     let killer: Player | undefined, killerDamage = 0;
     const credited = new Set<number>();
     for (const [id, contribution] of monster.contributions) {
@@ -3424,9 +3454,16 @@ export class World {
       const p = this.players.get(id);
       if (!p) continue;
       if (contribution.damage > killerDamage) { killerDamage = contribution.damage; killer = p; }
-      const shareBonus = this.partyXpBonus(p);
-      this.awardXp(p, Math.max(1, Math.round(reward * Math.min(1, contribution.damage / monster.maxHp)
-        * (1 + shareBonus))));
+      const milli = monsterXpMilli(monster.level, !!monster.elite, p.level,
+        contribution.damage / monster.maxHp, this.partyXpBonus(p));
+      if (milli > 0 && p.xp < MAX_TOTAL_XP) {
+        this.growth.xp(p, monster.elite ? 'elite' : 'monster',
+          Math.min(milli, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));
+        const sum = p.quests.xpRemainder + milli;
+        p.quests.xpRemainder = sum % XP_SCALE;
+        if (sum >= XP_SCALE) this.awardXp(p, Math.floor(sum / XP_SCALE));
+        else this.checkpoint(p);
+      }
       if (contribution.damage >= monster.maxHp * MONSTER_QUEST_CREDIT_RATIO) {
         this.creditMonsterQuest(p, monster.monsterKind as RegularMonsterKind, monster.level, { elite: monster.elite === true });
         credited.add(p.characterId);
@@ -3467,6 +3504,10 @@ export class World {
       this.ownerPartyMode(threat, now, this.topDamage(battle).characterId));
     battle.drop = this.dragonEquipmentStack(boss, battle);
     battle.mageDrop = this.dragonMageWeaponStack(boss, battle);
+    for (const drop of [battle.drop, battle.mageDrop]) {
+      const owner = drop && this.characters.get(drop.ownerId);
+      if (owner && drop) this.growth.produced(owner, 'dragon', drop.item, drop.count);
+    }
     this.broadcastAll({ t: 'bossStatus', status: this.dragon.status });
     this.dragon.remember(battle.rewards);
     // 固定钟点刷新：击败后不再单独计时，等下一个刷新钟点。
@@ -3558,12 +3599,13 @@ export class World {
     const overflow: LootStack[] = [];
     const give = (item: ItemId, count: number, affixes?: readonly Affix[]): void => {
       if (count <= 0) return;
+      this.growth.produced(p, 'dragon', item, count);
       const remaining = count - putInBag(p.bag, item, count, affixes);
       if (remaining > 0) overflow.push({ ownerId: p.characterId, item, count: remaining, x: p.x, z: p.z,
         ...(affixes?.length ? { affixes: [...affixes] } : {}),
         exclusiveMs: ANCIENT_DRAGON.reward.privateDropMs, lifetimeMs: ANCIENT_DRAGON.reward.privateDropMs });
     };
-    this.addXp(p, reward.xp);
+    this.addXp(p, reward.xp, 'dragon');
     give('gold', reward.gold);
     give('battle_sigil', reward.sigils);
     give('dragon_ember', reward.embers);
@@ -3599,7 +3641,7 @@ export class World {
       }
     }
     if (options.contract !== false) {
-      const offers = questSnapshot(p.quests, p.characterId).offers;
+      const offers = questSnapshot(p.quests, p.characterId, p.level).offers;
       for (const progress of p.quests.active) {
         const offer = offers[progress.slot];
         if (offer?.kind === 'hunt' && offer.target === kind && level >= (offer.minLevel ?? 0) && progress.count < offer.required) {
@@ -3617,10 +3659,12 @@ export class World {
     }
   }
 
-  private addXp(p: Player, amount: number): boolean {
+  private addXp(p: Player, amount: number, source?: 'weekly' | 'dragon' | 'story' | 'contract'): boolean {
     if (amount <= 0 || p.xp >= MAX_TOTAL_XP) return false;
+    if (source) this.growth.xp(p, source, Math.min(amount * XP_SCALE, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));
     const oldLevel = p.level;
-    p.xp = Math.min(MAX_TOTAL_XP, p.xp + Math.round(amount));
+    p.xp = Math.min(MAX_TOTAL_XP, p.xp + amount);
+    if (p.xp === MAX_TOTAL_XP) p.quests.xpRemainder = 0;
     p.level = levelForXp(p.xp);
     if (p.level !== oldLevel) {
       const oldMax = p.maxHp;
@@ -3649,8 +3693,8 @@ export class World {
     this.broadcastNear(p.id, { t: 'level', id: p.id, level: p.level, maxHp: p.maxHp });
   }
 
-  private awardXp(p: Player, amount: number): void {
-    if (!this.addXp(p, amount)) return;
+  private awardXp(p: Player, amount: number, source?: 'story' | 'contract'): void {
+    if (!this.addXp(p, amount, source)) return;
     if (p.level !== p.publishedLevel) {
       this.publishLevel(p);
       this.sendQuests(p);
@@ -3660,6 +3704,22 @@ export class World {
   }
 
   // ---- 掉落和拾取 ----
+
+  /** 同职业队友中有人缺这件就保留。普通怪只考虑附近队友，试炼和精锐沿用冻结名单。 */
+  private keepEquipment(item: ItemId, killer: Player, monster: Monster, eligibleIds?: number[]): boolean {
+    const chance = duplicateSetChance(item);
+    if (chance === 1) return true;
+    const owns = (p: Player) => p.equipment[ITEMS[item].slot!] === item ||
+      p.bag.slots.some(s => s?.item === item) || p.assets.bank.slots.some(s => s?.item === item);
+    if (!owns(killer)) return true;
+    for (const mate of this.parties.members(killer.characterId)) {
+      if (mate === killer || mate.classId !== killer.classId || mate.dead || mate.disconnectedUntil !== null) continue;
+      if (eligibleIds ? !eligibleIds.includes(mate.characterId) :
+        mate.trialId !== undefined || Math.hypot(mate.x - monster.x, mate.z - monster.z) > PARTY_SHARE_RADIUS) continue;
+      if (!owns(mate)) return true;
+    }
+    return this.duplicateRandom() < chance;
+  }
 
   /** 怪物死后掉东西：金币必掉，药水和剑看运气。普通怪的掉落谁都能捡，先到先得。 */
   private dropLoot(m: Monster, now: number, threat: ThreatSnapshot): void {
@@ -3708,6 +3768,11 @@ export class World {
       add(SCAVENGER_ITEMS[Math.floor(this.lootRandom() * SCAVENGER_ITEMS.length)]!, 1, angle + Math.PI / 3);
     }
 
+    // 连散落位置也按原序抽完，剔除的重复件不能改变其他掉落或参与归属抽签。
+    if (equipment && killer && !this.keepEquipment(equipment, killer, m, eligibleIds)) {
+      this.growth.duplicateSkipped(killer);
+      batch.splice(batch.findIndex(entry => entry.item === equipment), 1);
+    }
     let reservedFor: { characterId: number; until: number } | undefined;
     if (killer && eligibleIds) {
       const damage = new Map<number, number>(), frozen = new Map<number, number>();
@@ -3725,6 +3790,7 @@ export class World {
       if (owner !== null) reservedFor = { characterId: owner, until: now + LOOT_RESERVE_MS };
     }
     for (const { item, count, x, z } of batch) {
+      if (killer) this.growth.produced(killer, m.elite ? 'elite' : 'monster', item, count);
       this.spawnDrop(item, count, x, z, now, undefined, false, eligibleIds, reservedFor);
     }
     // 法师武器只判定一次；没有在线法师贡献时完全不读随机数，普通掉落序列不受影响。
@@ -3740,6 +3806,7 @@ export class World {
       const weapon = rollMageWeaponDrop(m.level, this.mageRandom, m.elite,
         m.monsterKind === 'ancientDragon');
       if (weapon) {
+        this.growth.produced(mage, m.elite ? 'elite' : 'monster', weapon);
         const point = this.scatterPoint(m, angle - Math.PI / 4);
         this.spawnDrop(weapon, 1, point.x, point.z, now, undefined, false, undefined,
           { characterId: mage.characterId, until: now + 10_000 });
@@ -3950,6 +4017,8 @@ export class World {
     if (!credit.reward) return;
     if (putInBag(p.bag, 'battle_sigil', SCAVENGER_REWARD_SIGILS) < SCAVENGER_REWARD_SIGILS)
       this.spawnDrop('battle_sigil', SCAVENGER_REWARD_SIGILS, p.x, p.z, now, undefined, true);
+    this.growth.gold(p, 'scavenger', SCAVENGER_REWARD_GOLD);
+    this.growth.produced(p, 'scavenger', 'battle_sigil', SCAVENGER_REWARD_SIGILS);
     if (putInBag(p.bag, 'gold', SCAVENGER_REWARD_GOLD) < SCAVENGER_REWARD_GOLD)
       this.spawnDrop('gold', SCAVENGER_REWARD_GOLD, p.x, p.z, now, undefined, true);
   }

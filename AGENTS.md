@@ -19,6 +19,7 @@ pnpm install
 pnpm dev          # 服务器 (8080) + 客户端 (5173)
 pnpm typecheck    # 三个包的类型检查
 pnpm test         # Vitest，不需要数据库和 Redis
+pnpm balance      # 离线成长、战斗和装备测算，无需数据库
 pnpm build        # 构建客户端
 pnpm bots --count 50 --duration 15   # 机器人压测，需要服务器在运行
 pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测试服；档位和验收指标见 README
@@ -132,6 +133,8 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 人形面板、自己和其他玩家共用 `EntityView`。右手使用 `Weapon_R`（握点为原点、武器朝 +Y），盾牌将源场景 `shieldGrip` 对准左手的 `Shield_L`，保留源节点变换和量化缩放。握把来自三种真实盾牌的独立标定，不能恢复成共用的手腕偏移。`shieldGripPose` 只覆盖左手手指，所有混合器推进都通过 `updateAnimation` 先恢复原动画姿态再叠加，避免静止轨道累积变形。其余穿戴部件按绑定姿势挂在同名骨骼；试穿使用面板的装备副本，确认后由服务器广播。
 - 基础身体的 `Shirt`、`UpperSleeves`、`LowerSleeves`、`Hands` 独立显示；无袖胸甲只遮躯干，手套模块覆盖衣袖和双手。覆盖范围在 `equipmentModels.ts` 声明，必须等整件装备的全部子网格与骨骼绑定成功才隐藏对应基础部件，不能按物品槽是否有值直接隐藏。异步换装同时检查体型加载版本与部位请求序号，避免换回同一物品时旧请求再次挂载。
 - 新角色出生、选角预览和玩家未装备部位使用 Universal Base Characters 原始身体，保留素材自带内衣／短裤，不再自动加载农夫服。身体保留旧分区名称供装备遮盖；各分区在构建时保留同一套 UV，玩家材质副本复用 `Skin` 贴图并标记 `entitySkin`，肤色更新必须覆盖所有露肤与暂时被装备隐藏的身体分区。各部位只在实际装备绑定完整后隐藏身体，卸装或加载失败恢复皮肤，不能套用旧纯色衣物与护甲衬层染色。NPC 单独按 `npcOutfitRef` 加载农夫套装，四个部位完整绑定后才遮盖身体；农夫服保留原材质，仅用于外观，不进入玩家装备或背包。NPC 加载失败保留原完整外观，迟到请求仍须检查体型版本与销毁状态。视野内的玩家使用本人的完整造型。入场和换体型时分帧创建骨架，近处和交战目标优先。远近切换保留骨架和穿戴件，按优先级调整动画采样、头顶信息和装饰特效。身体与发型独立加载，换发型保留当前骨架。装备订阅按显示中的身体和部位校验，远端装备命中缓存时也要等待每帧的挂载额度。卸装、换骨架和离场时撤销过期订阅和待挂载的部位。Source 套装部件与染色共用 `client/src/outfitCatalog.json`，胸甲与肩甲必须整组校验；`outfitMaterials.ts` 保留原颜色、法线和 ORM 分区，不能重新把板甲整件金属化。
+- 新穿戴与功勋兑换都从共享定义读取 `requiredLevel` 并校验职业和等级，不能用 `craftLevel` 推导。旧档已穿戴装备保留，卸下后重新校验。前四阶套装的重复过滤在抽取之后执行，使用独立随机数，不补抽、不占掉落序列。
+- 人物面板、装备槽和提示框通过 `equipmentPreview` 取试穿后的装备、强化和符文。点到同款只查看背包格的详情。持续普攻测算按 `TICK_MS` 对攻击间隔和换弹时间分别向上取整，换阶时按同一角色等级比较。运行 `pnpm balance` 可对照整套换装与按实际掉落逐件换装两条路线。
 - 十二套阶级套装的普通怪掉率写在 `EQUIPMENT_SETS` 的 `dropChance`，按 `levelRange` 固定判定；拾荒者另由 25 级精锐掉落。改掉率要同步 `README.md`、`docs/PLAYER_CATALOG.md` 和 `docs/EQUIPMENT_SETS_PLAN.md`。
 
 **符文与镶嵌**
@@ -146,9 +149,9 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 **铁匠强化**
 
 - v0.23.0 起铁匠不再产出装备或武器；`FORGE_RECIPES`、`prepareForge`、`forge` 消息和打造页面已删除。布料、皮革、板甲、武器和法师武器都通过掉落、宝箱、功勋、任务或商店获取，铁匠只保留强化和符文两页。
-- 纯规则在 `shared/src/enhance.ts`：`ENHANCE_SUCCESS_BY_TARGET` 依次为 100%／95%／90%／85%／75%／65%／55%／40%／25%／10%，失败固定 50% 降 1 级、50% 保持，最低 +0，不破碎；金币为 `3 × 物品阶 × 目标等级`，不消耗材料。`prepareEnhance` 的随机顺序固定为「成功率 → 失败降级」，100% 成功率不读随机数。
+- 纯规则在 `shared/src/enhance.ts`：`ENHANCE_SUCCESS_BY_TARGET` 依次为 100%／95%／90%／85%／75%／65%／55%／40%／25%／10%，失败固定 50% 降 1 级、50% 保持，最低 +0，不破碎；金币为 `（目标 ≤ 5 时取 2，否则取 3）× 物品阶 × 目标等级`，不消耗材料。`prepareEnhance` 的随机顺序固定为「成功率 → 失败降级」，100% 成功率不读随机数。
 - 协议是 `enhance`、`enhanceResult`、`enhanceError`。服务器只允许背包原格、存活、站定、脱战、非施法/符文/换弹/写库状态，并在 `commitInventory` 确认后发布结果；确认前禁止重复强化、存仓、出售、丢弃或装备该格。
-- 强化等级随 `BagStack.enhance`、`equipmentEnhance` 存档一起搬运；`readEnhanceMap` 只保留实际穿戴部位。武器每级 +3% 武器伤害，法师武器和法杖每级额外 +1% 法术伤害，护甲每级 +2% 护甲，法伤受 `SET_SPELL_POWER_CAP` 限制。强化不改变符文、词条、套装归属。
+- 强化等级随 `BagStack.enhance`、`equipmentEnhance` 存档一起搬运；`readEnhanceMap` 只保留实际穿戴部位。加成统一取 `enhanceBonuses`。强化 +1～+5 每级增加 2% 武器加伤、1% 护甲、0.5 个百分点法术伤害，+6～+10 每级分别增加 4%、3%、1.5 个百分点。法伤加成仅适用于法师魔铳和法杖，仍受 100% 总上限限制。强化不改变符文、词条、套装归属。
 - 客户端 `EnhancePanel`（文件名沿用 `enhancePanel.ts`）只列背包可强化装备，穿戴中的先卸下；显示 `+N`、成功率、失败说明和金币缺口。不要在客户端本地扣金币或预判成败。
 
 **法师武器**
@@ -206,6 +209,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 
 **共用的规则放在 shared**
 
+- 打怪经验通过 `monsterXpMilli` 只舍入一次，千分位余量保存在 `quests.xpRemainder` 并随进度落库，不能按每人最低 1 点取整。旧奖励通过 `readQuestState` 单次升级，保留已接任务奖励，未接槽位递增版本。改成长相关规则后同步 `docs/GROWTH_BALANCE.md`，运行 `pnpm balance` 复查。
 - 剧情文本与调查定义在 `story.ts`，前两章要求接令、讨伐与调查，后六章保持讨伐交付。`readQuestState` 兼容旧档并保留原有待领奖资格，不能把新档再次当成旧档补齐线索。`storyAccept`、`storyInspect`、`storyClaim` 都带预期章节，由服务器检查本人阵营、站定、距离、视线与当前进度；章节与经验一并保存到已有 `quests`／`xp`，回顾不产生奖励。调查点不阻挡、不进背包，点击仍走普通 `moveTo`。
 - 任务导航由客户端 `questNavigation.ts` 沿可走路线分段，不能扩大单次移动上限或让服务器替玩家追路。自动续行不能触发手动操作的导航取消；移动失败要清除待访问地点并显示原因，不能保留等待或逐帧重发。
 
@@ -314,7 +318,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 
 ## 每周悬赏（v0.21.0）
 
-- 定义、生成与清洗都在 `shared/src/weekly.ts`，`quests.ts` 只保留剧情、委托和周悬赏的装配。板面 6 条（Ⅰ×2、Ⅱ×2、Ⅲ×2）、全部可接、没有积分与里程碑，交付直接发奖。改数量、奖励或门槛只改这一处，并同步 `docs/WEEKLY_BOUNTY.md`、`README.md` 和 `docs/PLAYER_CATALOG.md`。
+- 定义、生成与清洗都在 `shared/src/weekly.ts`，`quests.ts` 只保留剧情、委托和周悬赏的装配。板面 6 条（15 级前Ⅰ×2、Ⅱ×4，之后各档两条）、全部可接、没有积分与里程碑，交付直接发奖。改数量、奖励或门槛只改这一处，并同步 `docs/WEEKLY_BOUNTY.md`、`README.md` 和 `docs/PLAYER_CATALOG.md`。
 - 悬赏官不是服务器实体：位置由 `bountyOfficerPosition` 算，客户端自绘，不进 AOI、`enter`、`leave` 和快照。接取、放弃、刷新、交付都必须站在本村悬赏官旁（`WEEKLY_INTERACTION_RANGE` + 视线）且站定；客户端用更小的 `CLIENT_WEEKLY_RANGE` 打开面板，改其中一个要保持这个关系。冒险日志平时只显示已接条目、上周遗留和「已交付」标记，一条都没有就整块不显示；完整板面（未接条目、已放弃槽位、刷新与全清提示）只在悬赏官旁展开，走开自动收起。
 - 客户端只发意图（`weekly` 的 accept／abandon／turnIn 与 `weeklyRefresh`），进度、奖励和全清都由服务器判定；`decodeClientMsg` 严格校验编号范围。
 - 任务编号 `offerId = revision × 6 + slot + 1`。刷新、跨周、升级都会递增版本号；单槽内容只取决于角色、周、槽位、版本和等级，改内容必须先递增版本，否则旧页面迟到的请求会作用在别的任务上。类型随版本号逐个轮换，约束求解一定能收敛。

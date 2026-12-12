@@ -27,7 +27,7 @@ describe('铁匠强化', () => {
   it('成功率逐级递减，+9 到 +10 为 10%，成本只收金币', () => {
     expect(enhanceChance(1)).toBe(1);
     expect(enhanceChance(10)).toBe(.10);
-    expect(enhanceCost('blade_1', 1)).toBe(3);
+    expect(enhanceCost('blade_1', 1)).toBe(2);
     expect(enhanceCost('blade_2', 10)).toBe(60);
   });
 
@@ -39,7 +39,7 @@ describe('铁匠强化', () => {
     expect(result.success).toBe(true);
     expect(result.bag.slots[0]).toEqual({ item: 'blade_1', count: 1, enhance: 1 });
     expect(result.bag.slots[1]).toEqual({ item: 'whetstone', count: 2 });
-    expect(result.bag.gold).toBe(997);
+    expect(result.bag.gold).toBe(998);
     expect(before).toEqual(bag());
   });
 
@@ -58,7 +58,7 @@ describe('铁匠强化', () => {
   it('只能逐级强化，满级、金币不足和原格不符都拒绝且不扣物', () => {
     const start = bag();
     expect(prepareEnhance(start, 0, 'blade_1', 2, () => 0)).toBe('target');
-    expect(prepareEnhance({ ...start, gold: 2 }, 0, 'blade_1', 1, () => 0)).toBe('gold');
+    expect(prepareEnhance({ ...start, gold: 1 }, 0, 'blade_1', 1, () => 0)).toBe('gold');
     expect(prepareEnhance(start, 1, 'blade_1', 1, () => 0)).toBe('item');
     expect(prepareEnhance({ ...start, slots: [{ item: 'blade_1', count: 1, enhance: 10 }] }, 0, 'blade_1', 10, () => 0)).toBe('max');
     expect(prepareEnhance(start, BAG_SIZE, 'blade_1', 1, () => 0)).toBe('invalid');

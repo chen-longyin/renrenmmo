@@ -5,8 +5,8 @@ import {
   BAG_SIZE,
   bagRoom,
   combatStats,
+  levelDamage,
   enhanceName,
-  equipmentWithItem,
   prepareEquipFromBag,
   EQUIPMENT_SETS,
   EQUIP_SLOTS,
@@ -35,13 +35,13 @@ import type { CharacterAssets } from './entities';
 import type { ItemAssets } from './drops';
 import { equipmentContextActions, itemContextActions } from './bagActions';
 import type { BagAction } from './bagActions';
-import { equipmentSlotTooltipRequest } from './itemTooltip';
+import { equipmentPreview, equipmentSlotTooltipRequest } from './itemTooltip';
 import type { ItemTooltip } from './itemTooltip';
 import { factionCrest, itemIcon, itemNote, uiIcon, uiText } from './ui';
 
 const FILTERS = { all: '全部', weapon: '武器', armor: '护甲', supply: '补给', loot: '战利品' } as const;
 type Filter = keyof typeof FILTERS;
-type Choice = { item: ItemId; index: number; affixes?: readonly Affix[]; enhance?: number };
+type Choice = { item: ItemId; index: number };
 type Portrait = { name: string; appearance: Appearance; assets: CharacterAssets; items: ItemAssets };
 
 function block(className: string): HTMLDivElement {
@@ -94,6 +94,7 @@ export class BagPanel {
   private readonly forgeReturn = button('armory-action forge-return', '‹ 返回铁匠', () => this.returnToForge?.());
   private returnToForge: (() => void) | null = null;
   private portrait?: Portrait;
+  private level = 1;
   private classId: CharacterClass = 'adventurer';
   private canRestoreMana = false;
   private bag: Bag = { gold: 0, slots: [] };
@@ -156,7 +157,7 @@ export class BagPanel {
       socket.dataset.slot = slot;
       socket.addEventListener('contextmenu', ev => this.openEquipmentMenu(ev, slot, socket));
       this.tooltip.bind(socket, () => {
-        const candidate = this.choice && canEquipClass(this.classId, this.choice.item) ? this.choice : undefined;
+        const candidate = this.previewCandidate;
         return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0);
       });
       this.sockets.set(slot, socket);
@@ -266,6 +267,13 @@ export class BagPanel {
       this.preview.show(name, appearance, assets, items);
     }
   }
+  setLevel(level: number): void {
+    this.level = level;
+    if (!this.open) return;
+    this.closeContextMenu();
+    this.render();
+  }
+
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}): void {
     this.closeContextMenu();
     this.bag = bag;
@@ -318,20 +326,25 @@ export class BagPanel {
     this.tab('pack');
     this.render();
   }
-  private selectItem(item: ItemId, index: number, affixes?: readonly Affix[], enhance = 0): void {
+  private selectItem(item: ItemId, index: number): void {
     if (this.moveMode) {
       this.selectMoveTarget(index, true);
       return;
     }
-    this.choice = { item, index, ...(affixes?.length ? { affixes } : {}), ...(enhance ? { enhance } : {}) };
+    this.choice = { item, index };
     if (ITEMS[item].slot) this.tab('character');
     this.render();
   }
 
+  // 强化或换符文后格子编号不变，每次从最新确认的背包中取数。
+  private get previewCandidate() {
+    if (!this.choice || !canEquipClass(this.classId, this.choice.item)) return undefined;
+    return this.bag.slots[this.choice.index] ?? undefined;
+  }
+
   private render(): void {
-    const selected = this.choice?.item;
-    const def = selected && ITEMS[selected];
-    const preview = selected && def?.slot && canEquipClass(this.classId, selected) ? equipmentWithItem(this.gear, selected) : this.gear;
+    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate);
+    const preview = view.equipment;
     this.preview.setEquipment(preview);
     this.wallet.textContent = this.bag.gold.toLocaleString('zh-CN');
     this.capacity.textContent = `${this.bag.slots.filter(Boolean).length} / ${BAG_SIZE} 格`;
@@ -344,12 +357,12 @@ export class BagPanel {
     for (const [slot, socket] of this.sockets) {
       const id = preview[slot];
       socket.dataset.quality = id ? ITEMS[id].quality : 'empty';
-      socket.ariaPressed = String(slot === this.slot || slot === def?.slot);
-      socket.classList.toggle('trying', slot === def?.slot && selected !== this.gear[slot]);
+      socket.ariaPressed = String(slot === this.slot || slot === view.slot);
+      socket.classList.toggle('trying', slot === view.slot);
       socket.ariaLabel = `${SLOT_NAMES[slot]}，${id ? ITEMS[id].name : '未装备'}`;
       socket.title = id ? '' : socket.ariaLabel;
       socket.replaceChildren(id ? itemIcon(id) : uiIcon(slot), uiText('socket-label', SLOT_NAMES[slot]));
-      const level = this.enhances[slot] ?? 0;
+      const level = view.enhances[slot] ?? 0;
       if (id && level) socket.append(uiText('enhance-badge', `+${level}`));
     }
     for (const el of this.filters.querySelectorAll('button')) {
@@ -357,8 +370,8 @@ export class BagPanel {
       el.disabled = this.moveMode || this.busy;
     }
     this.renderGrid();
-    this.renderStats(preview);
-    this.renderDetail();
+    this.renderStats(view);
+    this.renderDetail(view);
   }
 
   private matches(id: ItemId): boolean {
@@ -486,7 +499,7 @@ export class BagPanel {
       }
       const { item, count, enhance = 0 } = stack;
       const def = ITEMS[item];
-      const cell = button('pack-cell', '', () => this.selectItem(item, index, stack.affixes, enhance));
+      const cell = button('pack-cell', '', () => this.selectItem(item, index));
       cell.dataset.index = String(index);
       cell.dataset.quality = def.quality;
       const setId = setForItem(item);
@@ -503,6 +516,10 @@ export class BagPanel {
       this.addDragSource(cell, index, !filtered && this.alive && !this.busy);
       if (!filtered) this.addDropTarget(cell, index);
       cell.append(itemIcon(item));
+      if (def.requiredLevel && this.level < def.requiredLevel) {
+        cell.append(uiText('level-lock', `${def.requiredLevel}级`));
+        cell.ariaLabel += `，需要 ${def.requiredLevel} 级`;
+      }
       if (enhance) cell.append(uiText('enhance-badge', `+${enhance}`));
       if (setId) cell.append(uiText('set-badge', setId === 'scavenger' ? '拾荒' : `套装 ${EQUIPMENT_SETS[setId].tier}`));
       if (def.stackSize > 1) cell.append(uiText('stack-count', String(count)));
@@ -519,7 +536,7 @@ export class BagPanel {
   private openItemMenu(ev: MouseEvent, item: ItemId, index: number, source: HTMLElement): void {
     if (this.busy) { ev.preventDefault(); return; }
     const actions = itemContextActions({
-      classId: this.classId,
+      classId: this.classId, level: this.level,
       bag: this.bag,
       gear: this.gear,
       item,
@@ -532,7 +549,7 @@ export class BagPanel {
     });
     this.openContextMenu(ev, source, actions, id => {
       switch (id) {
-        case 'detail': this.selectItem(item, index, this.bag.slots[index]?.affixes, this.bag.slots[index]?.enhance ?? 0); break;
+        case 'detail': this.selectItem(item, index); break;
         case 'equip': this.onEquip?.(item, index); break;
         case 'use': this.onUse?.(item, index); break;
         case 'shortcut': this.onShortcut?.(item); break;
@@ -652,14 +669,12 @@ export class BagPanel {
     if (refocus && current.source.isConnected) current.source.focus({ preventScroll: true });
   }
 
-  private renderStats(preview: Equipment): void {
-    const chosen = this.choice;
-    const slot = chosen ? ITEMS[chosen.item].slot : undefined;
-    const previewEnhance = slot ? { ...this.enhances, [slot]: chosen?.enhance ?? 0 } : this.enhances;
+  private renderStats(view: ReturnType<typeof equipmentPreview>): void {
+    const preview = view.equipment;
     const before = combatStats(this.gear, this.affixes, this.enhances),
-      after = combatStats(preview, this.affixes, previewEnhance);
+      after = combatStats(preview, view.affixes, view.enhances);
     const cells = [
-      ['攻击', after.damage, before.damage, '', 1],
+      ['攻击', levelDamage(after.damage, this.level), levelDamage(before.damage, this.level), '', 1],
       ['间隔', after.interval / 1000, before.interval / 1000, '秒', -1],
       ['减伤', (100 * after.armor) / (100 + after.armor), (100 * before.armor) / (100 + before.armor), '%', 1],
       ['脱战回复', after.regen, before.regen, '/秒', 1],
@@ -667,8 +682,9 @@ export class BagPanel {
     this.stats.replaceChildren(
       ...cells.map(([label, value, old, unit, direction]) => {
         const cell = block('gear-stat');
-        cell.append(uiText('stat-caption', label), uiText('stat-number', `${+value.toFixed(1)}${unit}`));
-        const delta = +(value - old).toFixed(1);
+        const digits = unit === '秒' ? 2 : 1;
+        cell.append(uiText('stat-caption', label), uiText('stat-number', `${+value.toFixed(digits)}${unit}`));
+        const delta = +(value - old).toFixed(digits);
         if (delta)
           cell.append(
             uiText(delta * direction > 0 ? 'stat-up' : 'stat-down', `${delta > 0 ? '+' : ''}${delta}${unit}`),
@@ -691,7 +707,7 @@ export class BagPanel {
       : [uiText('gear-set-empty', '未激活套装')]));
   }
 
-  private renderDetail(): void {
+  private renderDetail(view: ReturnType<typeof equipmentPreview>): void {
     if (this.moveMode || this.busy) {
       const title = block('item-detail-name');
       const source = this.moveFrom === undefined ? null : this.bag.slots[this.moveFrom];
@@ -721,19 +737,23 @@ export class BagPanel {
       return;
     }
     const def = ITEMS[id];
-    const trying = !!choice && canEquipClass(this.classId, id) && !!def.slot && this.gear[def.slot] !== id;
+    const locked = def.requiredLevel && this.level < def.requiredLevel;
+    const enhance = (choice ? this.bag.slots[choice.index]?.enhance : slot && this.enhances[slot]) ?? 0;
+    const trying = !!view.slot;
     title.dataset.quality = def.quality;
     title.append(
-        uiText('detail-title', (trying ? '试穿 · ' : '') + enhanceName(def.name, choice?.enhance ?? 0)),
+        uiText('detail-title', (trying ? '试穿 · ' : '') + enhanceName(def.name, enhance)),
       uiText(
         'detail-note',
-        [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.usable ? '补给' : '战利品', itemNote(id)].join(' · '),
+        [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.usable ? '补给' : '战利品',
+          itemNote(id, enhance)].join(' · '),
       ),
     );
+    if (def.requiredLevel && choice) title.firstElementChild?.append(
+      uiText(locked ? 'level-warning' : 'detail-note', ` · ${def.requiredLevel} 级`));
+    if (locked && !choice) title.append(uiText('level-warning', `卸下后需 ${def.requiredLevel} 级才能重新穿戴`));
     if (def.set) {
-      const previewGear = def.slot && canEquipClass(this.classId, id) && this.gear[def.slot] !== id
-        ? equipmentWithItem(this.gear, id) : this.gear;
-      const setInfo = setInfoFor(id, previewGear);
+      const setInfo = setInfoFor(id, view.equipment);
       if (setInfo) {
         const active = setInfo.bonuses.filter(bonus => bonus.active)
           .map(bonus => `${bonus.pieces} 件 ${bonus.name}`).join('、');
@@ -753,6 +773,7 @@ export class BagPanel {
       const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances);
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
+      else if (locked) { action.disabled = true; action.textContent = '等级不足'; }
       else if (def.slot && trying && !canEquip) action.textContent = '背包空间不足';
       if (def.manaRestore && !this.canRestoreMana) { action.disabled = true; action.textContent = this.classId === 'mage' ? '法力已满' : '仅法师使用'; }
       actions.append(

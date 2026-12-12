@@ -37,10 +37,10 @@ describe('个人仓库与战团功勋', () => {
     const bag = readBag({}, Array.from({ length: 39 }, () => ({ item: 'sword', count: 1 })));
     expect(exchangeMerit(bag, 10, 'supplies')).toBeNull();
     expect(bag.slots).toHaveLength(39);
-    expect([...new Set(MERIT_OFFERS.map(o => o.cost))].sort((a,b)=>a-b)).toEqual([10,30,60,70,120]);
-    expect(MERIT_OFFERS.filter(o => o.cost === 30)).toHaveLength(19);
-    expect(MERIT_OFFERS.filter(o => o.cost === 60)).toHaveLength(4);
-    expect(MERIT_OFFERS.filter(o => o.cost === 120)).toHaveLength(3);
+    expect([...new Set(MERIT_OFFERS.map(o => o.cost))].sort((a,b)=>a-b)).toEqual([10,15,25,30,35,50,60,70,75]);
+    expect(MERIT_OFFERS.filter(o => o.cost === 30)).toHaveLength(15);
+    expect(MERIT_OFFERS.filter(o => o.cost === 60)).toHaveLength(7);
+    expect(MERIT_OFFERS.filter(o => o.cost === 75)).toHaveLength(7);
     expect([99,100,299,300,799,800].map(honorTitle)).toEqual(['','遗迹行者','遗迹行者','战团先锋','战团先锋','裂隙守卫']);
   });
   it('协议校验排除伪造广播、坐标、格子、非法数量和兑换项', () => {

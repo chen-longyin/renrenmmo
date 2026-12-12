@@ -8,6 +8,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "bots": "tsx scripts/bots.ts",
+    "balance": "tsx scripts/balance.ts",
     "capacity": "tsx scripts/capacity.ts",
     "preview": "tsx scripts/preview.ts",
     "accounts": "tsx scripts/accounts.ts",

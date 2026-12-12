@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readBag } from '@mmo/shared';
 import { BagPanel } from '../src/bag';
 import { Hud } from '../src/hud';
+import { equipmentPreview } from '../src/itemTooltip';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,7 +27,7 @@ function setup() {
     canHealReason: '生命已满', bag: readBag({ mana_potion: 3 }), gear: {},
     choice: { item: 'mana_potion', index: 0 }, element: { hidden: false }, detail,
     discardDialog: { pending: false, close: vi.fn() }, closeContextMenu: closeMenu,
-    render: () => Reflect.apply(Reflect.get(bag, 'renderDetail'), bag, []),
+    render: () => bag['renderDetail'](equipmentPreview({}, {}, {})),
   });
   const hud: Hud = Object.create(Hud.prototype);
   Object.assign(hud, {

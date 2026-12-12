@@ -441,6 +441,7 @@ async function main(): Promise<void> {
       saves: characters.saveStats,
       ...world.stats,
       chat: world.chat.stats,
+      growth: world.growth.totals,
       monsterPathfinds: world.monsterPathfinds,
     };
   }

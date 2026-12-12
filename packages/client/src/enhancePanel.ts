@@ -11,6 +11,8 @@ import {
   enhanceChance,
   enhanceCost,
   enhanceName,
+  equipmentWithItem,
+  levelDamage,
   parseRuneId,
   runeCount,
   runeEffect,
@@ -84,7 +86,9 @@ export class EnhancePanel {
   private result: { text: string; tone: string } | null = null;
   private selectedIndex: number | undefined;
   private opener: HTMLElement | null = null;
-  private readonly rows = new Map<number, { button: HTMLButtonElement; name: HTMLElement; state: HTMLElement }>();
+  private readonly rows = new Map<number, {
+    button: HTMLButtonElement; name: HTMLElement; requirement: HTMLElement; state: HTMLElement;
+  }>();
   private renderedSelection: string | undefined;
 
   constructor(private readonly tooltip: ItemTooltip) {
@@ -195,6 +199,7 @@ export class EnhancePanel {
     this.bag = bag;
     this.gear = gear;
     this.enhances = enhances;
+    this.renderedSelection = undefined;
     if (this.selectedIndex !== undefined) {
       const stack = bag.slots[this.selectedIndex];
       if (!stack || !ITEMS[stack.item].slot) this.selectedIndex = undefined;
@@ -355,10 +360,11 @@ export class EnhancePanel {
         const content = block('forge-recipe-copy');
         const name = uiText('forge-recipe-name', '');
         const state = uiText('forge-recipe-state', '');
-        content.append(name, uiText('forge-recipe-level', SLOT_NAMES[ITEMS[stack.item].slot!]), state);
+        const requirement = uiText('forge-recipe-level', '');
+        content.append(name, requirement, state);
         node.append(icon, content, uiText('forge-recipe-arrow', '›'));
         this.list.append(node);
-        row = { button: node, name, state };
+        row = { button: node, name, requirement, state };
         this.rows.set(index, row);
       }
       const icon = row.button.querySelector<HTMLElement>('.forge-recipe-icon');
@@ -367,6 +373,9 @@ export class EnhancePanel {
         icon.replaceChildren(itemIcon(stack.item));
       }
       row.name.textContent = enhanceName(ITEMS[stack.item].name, stack.enhance);
+      const def = ITEMS[stack.item];
+      row.requirement.textContent = `${SLOT_NAMES[def.slot!]} · ${def.requiredLevel} 级穿戴`;
+      row.requirement.classList.toggle('level-warning', this.level < def.requiredLevel!);
       row.state.textContent = stack.enhance >= ENHANCE_MAX ? '已满 +10' : `下次成功率 ${percent(enhanceChance(stack.enhance + 1))}`;
       row.button.dataset.recipe = String(index);
       row.button.dataset.ready = String(stack.enhance < ENHANCE_MAX);
@@ -400,7 +409,7 @@ export class EnhancePanel {
     const atMax = from >= ENHANCE_MAX;
     const gold = atMax ? 0 : enhanceCost(item, target);
     const chance = atMax ? 0 : enhanceChance(target);
-    const key = `${index}:${item}:${from}:${this.bag.gold}:${this.phase}:${this.blocked}:${this.result?.text ?? ''}`;
+    const key = `${index}:${item}:${from}:${this.level}:${this.bag.gold}:${this.phase}:${this.blocked}:${this.result?.text ?? ''}`;
     if (this.renderedSelection !== key) {
       this.renderedSelection = key;
       this.tooltip.hide();
@@ -417,13 +426,13 @@ export class EnhancePanel {
         return node;
       };
       hero.append(card(from, '当前'), uiText('forge-upgrade-arrow', '›'), card(target, atMax ? '已满级' : '强化后'));
-      const previewGear = { ...this.gear, [def.slot!]: item };
+      const previewGear = equipmentWithItem(this.gear, item);
       const before = combatStats(previewGear, {}, { ...this.enhances, [def.slot!]: from });
       const afterEnhance = { ...this.enhances, [def.slot!]: target };
       const after = combatStats(previewGear, {}, afterEnhance);
       const stats = block('forge-comparison');
       for (const [label, a, b, unit, lower] of [
-        ['攻击', before.damage, after.damage, '', false],
+        ['攻击', levelDamage(before.damage, this.level), levelDamage(after.damage, this.level), '', false],
         ['攻击间隔', before.interval / 1000, after.interval / 1000, '秒', true],
         ['护甲', before.armor, after.armor, '', false],
         ['法术伤害', before.mage.spellPower * 100, after.mage.spellPower * 100, '%', false],

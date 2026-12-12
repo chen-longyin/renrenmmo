@@ -2,9 +2,11 @@ import {
   affixValue,
   attackDamage,
   combatStats,
+  enhanceBonuses,
   enhanceName,
   equipmentAffixesWithItem,
   equipmentWithItem,
+  EQUIP_SLOTS,
   ITEMS,
   PLAYER_ATTACK_DAMAGE,
   levelDamage,
@@ -24,6 +26,7 @@ const TOOLTIP_ID = 'item-tooltip';
 export type ItemTooltipTone = 'good' | 'bad' | 'muted';
 
 export interface ItemTooltipStat {
+  tone?: ItemTooltipTone;
   label: string;
   value: string;
 }
@@ -72,7 +75,24 @@ export interface ItemTooltipRequest {
 
 const AFFIX_LABELS = { critRate: '暴击率', critDamage: '暴击伤害', lifesteal: '吸血', thorns: '反甲', threat: '仇恨' } as const;
 
-/** 装备槽显示试穿候选时，浮层必须跟随画面里的物品，而不是仍读取实际装备。 */
+/** 同款无法直接换装。物品详情仍显示所选格子，人物、属性和槽位只预览可替换的部位。 */
+export function equipmentPreview(equipment: Equipment, affixes: AffixMap, enhances: EnhanceMap,
+  candidate?: ItemTooltipRequest) {
+  const slot = candidate && ITEMS[candidate.item].slot;
+  if (!candidate || !slot || candidate.equipped || equipment[slot] === candidate.item)
+    return { equipment, affixes, enhances, slot: undefined };
+  const next = equipmentWithItem(equipment, candidate.item);
+  const levels = { ...enhances };
+  for (const key of EQUIP_SLOTS) if (!next[key]) delete levels[key];
+  if (candidate.enhance) levels[slot] = candidate.enhance;
+  else delete levels[slot];
+  return {
+    equipment: next,
+    affixes: equipmentAffixesWithItem(equipment, affixes, candidate.item, candidate.affixes),
+    enhances: levels, slot,
+  };
+}
+
 export function equipmentSlotTooltipRequest(
   slot: EquipSlot,
   equipment: Equipment,
@@ -82,12 +102,13 @@ export function equipmentSlotTooltipRequest(
   enhances: EnhanceMap = {},
   candidateEnhance = 0,
 ): ItemTooltipRequest | null {
-  const preview = (candidate ? equipmentWithItem(equipment, candidate) : equipment)[slot];
-  if (!preview) return null;
-  const current = equipment[slot] === preview;
-  const itemAffixes = candidate ? candidateAffixes : affixes[slot];
-  const level = candidate ? candidateEnhance : enhances[slot] ?? 0;
-  return { item: preview, equipped: current, ...(itemAffixes ? { affixes: itemAffixes } : {}), ...(level ? { enhance: level } : {}) };
+  const preview = equipmentPreview(equipment, affixes, enhances,
+    candidate && { item: candidate, affixes: candidateAffixes, enhance: candidateEnhance });
+  const item = preview.equipment[slot];
+  if (!item) return null;
+  const itemAffixes = preview.affixes[slot];
+  const level = preview.enhances[slot];
+  return { item, equipped: preview.slot !== slot, ...(itemAffixes ? { affixes: itemAffixes } : {}), ...(level ? { enhance: level } : {}) };
 }
 
 type TooltipOwner = object | string | number;
@@ -102,7 +123,7 @@ interface TooltipState {
 }
 
 function number(value: number, digits = 1): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(digits).replace(/\.0$/, '');
+  return String(Number(value.toFixed(digits)));
 }
 
 function signed(value: number, suffix = '', digits = 1): string {
@@ -132,11 +153,9 @@ export function buildItemTooltip(
   const { item } = request;
   const def = ITEMS[item];
   const enhance = request.enhance ?? 0;
-  // 背包里的试穿候选按“穿上以后”的件数显示；已装备同款按当前状态显示。
-  const setGear = def.slot && !request.equipped && equipment[def.slot] !== item
-    ? equipmentWithItem(equipment, item)
-    : equipment;
-  const setInfo = setInfoFor(item, setGear);
+  const bonus = enhanceBonuses(enhance);
+  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request);
+  const setInfo = setInfoFor(item, preview.equipment);
   const stats: ItemTooltipStat[] = [];
   for (const affix of request.affixes ?? []) {
     stats.push({ label: AFFIX_LABELS[affix.kind], value: `+${Math.round(affixValue(affix) * 100)}%` });
@@ -145,22 +164,22 @@ export function buildItemTooltip(
   if (enchantment) stats.push({ label: '附魔', value: enchantment.name });
   if (def.weapon) {
     stats.push({ label: '攻击力', value: `+${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}` });
-    stats.push({ label: '攻击间隔', value: `${number(def.weapon.interval / 1000)} 秒` });
+    stats.push({ label: '攻击间隔', value: `${number(def.weapon.interval / 1000, 2)} 秒` });
     if (def.weapon.range) stats.push({ label: '射程', value: `${def.weapon.range} 米` });
     if (def.weapon.magazineSize) stats.push({ label: '弹匣', value: `${def.weapon.magazineSize} 发 · 无限备用弹药` });
     if (def.weapon.reloadMs) stats.push({ label: '换弹时间', value: `${def.weapon.reloadMs / 1000} 秒` });
     if (def.weapon.kind === 'staff') stats.push({ label: '双手', value: '占用主手，装备时清空副手' });
   }
-  if (def.armor) stats.push({ label: '护甲', value: `+${Math.round(def.armor * (1 + .02 * enhance))}` });
+  if (def.armor) stats.push({ label: '护甲', value: `+${Math.round(def.armor * (1 + bonus.armor))}` });
   if (def.regen) stats.push({ label: '脱战回复', value: `+${number(def.regen)}/秒` });
   if (def.mageWeapon) {
-    stats.push({ label: '法术伤害', value: `+${Math.round((def.mageWeapon.spellPower + .01 * enhance) * 100)}%` });
+    stats.push({ label: '法术伤害', value: `+${number((def.mageWeapon.spellPower + bonus.spellPower) * 100)}%` });
     stats.push({ label: '法力回复', value: `+${number(def.mageWeapon.manaRegen)}/秒` });
     stats.push({ label: '星火过载', value: `满 3 层强化下一发伤害法术 +${Math.round(def.mageWeapon.overcharge.damage * 100)}%` });
     if (def.mageWeapon.shieldSpellPower) stats.push({ label: '护盾强化', value: `奥术护盾 +${Math.round(def.mageWeapon.shieldSpellPower * 100)}% 最大生命` });
   }
   if (def.staffWeapon) {
-    stats.push({ label: '法术伤害', value: `+${Math.round((def.staffWeapon.spellPower + .01 * enhance) * 100)}%` });
+    stats.push({ label: '法术伤害', value: `+${number((def.staffWeapon.spellPower + bonus.spellPower) * 100)}%` });
     stats.push({ label: '法力回复', value: `+${number(def.staffWeapon.manaRegen)}/秒` });
     stats.push({ label: '星穹共鸣', value: `站定 ${number(def.staffWeapon.stillMs / 1000)} 秒后法术伤害 +${Math.round(def.staffWeapon.stillSpellPower * 100)}%` });
     stats.push({ label: '法术射程', value: `+${def.staffWeapon.spellRange} 米` });
@@ -173,20 +192,18 @@ export function buildItemTooltip(
     });
   }
   if (def.useEffect) stats.push({ label: '使用效果', value: def.description ?? '使用后生效' });
-  if (def.craftLevel) stats.push({ label: '需求等级', value: `${def.craftLevel} 级` });
+  if (def.requiredLevel) stats.push({ label: '需求等级', value: `${def.requiredLevel} 级`,
+    ...(level < def.requiredLevel ? { tone: 'bad' as const } : {}) });
   if (def.weapon?.brokenMonsterBonus) stats.push({ label: '破甲伤害', value: `+${Math.round(def.weapon.brokenMonsterBonus * 100)}%` });
 
   let status: string | undefined;
   const comparisons: ItemTooltipComparison[] = [];
   if (def.slot) {
-    const same = equipment[def.slot] === item;
     if (request.equipped) status = '当前已装备';
-    else if (same) status = '已装备同款';
+    else if (!preview.slot) status = '已装备同款';
     else {
       const before = combatStats(equipment, equippedAffixes, equippedEnhance);
-      const after = combatStats(equipmentWithItem(equipment, item),
-        equipmentAffixesWithItem(equipment, equippedAffixes, item, request.affixes ?? []),
-        { ...equippedEnhance, [def.slot]: enhance });
+      const after = combatStats(preview.equipment, preview.affixes, preview.enhances);
       const values = [
         {
           label: '攻击力', before: levelDamage(before.damage, level), after: levelDamage(after.damage, level),
@@ -194,7 +211,11 @@ export function buildItemTooltip(
         },
         {
           label: '攻击间隔', before: before.interval / 1000, after: after.interval / 1000,
-          format: (value: number) => `${number(value)}秒`, suffix: '秒', lowerIsBetter: true,
+          format: (value: number) => `${number(value, 2)}秒`, suffix: '秒', lowerIsBetter: true,
+        },
+        {
+          label: '法术伤害', before: before.mage.spellPower * 100, after: after.mage.spellPower * 100,
+          format: (value: number) => `${number(value)}%`, suffix: '%', lowerIsBetter: false,
         },
         {
           label: '减伤', before: reduction(before.armor), after: reduction(after.armor),
@@ -222,7 +243,7 @@ export function buildItemTooltip(
           label: value.label,
           before: value.format(value.before),
           after: value.format(value.after),
-          delta: signed(delta, value.suffix),
+          delta: signed(delta, value.suffix, value.suffix === '秒' ? 2 : 1),
           tone: better ? 'good' : 'bad',
         });
       }
@@ -418,7 +439,7 @@ export class ItemTooltip {
     };
     if (model.count !== undefined) fact('数量', model.count);
     if (model.stackSize !== undefined) fact('堆叠上限', model.stackSize);
-    for (const stat of model.stats) fact(stat.label, stat.value);
+    for (const stat of model.stats) fact(stat.label, stat.value, stat.tone);
     if (model.status) fact('装备状态', model.status, 'muted');
 
     const content: Node[] = [header];

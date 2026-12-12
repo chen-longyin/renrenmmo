@@ -1,4 +1,4 @@
-import { ITEMS, ITEM_IDS } from '@mmo/shared';
+import { ITEMS, ITEM_IDS, attackDamage, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
 import type { Faction, ItemId } from '@mmo/shared';
 import { equipmentArt } from './equipmentModels';
 import { weaponEnchantment } from './enchantments';
@@ -128,18 +128,21 @@ export function itemIcon(item: ItemId): HTMLElement {
   return icon;
 }
 
-export function itemNote(item: ItemId): string {
+export function itemNote(item: ItemId, enhance = 0): string {
+  const bonus = enhanceBonuses(enhance);
   const def = ITEMS[item];
+  const focus = def.staffWeapon ?? def.mageWeapon;
   const enchantment = weaponEnchantment(item);
   return [
-    def.weapon && `攻击力 +${def.weapon.damage}`,
+    def.weapon && `攻击力 +${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}`,
+    focus && `法伤 +${Number(((focus.spellPower + bonus.spellPower) * 100).toFixed(1))}%`,
     enchantment && `附魔 · ${enchantment.name}`,
     def.weapon?.range && `射程 ${def.weapon.range} 米`,
     def.weapon?.magazineSize && `弹匣 ${def.weapon.magazineSize} 发`,
     def.weapon?.reloadMs && `换弹 ${def.weapon.reloadMs / 1000} 秒`,
     def.manaRestore && `恢复 ${def.manaRestore} 点法力 · 仅法师`,
     def.heal && `${item === 'bandage' ? '脱战站定后' : ''}恢复 ${def.heal} 点生命`,
-    def.armor && `护甲 +${def.armor}`,
+    def.armor && `护甲 +${Math.round(def.armor * (1 + bonus.armor))}`,
     def.regen && `脱战回复 +${def.regen}/秒`,
     def.description,
   ].filter(Boolean).join(' · ');

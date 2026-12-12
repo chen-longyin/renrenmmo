@@ -727,13 +727,16 @@ export class Game {
         this.interactions.notify(msg.item === 'rations' ? '行军口粮生效：移动中恢复，受击后中断。' :
           `抗灼药剂生效：剩余 ${Math.ceil((msg.until - this.net.serverNow()) / 1000)} 秒。`, msg.item);
         break;
-      case 'progression':
+      case 'progression': {
+        const changed = this.hud.characterLevel !== msg.level;
         this.relics.level = msg.level;
         this.interactions.progression(msg.level);
         this.selfMaxHp = playerMaxHp(msg.level);
         this.hud.setProgression(msg.level, msg.xp);
+        if (changed) this.relics.panel.levelChanged();
         this.hud.setHp(this.selfHp, this.selfMaxHp);
         break;
+      }
       case 'quests':
         this.questState = msg.state;
         this.quest?.setState(msg.state);

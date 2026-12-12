@@ -1,6 +1,6 @@
 import type { CharacterClass } from './classes';
 import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOLD_RANGE, CLIENT_PISTOL_RANGE,
-  CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
+  CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, ENHANCE_EARLY_MAX, ENHANCE_MAX, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
   PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_INTERVAL_MS, POTION_HEAL, REGEN_PER_SECOND, SET_SPELL_POWER_CAP, STAFF_RANGE,
   STAFF_STILL_MS } from './constants';
 import { AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
@@ -111,8 +111,10 @@ export interface ItemDef {
   readonly name: string;
   readonly quality: Quality;
   readonly tier: number;
-  /** 旧打造等级；打造删除后只用于图鉴展示与历史说明。 */
+  /** 旧打造等级，保留原有图标和掉落分组，不能用于穿戴校验。 */
   readonly craftLevel?: number;
+  /** 实际穿戴门槛。持有、交易、强化和预览不受等级限制。 */
+  readonly requiredLevel?: number;
   readonly stackSize: number;
   readonly maxCount: number;
   readonly usable: boolean;
@@ -140,6 +142,14 @@ export interface ItemDef {
   readonly sellPrice?: number;
 }
 
+const GEAR_LEVELS = [1, 5, 10, 15, 20, 25, 30, 30] as const;
+const ARMOR_WEIGHTS = [2, 4, 1, 3, 2] as const;
+const MELEE_BONUS = {
+  blade: [6, 9, 13, 17, 22, 26, 30, 34],
+  axe: [11, 15, 20, 26, 31, 37, 42, 47],
+  hammer: [16, 21, 28, 34, 41, 47, 54, 61],
+} as const;
+
 function defineItems(): Record<ItemId, ItemDef> {
   const table = {} as Record<ItemId, ItemDef>;
   const add = (id: ItemId, name: string, extra: Partial<ItemDef>) => {
@@ -152,6 +162,7 @@ function defineItems(): Record<ItemId, ItemDef> {
       stackSize,
       maxCount: BAG_SIZE * stackSize,
       usable: !!(extra.heal || extra.manaRestore || extra.useEffect),
+      ...(extra.slot ? { requiredLevel: GEAR_LEVELS[(extra.tier ?? 1) - 1] } : {}),
       ...extra,
     };
   };
@@ -170,22 +181,22 @@ function defineItems(): Record<ItemId, ItemDef> {
     sellPrice: 25,
   });
   add('apprentice_pistol', '初星魔铳', { slot: 'mainHand', classOnly: 'mage', discardable: false, tier: 1,
-    weapon: { kind: 'pistol', damage: 4, interval: 750, range: PISTOL_RANGE, magazineSize: PISTOL_MAGAZINE_SIZE, reloadMs: 1800 },
+    weapon: { kind: 'pistol', damage: 6, interval: 750, range: PISTOL_RANGE, magazineSize: PISTOL_MAGAZINE_SIZE, reloadMs: 1800 },
     mageWeapon: { spellPower: .02, manaRegen: .5,
       overcharge: { shots: 3, damage: .08, mana: 2 } },
     description: '导师授予的初星魔铳，仅法师可装备。普通射击积攒星火，满 3 层后强化下一发伤害法术。不能出售或丢弃。' });
   const magePistols = [
-    { name: '霜语魔铳', level: 5, damage: 8, reloadMs: 1750, quality: 'fine' as Quality,
+    { name: '霜语魔铳', level: 5, damage: 10, reloadMs: 1750, quality: 'fine' as Quality,
       spellPower: .03, manaRegen: .5, overcharge: { shots: 3, damage: .10, mana: 3, frostMs: 500 } },
-    { name: '流萤魔铳', level: 10, damage: 11, reloadMs: 1700, quality: 'fine' as Quality,
+    { name: '流萤魔铳', level: 10, damage: 14, reloadMs: 1700, quality: 'fine' as Quality,
       spellPower: .04, manaRegen: 1, overcharge: { shots: 3, damage: .12, mana: 4, critRate: .05 } },
-    { name: '裂界魔铳', level: 15, damage: 14, reloadMs: 1650, quality: 'rare' as Quality,
+    { name: '裂界魔铳', level: 15, damage: 18, reloadMs: 1650, quality: 'rare' as Quality,
       spellPower: .05, manaRegen: 1, overcharge: { shots: 3, damage: .14, mana: 5, burstRadius: .25 } },
-    { name: '月幕魔铳', level: 20, damage: 17, reloadMs: 1600, quality: 'rare' as Quality,
+    { name: '月幕魔铳', level: 20, damage: 22, reloadMs: 1600, quality: 'rare' as Quality,
       spellPower: .06, manaRegen: 1.5, shieldSpellPower: .04, overcharge: { shots: 3, damage: .16, mana: 6 } },
-    { name: '曜龙魔铳', level: 25, damage: 20, reloadMs: 1500, quality: 'rare' as Quality,
+    { name: '曜龙魔铳', level: 25, damage: 23, reloadMs: 1500, quality: 'rare' as Quality,
       spellPower: .07, manaRegen: 1.5, overcharge: { shots: 3, damage: .18, mana: 8, lowHpDouble: true } },
-    { name: '终焰魔铳', level: 30, damage: 24, reloadMs: 1400, quality: 'rare' as Quality,
+    { name: '终焰魔铳', level: 30, damage: 27, reloadMs: 1400, quality: 'rare' as Quality,
       spellPower: .09, manaRegen: 2, overcharge: { shots: 3, damage: .22, mana: 10, critRate: .10, killMana: 5 } },
   ] as const;
   magePistols.forEach((spec, i) => add(`mage_pistol_${(i + 2) as 2 | 3 | 4 | 5 | 6 | 7}`, spec.name, {
@@ -199,19 +210,19 @@ function defineItems(): Record<ItemId, ItemDef> {
     description: '法师七阶魔铳之一。普通射击命中积攒星火，满 3 层后强化下一发伤害法术；不能同时装备盾牌。',
   }));
   const staffs = [
-    { name: '初星法杖', level: 1, damage: 8, interval: 1250, quality: 'common' as Quality, spellPower: .04, manaRegen: .5,
+    { name: '初星法杖', level: 1, damage: 11, interval: 1250, quality: 'common' as Quality, spellPower: .04, manaRegen: .5,
       stillSpellPower: .03, spellRange: 1, sellPrice: 15 },
-    { name: '霜语法杖', level: 5, damage: 12, interval: 1200, quality: 'fine' as Quality, spellPower: .06, manaRegen: .75,
+    { name: '霜语法杖', level: 5, damage: 14, interval: 1200, quality: 'fine' as Quality, spellPower: .06, manaRegen: .75,
       stillSpellPower: .04, spellRange: 1, sellPrice: 30 },
-    { name: '流萤法杖', level: 10, damage: 16, interval: 1150, quality: 'fine' as Quality, spellPower: .08, manaRegen: 1,
+    { name: '流萤法杖', level: 10, damage: 18, interval: 1150, quality: 'fine' as Quality, spellPower: .08, manaRegen: 1,
       stillSpellPower: .05, spellRange: 1, sellPrice: 50 },
-    { name: '裂界法杖', level: 15, damage: 20, interval: 1150, quality: 'rare' as Quality, spellPower: .10, manaRegen: 1.25,
+    { name: '裂界法杖', level: 15, damage: 23, interval: 1150, quality: 'rare' as Quality, spellPower: .10, manaRegen: 1.25,
       stillSpellPower: .06, spellRange: 2, sellPrice: 80 },
-    { name: '月幕法杖', level: 20, damage: 24, interval: 1100, quality: 'rare' as Quality, spellPower: .12, manaRegen: 1.5,
+    { name: '月幕法杖', level: 20, damage: 26, interval: 1100, quality: 'rare' as Quality, spellPower: .12, manaRegen: 1.5,
       stillSpellPower: .07, spellRange: 2, sellPrice: 110 },
-    { name: '曜龙法杖', level: 25, damage: 28, interval: 1100, quality: 'rare' as Quality, spellPower: .15, manaRegen: 2,
+    { name: '曜龙法杖', level: 25, damage: 31, interval: 1100, quality: 'rare' as Quality, spellPower: .15, manaRegen: 2,
       stillSpellPower: .08, spellRange: 2, sellPrice: 150 },
-    { name: '星穹法杖', level: 30, damage: 30, interval: 1050, quality: 'rare' as Quality, spellPower: .18, manaRegen: 2.5,
+    { name: '星穹法杖', level: 30, damage: 33, interval: 1050, quality: 'rare' as Quality, spellPower: .18, manaRegen: 2.5,
       stillSpellPower: .10, spellRange: 2, sellPrice: 200 },
   ] as const;
   staffs.forEach((spec, i) => add(`mage_staff_${(i + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7}`, spec.name, {
@@ -226,18 +237,18 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('greater_mana_potion', '强效法力药水', { quality: 'fine', manaRestore: 80, buyPrice: 45, sellPrice: 14, description: '恢复 80 点法力，仅法师可用；与生命补给共用 5 秒冷却。' });
   add('pistol_1', '工坊手枪', {
     slot: 'mainHand',
-    weapon: { kind: 'pistol', damage: 8, interval: 800, range: PISTOL_RANGE,
+    weapon: { kind: 'pistol', damage: 9, interval: 800, range: PISTOL_RANGE,
       magazineSize: PISTOL_MAGAZINE_SIZE, reloadMs: PISTOL_RELOAD_MS },
     buyPrice: 120, sellPrice: 30,
     description: '双手持握的工坊火器。无限备弹，弹匣打空后站定换弹；不能同时装备盾牌。',
   });
   const pistols = [
-    { name: '巡路手枪', level: 5, damage: 12, interval: 800, reloadMs: 1900, quality: 'common' },
-    { name: '护卫手枪', level: 10, damage: 15, interval: 800, reloadMs: 1850, quality: 'fine' },
-    { name: '哨卫短铳', level: 15, damage: 19, interval: 800, reloadMs: 1800, quality: 'fine' },
-    { name: '守誓手铳', level: 20, damage: 23, interval: 800, reloadMs: 1750, quality: 'rare' },
-    { name: '斥候快铳', level: 25, damage: 22, interval: 750, reloadMs: 1400, quality: 'rare' },
-    { name: '裂隙重铳', level: 30, damage: 31, interval: 850, reloadMs: 1650, quality: 'rare' },
+    { name: '巡路手枪', level: 5, damage: 13, interval: 800, reloadMs: 1900, quality: 'common' },
+    { name: '护卫手枪', level: 10, damage: 18, interval: 800, reloadMs: 1850, quality: 'fine' },
+    { name: '哨卫短铳', level: 15, damage: 22, interval: 800, reloadMs: 1800, quality: 'fine' },
+    { name: '守誓手铳', level: 20, damage: 27, interval: 800, reloadMs: 1750, quality: 'rare' },
+    { name: '斥候快铳', level: 25, damage: 28, interval: 750, reloadMs: 1400, quality: 'rare' },
+    { name: '裂隙重铳', level: 30, damage: 39, interval: 850, reloadMs: 1650, quality: 'rare' },
   ] as const;
   pistols.forEach((spec, i) => add(`pistol_${(i + 2) as 2 | 3 | 4 | 5 | 6 | 7}`, spec.name, {
     tier: i + 2, craftLevel: spec.level, quality: spec.quality, slot: 'mainHand', sellPrice: 40 + i * 22,
@@ -253,7 +264,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   for (const kind of ['blade', 'axe', 'hammer'] as const) {
     const interval = { blade: 700, axe: 900, hammer: 1100 }[kind];
     for (const tier of [1, 2, 3, 4, 5] as const) {
-      const damage = Math.round(((20 + tier * 5) * interval) / 1000) - PLAYER_ATTACK_DAMAGE;
+      const damage = MELEE_BONUS[kind][tier - 1]!;
       add(`${kind}_${tier}`, weapons[kind][tier - 1], {
         tier,
         slot: 'mainHand',
@@ -263,13 +274,13 @@ function defineItems(): Record<ItemId, ItemDef> {
         sellPrice: 16 * tier,
       });
     }
-    for (const [tier, level, dps, name] of [
-      [6, 25, 52, { blade: '守桥长剑', axe: '裂痕战斧', hammer: '哨站重锤' }[kind]],
-      [7, 30, 58, { blade: '裂隙誓刃', axe: '余烬战斧', hammer: '裂隙战锤' }[kind]],
+    for (const [tier, level, name] of [
+      [6, 25, { blade: '守桥长剑', axe: '裂痕战斧', hammer: '哨站重锤' }[kind]],
+      [7, 30, { blade: '裂隙誓刃', axe: '余烬战斧', hammer: '裂隙战锤' }[kind]],
     ] as const) {
       add(`${kind}_${tier}`, name, {
         tier, craftLevel: level, slot: 'mainHand', quality: 'rare', sellPrice: 20 * tier,
-        weapon: { kind, damage: Math.round(dps * interval / 1000) - PLAYER_ATTACK_DAMAGE, interval,
+        weapon: { kind, damage: MELEE_BONUS[kind][tier - 1]!, interval,
           ...(kind === 'axe' ? { brokenMonsterBonus: 0.1 } : {}) },
       });
     }
@@ -282,13 +293,13 @@ function defineItems(): Record<ItemId, ItemDef> {
   for (const material of ['cloth', 'leather', 'plate'] as const) {
     for (const tier of [1, 2] as const) {
       ARMOR_SLOTS.forEach((slot, i) => {
-        const weight = [2, 4, 1, 3, 2][i]!;
+        const weight = ARMOR_WEIGHTS[i]!;
         add(`${material}_${slot}_${tier}`, sets[material].names[tier - 1] + sets[material].parts[i], {
           tier,
           slot,
           material,
           quality: tier === 2 ? 'fine' : 'common',
-          armor: weight * { cloth: 1, leather: 2, plate: 4 }[material] * tier,
+          armor: weight * { cloth: [2, 3], leather: [3, 4], plate: [4, 6] }[material][tier - 1]!,
           regen: { cloth: 1, leather: 0.5, plate: 0 }[material] * tier,
           buyPrice: tier === 1 ? 12 + 8 * weight : undefined,
           sellPrice: (4 + weight * 2) * tier,
@@ -299,19 +310,19 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('shield_1', '橡木圆盾', { slot: 'offHand', armor: 6, buyPrice: 45, sellPrice: 12 });
   add('shield_2', '铁箍鸢盾', { tier: 2, quality: 'fine', slot: 'offHand', armor: 12, sellPrice: 26 });
   add('shield_3', '黎明塔盾', { tier: 3, quality: 'rare', slot: 'offHand', armor: 20, sellPrice: 45 });
-  add('shield_4', '守桥鸢盾', { tier: 4, craftLevel: 25, quality: 'fine', slot: 'offHand', armor: 25, sellPrice: 60 });
-  add('shield_5', '遗迹塔盾', { tier: 5, craftLevel: 30, quality: 'rare', slot: 'offHand', armor: 32, sellPrice: 75 });
+  add('shield_4', '守桥鸢盾', { tier: 4, craftLevel: 25, requiredLevel: 25, quality: 'fine', slot: 'offHand', armor: 28, sellPrice: 60 });
+  add('shield_5', '遗迹塔盾', { tier: 5, craftLevel: 30, requiredLevel: 30, quality: 'rare', slot: 'offHand', armor: 34, sellPrice: 75 });
   const advancedArmor = [
-    ['cloth_hands_3', '灰烬法护腕', 'cloth', 'hands', 25, 'fine', 4, 3],
-    ['leather_feet_3', '裂纹猎靴', 'leather', 'feet', 25, 'fine', 11, 1.5],
-    ['plate_head_3', '守桥战盔', 'plate', 'head', 25, 'fine', 26, 0],
-    ['cloth_chest_4', '余烬法袍', 'cloth', 'chest', 30, 'rare', 13, 5],
-    ['leather_chest_4', '影痕皮甲', 'leather', 'chest', 30, 'rare', 28, 2],
-    ['plate_chest_4', '裂隙胸铠', 'plate', 'chest', 30, 'rare', 58, 0],
+    ['cloth_hands_3', '灰烬法护腕', 'cloth', 'hands', 25, 'fine', 11, 3],
+    ['leather_feet_3', '裂纹猎靴', 'leather', 'feet', 25, 'fine', 24, 1.5],
+    ['plate_head_3', '守桥战盔', 'plate', 'head', 25, 'fine', 27, 0],
+    ['cloth_chest_4', '余烬法袍', 'cloth', 'chest', 30, 'rare', 45, 5],
+    ['leather_chest_4', '影痕皮甲', 'leather', 'chest', 30, 'rare', 52, 2],
+    ['plate_chest_4', '裂隙胸铠', 'plate', 'chest', 30, 'rare', 60, 0],
   ] as const;
-  for (const [id, name, material, slot, craftLevel, quality, armor, regen] of advancedArmor) {
-    add(id, name, { tier: craftLevel === 25 ? 3 : 4, craftLevel, quality,
-      slot, material, armor, regen, sellPrice: craftLevel * 2 });
+  for (const [id, name, material, slot, requiredLevel, quality, armor, regen] of advancedArmor) {
+    add(id, name, { tier: requiredLevel === 25 ? 3 : 4, craftLevel: requiredLevel, requiredLevel, quality,
+      slot, material, armor, regen, sellPrice: requiredLevel * 2 });
   }
   // 布皮混搭的套装：五个部位按材质分别取布/皮模型，不需要新素材。
   const scavenger = [
@@ -323,7 +334,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   ] as const;
   for (const [id, name, material, slot, armor, regen] of scavenger) {
     add(id, name, {
-      tier: 3, craftLevel: 25, quality: 'fine', slot, material, armor, regen, sellPrice: 50,
+      tier: 3, craftLevel: 25, requiredLevel: 25, quality: 'fine', slot, material, armor, regen, sellPrice: 50,
       set: 'scavenger',
       description: '拾荒者套装：3 件拾取半径 +2 米；5 件每拾取 6 次掉落获得 1 枚战技徽记和 5 金币。',
     });
@@ -331,35 +342,35 @@ function defineItems(): Record<ItemId, ItemDef> {
   // 十二套按人物阶级铺开的防具。套装件只覆盖五个防具位，武器与副手不参与计数。
   const setArmor = [
     { set: 'pioneer', material: 'cloth', quality: 'common', tier: 1, parts: ['兜帽', '旅装', '护手', '长裤', '软靴'],
-      armor: [8, 16, 4, 12, 8], regen: 0.2, buy: [20, 35, 20, 30, 20], sell: [10, 15, 10, 12, 10] },
+      armorTotal: 60, regen: 0.2, buy: [20, 35, 20, 30, 20], sell: [10, 15, 10, 12, 10] },
     { set: 'garrison', material: 'plate', quality: 'fine', tier: 2, craftLevel: 5,
-      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armor: [16, 32, 8, 24, 16], sell: [20, 25, 18, 24, 20] },
+      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armorTotal: 84, sell: [20, 25, 18, 24, 20] },
     { set: 'windstalker', material: 'leather', quality: 'fine', tier: 3, craftLevel: 10,
-      parts: ['皮帽', '皮甲', '手套', '护腿', '猎靴'], armor: [15, 30, 7, 22, 16], regen: 0.2, sell: [24, 30, 20, 28, 24] },
+      parts: ['皮帽', '皮甲', '手套', '护腿', '猎靴'], armorTotal: 96, regen: 0.2, sell: [24, 30, 20, 28, 24] },
     { set: 'breaker', material: 'plate', quality: 'rare', tier: 4, craftLevel: 15,
-      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armor: [17, 34, 8, 26, 20], sell: [28, 36, 24, 32, 28] },
+      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armorTotal: 108, sell: [28, 36, 24, 32, 28] },
     { set: 'oathkeeper', material: 'plate', quality: 'rare', tier: 5, craftLevel: 20,
-      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armor: [20, 40, 10, 30, 20], sell: [36, 44, 30, 40, 36] },
+      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armorTotal: 120, sell: [36, 44, 30, 40, 36] },
     { set: 'dragonspawn', material: 'plate', quality: 'rare', tier: 6, craftLevel: 25,
-      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armor: [22, 44, 11, 33, 25], sell: [44, 52, 38, 48, 44] },
+      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armorTotal: 144, sell: [44, 52, 38, 48, 44] },
     // 法师六套：全部布甲，护甲低于同阶战士套，靠回复、护盾和法术效果补足。
     { set: 'firststar', material: 'cloth', quality: 'common', tier: 1,
-      parts: ['兜帽', '法衣', '护腕', '长裤', '软靴'], armor: [7, 14, 4, 10, 7], regen: 0.4,
+      parts: ['兜帽', '法衣', '护腕', '长裤', '软靴'], armorTotal: 48, regen: 0.4,
       buy: [20, 35, 20, 30, 20], sell: [10, 15, 10, 12, 10] },
     { set: 'frostwhisper', material: 'cloth', quality: 'fine', tier: 2, craftLevel: 5,
-      parts: ['头冠', '法衣', '护腕', '长裤', '软靴'], armor: [12, 24, 6, 18, 12], regen: 0.5,
+      parts: ['头冠', '法衣', '护腕', '长裤', '软靴'], armorTotal: 60, regen: 0.5,
       sell: [20, 25, 18, 24, 20] },
     { set: 'firefly', material: 'cloth', quality: 'fine', tier: 3, craftLevel: 10,
-      parts: ['兜帽', '法袍', '手套', '护腿', '步履'], armor: [12, 24, 6, 18, 12], regen: 0.5,
+      parts: ['兜帽', '法袍', '手套', '护腿', '步履'], armorTotal: 72, regen: 0.5,
       sell: [24, 30, 20, 28, 24] },
     { set: 'riftweaver', material: 'cloth', quality: 'rare', tier: 4, craftLevel: 15,
-      parts: ['面纱', '法袍', '护手', '腿衣', '行靴'], armor: [14, 28, 7, 21, 16], regen: 0.6,
+      parts: ['面纱', '法袍', '护手', '腿衣', '行靴'], armorTotal: 84, regen: 0.6,
       sell: [28, 36, 24, 32, 28] },
     { set: 'moonveil', material: 'cloth', quality: 'rare', tier: 5, craftLevel: 20,
-      parts: ['头纱', '法衣', '护手', '长裤', '软靴'], armor: [16, 32, 8, 24, 16], regen: 0.8,
+      parts: ['头纱', '法衣', '护手', '长裤', '软靴'], armorTotal: 96, regen: 0.8,
       sell: [36, 44, 30, 40, 36] },
     { set: 'sundrake', material: 'cloth', quality: 'rare', tier: 6, craftLevel: 25,
-      parts: ['头冠', '法袍', '护手', '腿衣', '软靴'], armor: [18, 36, 9, 27, 20], regen: 1.0,
+      parts: ['头冠', '法袍', '护手', '腿衣', '软靴'], armorTotal: 120, regen: 1.0,
       sell: [44, 52, 38, 48, 44] },
   ] as const;
   for (const spec of setArmor) {
@@ -368,7 +379,7 @@ function defineItems(): Record<ItemId, ItemDef> {
       const price = 'buy' in spec ? spec.buy[i]! : undefined;
       add(`${spec.set}_${slot}` as ItemId, name + spec.parts[i], {
         set: spec.set, maxAffixes: 1, tier: spec.tier, craftLevel: 'craftLevel' in spec ? spec.craftLevel : undefined,
-        quality: spec.quality, slot, material: spec.material, armor: spec.armor[i]!,
+        quality: spec.quality, slot, material: spec.material, armor: spec.armorTotal / 12 * ARMOR_WEIGHTS[i]!,
         ...('regen' in spec ? { regen: spec.regen } : {}),
         ...(price === undefined ? {} : { buyPrice: price }),
         sellPrice: spec.sell[i]!,
@@ -384,13 +395,13 @@ function defineItems(): Record<ItemId, ItemDef> {
     description: '标记最近一处可开启的已刷新宝箱。没有目标时不会消耗。' });
   add('fire_resist_potion', '抗灼药剂', { quality: 'fine', useEffect: 'fireResist', buyPrice: 90, sellPrice: 22,
     description: '30 秒内降低高阶裂隙恶魔灼热伤害的 30%。' });
-  add('refined_iron', '精铁矿', { stackSize: 20, sellPrice: 8, description: '铁锁箱中的高级锻造材料。' });
+  add('refined_iron', '精铁矿', { stackSize: 20, sellPrice: 8, description: '铁锁箱或巨龙奖励中获得，精雕符文每次需要 2 份。' });
   add('guard_bone', '守军骨片', { quality: 'fine', stackSize: 20, sellPrice: 12,
-    description: '击败旧哨站骷髅幽魂获得的锻造材料。' });
+    description: '击败骷髅幽魂或参与巨龙挑战获得，精雕符文每次需要 2 份。' });
   add('rift_crystal', '裂隙结晶', { quality: 'fine', stackSize: 20, sellPrice: 16,
-    description: '裂隙恶魔和高阶精锐掉落的锻造材料。' });
+    description: '刻精雕符文需要 1 份，刻龙纹符文需要 3 份。' });
   add('dragon_ember', '龙心余烬', { quality: 'rare', stackSize: 20, sellPrice: 20,
-    description: '完成 25 级以上讨伐委托或在巨龙挑战中贡献达标可获得，可代替部分高阶锻造材料。' });
+    description: '来自高阶讨伐、每周悬赏和巨龙挑战，龙纹符文每次需要 2 份。' });
 
   // 野外杂物与珍藏品可堆叠，不占用稀缺的装备格。它们不带战斗属性，
   // 但让怪物掉落不再只是装备；卖价是它们的主要用途。
@@ -414,7 +425,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   trade('bottle', '旧玻璃瓶', 'common', 20, 1, '炼金术师会收购的空瓶。');
   trade('pouch', '旅人皮袋', 'common', 10, 2, '结实的小皮袋，可以换些金币。');
   trade('rope', '麻绳卷', 'common', 10, 2, '冒险者总能给它找到用途。');
-  trade('whetstone', '磨刀石', 'common', 10, 4, '铁匠打造进阶武器与盾牌的材料。');
+  trade('whetstone', '磨刀石', 'common', 10, 4, '粗刻符文每次需要 3 份，也可用于补给委托。');
   trade('candle', '黄铜烛台', 'common', 10, 3, '能为旅店的夜晚增添一点光亮。');
   trade('wooden_bucket', '箍木水桶', 'common', 5, 3, '村庄中常见的结实水桶。');
   trade('mug', '旧木杯', 'common', 10, 2, '杯沿已被岁月磨得光滑。');
@@ -426,7 +437,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   trade('chalice', '白银圣杯', 'fine', 5, 18, '精心抛光的仪式器皿。');
   trade('spellbook', '铜扣秘典', 'fine', 5, 14, '封面的铜扣锁着无人能读懂的符文。');
   trade('small_bottles', '炼金瓶组', 'fine', 10, 8, '成套的小药瓶，玻璃完好无损。');
-  trade('chain', '锻造铁链', 'fine', 5, 10, '铁匠打造进阶武器与盾牌的材料，来自野外掉落或宝箱。');
+  trade('chain', '锻造铁链', 'fine', 5, 10, '来自野外掉落或宝箱，粗刻符文每次需要 2 份。');
   trade('torch', '卫队火把', 'fine', 10, 8, '金属灯篮能在风雨中保住火苗。');
   trade('metal_bucket', '铸铁水桶', 'fine', 5, 7, '厚重耐用，金属表面有新鲜敲打痕。');
   trade('iron_pot', '炼金铁釜', 'fine', 5, 7, '釜底残留着奇怪的药草气味。');
@@ -435,12 +446,12 @@ function defineItems(): Record<ItemId, ItemDef> {
   trade('sealed_scroll', '封印卷轴', 'rare', 5, 22, '蜡封仍然完整，没人知道里面记载了什么。');
   trade('royal_vase', '王庭彩釉瓶', 'rare', 5, 28, '保存完好的王庭陈设，十分罕见。');
   const dragon = { quality: 'legendary', tier: 8, sellPrice: 185, description: '南境桥远古巨龙专属战利品。' } as const;
-  add('dragon_blade', '烬冠誓刃', { ...dragon, slot: 'mainHand', weapon: { kind: 'blade', damage: 45 - PLAYER_ATTACK_DAMAGE, interval: 700 } });
-  add('dragon_axe', '断翼龙斧', { ...dragon, slot: 'mainHand', weapon: { kind: 'axe', damage: 58 - PLAYER_ATTACK_DAMAGE, interval: 900, brokenMonsterBonus: .1 } });
-  add('dragon_hammer', '封印雷锤', { ...dragon, slot: 'mainHand', weapon: { kind: 'hammer', damage: 71 - PLAYER_ATTACK_DAMAGE, interval: 1100 } });
-  add('dragon_pistol', '龙息手铳', { ...dragon, slot: 'mainHand', weapon: { kind: 'pistol', damage: 35, interval: 820,
+  add('dragon_blade', '烬冠誓刃', { ...dragon, slot: 'mainHand', weapon: { kind: 'blade', damage: MELEE_BONUS.blade[7], interval: 700 } });
+  add('dragon_axe', '断翼龙斧', { ...dragon, slot: 'mainHand', weapon: { kind: 'axe', damage: MELEE_BONUS.axe[7], interval: 900, brokenMonsterBonus: .1 } });
+  add('dragon_hammer', '封印雷锤', { ...dragon, slot: 'mainHand', weapon: { kind: 'hammer', damage: MELEE_BONUS.hammer[7], interval: 1100 } });
+  add('dragon_pistol', '龙息手铳', { ...dragon, slot: 'mainHand', weapon: { kind: 'pistol', damage: 41, interval: 800,
     range: PISTOL_RANGE, magazineSize: PISTOL_MAGAZINE_SIZE, reloadMs: 1500 } });
-  add('dragon_shield', '南境守护之盾', { ...dragon, slot: 'offHand', armor: 38 });
+  add('dragon_shield', '南境守护之盾', { ...dragon, slot: 'offHand', armor: 40 });
   add('dragon_plate', '余烬龙鳞胸铠', { ...dragon, slot: 'chest', material: 'plate', armor: 68 });
   return table;
 }
@@ -485,7 +496,7 @@ function equipmentDropPool(tier: EquipmentDropTier, classId: CharacterClass): re
   });
 }
 
-/** 怪物等级对应的套装阶位；六级之后不再有套装。 */
+/** 怪物等级对应的套装阶位，超出套装掉落区间时无匹配。 */
 export function setForLevel(level: number, classId: CharacterClass = 'adventurer'): SetId | null {
   const sets = classId === 'mage' ? MAGE_TIER_SET_IDS : WARRIOR_TIER_SET_IDS;
   if (level <= 4) return sets[0];
@@ -538,7 +549,7 @@ export type EnhanceMap = Partial<Record<EquipSlot, number>>;
 export function sanitizeEnhance(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   const level = Math.trunc(value);
-  return level <= 0 ? 0 : Math.min(10, level);
+  return level <= 0 ? 0 : Math.min(ENHANCE_MAX, level);
 }
 
 /** 品质决定词条档位上限：普通 1 档、精良 2 档、稀有与传奇 3 档。 */
@@ -645,9 +656,20 @@ export function readEquipment(value: unknown, oldWeapon?: unknown): Equipment {
   }
   return gear;
 }
+/** 强化按段累加。法伤是加法加成，武器仅放大装备提供的攻击。 */
+export function enhanceBonuses(value: number) {
+  const level = sanitizeEnhance(value);
+  const early = Math.min(level, ENHANCE_EARLY_MAX), late = level - early;
+  return {
+    damage: (2 * early + 4 * late) / 100,
+    armor: (early + 3 * late) / 100,
+    spellPower: (early + 3 * late) / 200,
+  };
+}
+
 export function attackDamage(weapon: ItemId | null, enhance = 0): number {
   const base = weapon ? (ITEMS[weapon].weapon?.damage ?? 0) : 0;
-  const weaponDamage = Math.round(base * (1 + .03 * sanitizeEnhance(enhance)));
+  const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
   return PLAYER_ATTACK_DAMAGE + weaponDamage;
 }
 export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}) {
@@ -663,17 +685,17 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   for (const slot of EQUIP_SLOTS) {
     const id = gear[slot];
     if (!id) continue;
-    const level = sanitizeEnhance(enhance[slot]);
-    armor += (ITEMS[id].armor ?? 0) * (1 + .02 * level);
+    const bonus = enhanceBonuses(enhance[slot] ?? 0);
+    armor += (ITEMS[id].armor ?? 0) * (1 + bonus.armor);
     regen += ITEMS[id].regen ?? 0;
     const mageWeapon = ITEMS[id].mageWeapon;
     const staffWeapon = ITEMS[id].staffWeapon;
     if (mageWeapon) {
-      mage.spellPower += mageWeapon.spellPower + .01 * level;
+      mage.spellPower += mageWeapon.spellPower + bonus.spellPower;
       mage.manaRegen += mageWeapon.manaRegen;
     }
     if (staffWeapon) {
-      mage.spellPower += staffWeapon.spellPower + .01 * level;
+      mage.spellPower += staffWeapon.spellPower + bonus.spellPower;
       mage.manaRegen += staffWeapon.manaRegen;
     }
     for (const affix of affixes[slot] ?? []) {
@@ -718,6 +740,18 @@ export function canEquipClass(classId: CharacterClass, item: ItemId): boolean {
   if (!def.slot) return false;
   if (def.classOnly) return def.classOnly === classId;
   return classId !== 'mage' || def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff' || def.material === 'cloth';
+}
+
+/** 仅在真正穿上新装备、兑换装备时校验，不能在读档时卸下原有装备。 */
+export function canEquip(classId: CharacterClass, level: number, item: ItemId): boolean {
+  return canEquipClass(classId, item) && level >= (ITEMS[item].requiredLevel ?? 1);
+}
+
+/** 两个装备池都可能产出低阶套装，统一在抽中具体部位后判重。 */
+export function duplicateSetChance(item: ItemId): number {
+  const set = ITEMS[item].set;
+  const tier = set ? EQUIPMENT_SETS[set].tier : 0;
+  return tier >= 1 && tier <= 4 ? .2 : 1;
 }
 
 // ---- 法师武器掉落 ----
