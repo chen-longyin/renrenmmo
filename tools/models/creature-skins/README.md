@@ -10,10 +10,10 @@
 
 ```bash
 npm --prefix tools/models install
-node tools/models/build-creatures.mjs /root/workspace/material
+node tools/models/build-creatures.mjs
 ```
 
-素材目录需包含 `Ultimate Animated Animal Pack[Standard]/glTF`、`Ultimate Monsters` 和 `Fantasy Props MegaKit[Standard]/Exports/glTF`。除首次安装构建依赖外，烘焙不需要联网；选定的贴图原件已在仓库内。
+默认使用 `/root/workspace/renrenmmo-3dview/material-store`，可用 `MATERIAL_ROOT` 指定同结构的库。构建器通过 `.manifest.json` 精确定位动物、怪物和委托台 GLB。除首次安装构建依赖外，烘焙不需要联网；选定的贴图原件已在仓库内。
 
 `bake.mjs` 的 `SKIN_SETTINGS` 集中管理毛纹比例、细节坡度、颜色对比度、亮度、平滑角度及身体各部位的粗糙度。流程如下：
 

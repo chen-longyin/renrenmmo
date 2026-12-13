@@ -1,42 +1,31 @@
 // 把 Quaternius 的素材处理成游戏里用的人物模型。
 //
 // 用法：
-//   node build.mjs <素材目录> [输出目录] [--complete] [--bodies-only]
+//   node build.mjs [素材库] [输出目录] [--complete] [--bodies-only]
 //
-// <素材目录> 里可以同时放 Standard 与 Source/Pro 版本（都是 CC0 授权，来源见 README）。
+// 按素材库的分类读取人物，贴图来源通过清单核对。
 // --complete 使用 Source 人物和 Pro 动作库，检查六个体型和三十二个发型导出。
 // --bodies-only 只更新身体分区，不重建发型和共享造型目录。
 // 身体和发型分别输出为 GLB，浏览器可以共用配件。
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, prune, quantize, resample } from '@gltf-transform/functions';
 import sharp from 'sharp';
+import { materialOutput, openMaterialStore } from './material-store.mjs';
 import { addShieldSocket } from './shield-socket.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const complete = args.includes('--complete');
 const bodiesOnly = args.includes('--bodies-only');
 const mageOnly = args.includes('--mage-only');
-const [sourceDir, localOut] = args.filter((arg) => arg !== '--complete' && arg !== '--bodies-only' && arg !== '--mage-only');
-const outDir = localOut ?? path.join(here, '../../packages/client/public/models');
-if (!sourceDir) {
-  console.error('用法：node build.mjs <素材目录> [输出目录] [--complete] [--bodies-only]');
-  process.exit(1);
-}
-
-const BASE = path.join(sourceDir, 'Universal Base Characters[Standard]');
-const SOURCE = path.join(sourceDir, 'Universal Base Characters[Source]');
-const animationCandidates = [
-  path.join(sourceDir, 'Universal Animation Library[Pro]/Unreal-Godot/UAL1.glb'),
-  path.join(sourceDir, 'Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb'),
-];
-const ANIMATIONS = animationCandidates.find((file) => fs.existsSync(file));
-if (!ANIMATIONS) throw new Error('找不到无 Root Motion 的 Universal Animation Library glb');
+const [directory, localOut] = args.filter((arg) => arg !== '--complete' && arg !== '--bodies-only' && arg !== '--mage-only');
+const { root: sourceDir, file: sourceFile } = openMaterialStore(directory);
+const models = materialOutput(sourceDir, localOut ?? new URL('../../packages/client/public/models', import.meta.url));
+const ANIMATIONS = path.join(sourceDir, '动作/UAL1.glb');
+const characterTexture = name => sourceFile('Universal Base Characters[Source]/Base Characters/Textures/' + name);
 
 /** 游戏里用到的动作。 */
 const CLIPS = [
@@ -94,34 +83,14 @@ const GRIP_TOWARD_FINGERTIPS = 0.015;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
-function filesUnder(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name)).sort();
-}
-
-const assets = [...filesUnder(SOURCE), ...filesUnder(BASE)];
-const godotAssets = assets.filter((file) => /godot|origin at 0/i.test(file));
-const gltfs = [...new Set([...godotAssets, ...assets])].filter((file) => path.extname(file) === '.gltf');
-
-function matchingTexture(model, pattern) {
-  const modelPaths = (JSON.parse(fs.readFileSync(model, 'utf8')).images ?? []).map(({ uri }) => uri)
-    .filter((uri) => typeof uri === 'string' && !uri.startsWith('data:')).map(decodeURIComponent);
-  const near = assets.filter((file) => path.dirname(file) === path.dirname(model));
-  const local = modelPaths.map((uri) => path.join(path.dirname(model), uri)).filter((file) => fs.existsSync(file));
-  return [...local, ...near, ...assets].find((file) => pattern.test(path.basename(file)));
-}
-
 function bodySpecs() {
   const specs = [];
   for (const modelSeries of AVATAR_MODELS) {
     for (const body of BODY_TYPES) {
-      const exact = new RegExp(`^(?:${body}[_ -]${modelSeries}|${modelSeries}[_ -]${body})(?:[_ -]?full[_ -]?body)?\\.gltf$`, 'i');
-      const file = gltfs.find((candidate) => exact.test(path.basename(candidate)));
-      if (!file) continue;
-      const skin = matchingTexture(file, new RegExp(`^(?:t_)?(?:${body}_${modelSeries}|${modelSeries}_${body})_(?:ligh|light)(?:_basecolor)?\\.png$`, 'i'));
-      if (!skin) throw new Error(`找不到 ${path.basename(file)} 的皮肤贴图`);
+      const name = (body + '_' + modelSeries).replace(/(^|_)[a-z]/g, part => part.toUpperCase());
+      const file = path.join(sourceDir, '人物/体型', name + '_FullBody.glb');
+      // 源包把这一张贴图命名为 Ligh。
+      const skin = characterTexture(name === 'Superhero_Male' ? 'T_Superhero_Male_Ligh.png' : `T_${name}_Light_BaseColor.png`);
       const out = body === 'superhero' ? `human_${modelSeries}.glb` : `human_${modelSeries}_${body}.glb`;
       specs.push({ id: `${modelSeries}-${body}`, modelSeries, body, file, skin, out: `characters-v2/${out}` });
     }
@@ -131,16 +100,11 @@ function bodySpecs() {
 
 function hairSpecs() {
   const byId = new Map();
-  // 运行时会把静态发型挂到人物自己的 Head 挂点。必须优先无骨架的 Origin at 0，
-  // 否则发型附带的同名全身骨架会截获 AnimationMixer 的身体动作。
-  const candidates = [...gltfs].sort((a, b) => {
-    const score = (file) => (/origin at 0/i.test(file) ? 4 : 0) + (/godot/i.test(file) ? 2 : 0) -
-      (/rigged to head bone/i.test(file) ? 4 : 0);
-    return score(b) - score(a) || a.localeCompare(b);
-  });
-  for (const file of candidates) {
-    const name = path.basename(file, '.gltf');
-    if (!/^Hair_/i.test(name)) continue;
+  const dir = path.join(sourceDir, '人物/发型');
+  for (const relative of fs.readdirSync(dir, { recursive: true }).sort()) {
+    const file = path.join(dir, relative);
+    const name = path.basename(file, '.glb');
+    if (!/^Hair_/i.test(name) || !relative.endsWith('.glb')) continue;
     const id = name.slice(5).replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/[_ ]+/g, '-').toLowerCase();
     const teen = id.endsWith('-teen');
     const family = teen ? id.slice(0, -5) : id;
@@ -157,29 +121,6 @@ function hairSpecs() {
     });
   }
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
-}
-
-/**
- * 读入一个 .gltf 文件，但不读它引用的贴图：原始文件里有几个贴图的文件名写错了，
- * 直接读会失败。需要的贴图由这个脚本自己按文件名去取。
- */
-async function readWithoutTextures(file) {
-  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
-  delete json.images;
-  delete json.textures;
-  delete json.samplers;
-  for (const material of json.materials ?? []) {
-    delete material.normalTexture;
-    delete material.occlusionTexture;
-    delete material.emissiveTexture;
-    delete material.pbrMetallicRoughness?.baseColorTexture;
-    delete material.pbrMetallicRoughness?.metallicRoughnessTexture;
-  }
-  const resources = {};
-  for (const buffer of json.buffers) {
-    resources[buffer.uri] = new Uint8Array(fs.readFileSync(path.join(path.dirname(file), decodeURIComponent(buffer.uri))));
-  }
-  return io.readJSON({ json, resources });
 }
 
 async function webp(file, size) {
@@ -381,25 +322,31 @@ function addHairSockets(doc, referenceHeads, target) {
 }
 
 async function buildHair(spec) {
-  const doc = await readWithoutTextures(spec.file);
-  if (doc.getRoot().listSkins().length > 0) throw new Error(`${spec.id} 不是无骨架发型导出`);
-  const texturePath = matchingTexture(spec.file, /^t_hair_\d+_basecolor(?:_png)?\.png$/i);
-  if (!texturePath) throw new Error(`找不到 ${path.basename(spec.file)} 的贴图`);
+  const doc = await io.read(spec.file);
+  // 库内发型为头骨绑定版，顶点已处于静止姿势。只取静态网格，避免重复骨架截获人物动作。
+  const root = doc.getRoot(), scene = root.getDefaultScene() ?? root.listScenes()[0];
+  const nodes = root.listNodes().filter(node => node.getMesh());
+  if (nodes.length !== 1) throw new Error(`${spec.id} 应该只有一个发型网格`);
+  const [hair] = nodes;
+  const variant = hair.getMesh().listPrimitives()[0].getMaterial().getName().match(/^MI_Hair_(\d+)$/)?.[1];
+  if (!variant) throw new Error(`未识别发型材质：${spec.id}`);
+  const texturePath = characterTexture(`T_Hair_${variant}_BaseColor.png`);
+  scene.addChild(hair.setSkin(null));
+  for (const skin of root.listSkins()) skin.dispose();
+  for (const node of root.listNodes()) if (node !== hair) node.dispose();
   const map = doc.createTexture('Hair').setImage(await webp(texturePath, HAIR_TEXTURE_SIZE)).setMimeType('image/webp');
   doc.createExtension(EXTTextureWebP).setRequired(true);
   const material = doc.createMaterial('Hair').setRoughnessFactor(0.85).setBaseColorTexture(map);
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const primitive of mesh.listPrimitives()) {
-      primitive.setMaterial(material);
+      primitive.setMaterial(material).setAttribute('JOINTS_0', null).setAttribute('WEIGHTS_0', null);
       for (const semantic of primitive.listSemantics()) {
         if (!KEPT_ATTRIBUTES.has(semantic)) primitive.setAttribute(semantic, null);
       }
     }
   }
   await doc.transform(prune(), quantize({ pattern: /^(NORMAL|TEXCOORD_\d+)$/ }));
-  const file = path.join(outDir, 'hair', `${spec.id}.glb`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, await io.writeBinary(doc));
+  models.write(`hair/${spec.id}.glb`, await io.writeBinary(doc));
 }
 
 /**
@@ -523,7 +470,7 @@ function copyAnimations(doc, source, clips = CLIPS) {
 // ---------- 组装 ----------
 
 async function buildCharacter(spec, animationSource, referenceHeads) {
-  const doc = await readWithoutTextures(spec.file);
+  const doc = await io.read(spec.file);
   const head = headMeasurements(doc);
   const root = doc.getRoot();
   doc.createExtension(EXTTextureWebP).setRequired(true);
@@ -542,8 +489,8 @@ async function buildCharacter(spec, animationSource, referenceHeads) {
     Shirt: material('Shirt'),
     Pants: material('Pants'),
     Boots: material('Boots'),
-    Hair: material('Hair', await texture('Hair', matchingTexture(spec.file, /^T_Hair_1_BaseColor(?:_png)?\.png$/i), HAIR_TEXTURE_SIZE)),
-    Eyes: material('Eyes', await texture('Eyes', matchingTexture(spec.file, /^T_Eye_Brown\.png$/i), EYE_TEXTURE_SIZE)),
+    Hair: material('Hair', await texture('Hair', characterTexture('T_Hair_1_BaseColor.png'), HAIR_TEXTURE_SIZE)),
+    Eyes: material('Eyes', await texture('Eyes', characterTexture('T_Eye_Brown.png'), EYE_TEXTURE_SIZE)),
   };
 
   let foundBody = false;
@@ -592,8 +539,7 @@ async function buildCharacter(spec, animationSource, referenceHeads) {
 
   const bytes = await io.writeBinary(doc);
   if (bytes.byteLength > 1.6 * 1024 * 1024) throw new Error(`${spec.out} ${(bytes.byteLength / 1024).toFixed(0)} KB，超过 1.6 MiB 人物模型预算`);
-  fs.mkdirSync(path.dirname(path.join(outDir, spec.out)), { recursive: true });
-  fs.writeFileSync(path.join(outDir, spec.out), bytes);
+  models.write(spec.out, bytes);
   console.log(`${spec.out}  ${(bytes.byteLength / 1024).toFixed(0)} KB，动作按站立姿势最多修正了 ${largestCorrection.toFixed(1)}°`);
 }
 
@@ -608,28 +554,27 @@ if (mageOnly) {
   if (clips.length !== 8) throw new Error('施法动作库必须包含八种 Spell 动作');
   const assets = [];
   for (const spec of bodies) {
-    const doc = await readWithoutTextures(spec.file);
+    const doc = await io.read(spec.file);
     for (const animation of doc.getRoot().listAnimations()) animation.dispose();
     copyAnimations(doc, source, clips);
     for (const node of doc.getRoot().listNodes()) { node.setMesh(null); node.setSkin(null); }
     await doc.transform(resample(), prune({ keepLeaves: true }), dedup());
     const bytes = await io.writeBinary(doc), output = `mage/${path.basename(spec.out)}`;
     if (bytes.byteLength > 512 * 1024) throw new Error(`${output} 超过 512 KiB`);
-    fs.mkdirSync(path.join(outDir, 'mage'), { recursive: true });
-    fs.writeFileSync(path.join(outDir, output), bytes);
+    models.write(output, bytes);
     assets.push({ body: spec.id, output, bytes: bytes.byteLength, clips });
     console.log(`${output} ${(bytes.byteLength / 1024).toFixed(1)} KiB`);
   }
   const { createHash } = await import('node:crypto');
   const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  fs.writeFileSync(path.join(outDir, 'mage/manifest.json'), JSON.stringify({
+  models.write('mage/manifest.json', JSON.stringify({
     generatedBy: 'tools/models/build.mjs --complete --mage-only', source: path.relative(sourceDir, ANIMATIONS),
     sourceSha256: sha(ANIMATIONS), license: 'CC0-1.0', assets,
   }, null, 2) + '\n');
   process.exit(0);
 }
 const measurements = {};
-for (const spec of bodies) measurements[spec.id] = headMeasurements(await readWithoutTextures(spec.file));
+for (const spec of bodies) measurements[spec.id] = headMeasurements(await io.read(spec.file));
 const referenceHeads = {};
 for (const modelSeries of AVATAR_MODELS) {
   const adult = `${modelSeries}-superhero`;
@@ -644,12 +589,11 @@ for (const modelSeries of AVATAR_MODELS) {
 }
 const animationSource = await io.read(ANIMATIONS);
 for (const spec of bodies) await buildCharacter(spec, animationSource, referenceHeads);
-if (!bodiesOnly) for (const spec of hairs) await buildHair(spec);
-const catalogFile = localOut
-  ? path.join(outDir, 'avatarCatalog.ts')
-  : path.join(here, '../../packages/shared/src/avatarCatalog.ts');
-const emit = (value) => JSON.stringify(value, null, 2);
-if (!bodiesOnly) fs.writeFileSync(catalogFile, `// 由 tools/models/build.mjs 按实际导出的素材生成。
+if (!bodiesOnly) {
+  for (const spec of hairs) await buildHair(spec);
+  const catalog = localOut ? models : materialOutput(sourceDir, new URL('../../packages/shared/src', import.meta.url));
+  const emit = (value) => JSON.stringify(value, null, 2);
+  catalog.write('avatarCatalog.ts', `// 由 tools/models/build.mjs 按实际导出的素材生成。
 export const AVATAR_BODIES = ${emit(bodies.map(({ id }) => id))} as const;
 
 export const AVATAR_HAIRSTYLES = ${emit(Object.fromEntries(hairs.map(({ id, label }) => [id, label])))} as const;
@@ -662,4 +606,5 @@ export const AVATAR_HAIR_FAMILIES = ${emit(Object.fromEntries(hairs.map(({ id, f
 
 export const AVATAR_BODY_SCALES = ${emit(Object.fromEntries(bodies.map(({ id, scale }) => [id, Number(scale.toFixed(5))])))} as const;
 `);
+}
 console.log(`已输出 ${bodies.length} 个分区体型${bodiesOnly ? '，沿用既有发型与造型目录' : `和 ${hairs.length} 款发型`}`);

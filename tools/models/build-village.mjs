@@ -8,13 +8,15 @@ import { dedup, getBounds, join, mergeDocuments, prune, unpartition } from '@glt
 import sharp from 'sharp';
 import houses from '../../packages/shared/src/houseCatalog.json' with { type: 'json' };
 
-const root = process.argv[2] ?? '/root/workspace/default/material';
-const village = path.join(root, 'Medieval Village MegaKit[Source]');
-const props = path.join(root, 'Fantasy Props MegaKit[Pro]');
-const sourceDirs = { village: path.join(village, 'glTF'), props: path.join(props, 'Exports/glTF') };
-const out = process.argv[3] ?? new URL('../../packages/client/public/models/village', import.meta.url).pathname;
-const licenses = [village, props].map((directory, index) => fs.readFileSync(path.join(directory,
-  index === 0 ? 'License_Source.txt' : 'License_Pro.txt'), 'utf8'));
+import { materialOutput, openMaterialStore } from './material-store.mjs';
+
+const store = openMaterialStore(process.argv[2]);
+const village = 'Medieval Village MegaKit[Source]';
+const props = 'Fantasy Props MegaKit[Pro]';
+const sourceDirs = { village: village + '/glTF', props: props + '/Exports/glTF' };
+const out = materialOutput(store.root, process.argv[3] ?? new URL('../../packages/client/public/models/village', import.meta.url));
+const licenses = [village + '/License_Source.txt', props + '/License_Pro.txt']
+  .map(file => fs.readFileSync(store.file(file), 'utf8'));
 if (licenses.some(license => !license.includes('CC0 1.0'))) throw new Error('建筑素材授权与预期不一致');
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const WALL_HEIGHT = 2.35;
@@ -34,15 +36,9 @@ function createPack(packName) {
   async function template(pack, name) {
     const key = `${pack}:${name}`;
     if (templates.has(key)) return templates.get(key);
-    const file = path.join(sourceDirs[pack], `${name}.gltf`);
+    const file = store.file(`${sourceDirs[pack]}/${name}.gltf`);
     const bytes = fs.readFileSync(file);
-    const json = JSON.parse(bytes);
-    const resources = {};
-    for (const entry of [...(json.buffers ?? []), ...(json.images ?? [])]) {
-      if (entry.uri && !entry.uri.startsWith('data:'))
-        resources[entry.uri] = new Uint8Array(fs.readFileSync(path.join(sourceDirs[pack], decodeURIComponent(entry.uri))));
-    }
-    const imported = await io.readJSON({ json, resources });
+    const imported = await io.readBinary(bytes);
     const original = imported.getRoot().getDefaultScene() ?? imported.getRoot().listScenes()[0];
     const bounds = getBounds(original);
     const copied = mergeDocuments(doc, imported).get(original);
@@ -50,7 +46,7 @@ function createPack(packName) {
     for (const mesh of doc.getRoot().listMeshes()) mesh.setName('');
     const result = { children, bounds };
     templates.set(key, result);
-    sources.push({ pack, name, sha256: createHash('sha256').update(bytes).digest('hex') });
+    sources.push({ pack, name, source: path.relative(store.root, file), sha256: createHash('sha256').update(bytes).digest('hex') });
     copied.dispose();
     return result;
   }
@@ -102,8 +98,7 @@ function createPack(packName) {
     await doc.transform(dedup(), join({ keepNamed: true }), prune(), unpartition());
     const binary = await io.writeBinary(doc);
     if (binary.length > maxBytes) throw new Error(`${file} 超出 ${maxBytes / 1048576} MiB`);
-    fs.mkdirSync(out, { recursive: true });
-    fs.writeFileSync(path.join(out, file), binary);
+    out.write(file, binary);
     return binary.length;
   }
 
@@ -208,13 +203,13 @@ for (const house of houses) {
 const exteriorBytes = await exterior.write('exteriors.glb', 2 * 1048576, 384);
 const interiorBytes = await interior.write('interiors.glb', 2 * 1048576, 256);
 if (exteriorBytes + interiorBytes > 4 * 1048576) throw new Error('建筑资源合计超出 4 MiB');
-fs.rmSync(path.join(out, 'buildings.glb'), { force: true });
-fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ license: 'CC0-1.0',
+fs.rmSync(out.file('buildings.glb'), { force: true });
+out.write('manifest.json', JSON.stringify({ license: 'CC0-1.0',
   models: houses.map(house => house.id), packs: [
     { name: 'exteriors.glb', bytes: exteriorBytes }, { name: 'interiors.glb', bytes: interiorBytes },
   ], sources: [...exterior.sources, ...interior.sources],
   layouts: houses.map(house => ({ id: house.id, furniture: furnitureOf(house) })),
 }, null, 2) + '\n');
-fs.writeFileSync(path.join(out, 'LICENSE.txt'), licenses.join('\n\n').replace(/\r\n?/g, '\n')
+out.write('LICENSE.txt', licenses.join('\n\n').replace(/\r\n?/g, '\n')
   .split('\n').map(line => line.trimEnd()).join('\n'));
 console.log(`村庄建筑 ${exteriorBytes} + ${interiorBytes} bytes`);

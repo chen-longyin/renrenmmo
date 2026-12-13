@@ -10,6 +10,12 @@
 - `packages/server`：权威游戏服务器（Node.js + `ws`），PostgreSQL 存账号和角色，Redis 存会话。
 - `packages/client`：浏览器客户端（Three.js + Vite）。
 
+## 人人大陆素材库
+
+- 原始素材统一以 `/root/workspace/renrenmmo-3dview/material-store` 为准。选用、盘点、新增和替换素材都查这个目录，按分类相对路径区分同名模型。通过 `.manifest.json` 的 `entries[].input` 和 `output` 追溯来源，缺项明确说明。
+- 通用人物动作见 `动作/UAL1.glb`。双手持物和法师施法另查查看器项目 `/root/workspace/renrenmmo-3dview` 下 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/` 的 `manifest.json` 及对应 GLB。
+- 素材库只读。接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
+
 ## 命令
 
 都在仓库根目录执行。

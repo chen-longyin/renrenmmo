@@ -1,27 +1,17 @@
 // 把 Stylized Nature MegaKit 的精选模型合并成三个运行时资源包。
 //
-// 用法：node build-nature.mjs <素材目录> [输出目录]
-// <素材目录> 可以是总素材目录，也可以直接指向 Stylized Nature MegaKit[Pro]。
+// 用法：node build-nature.mjs [素材库] [输出目录]
 
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, mergeDocuments, prune, quantize, unpartition } from '@gltf-transform/functions';
 import sharp from 'sharp';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const sourceArg = process.argv[2];
-if (!sourceArg) {
-  console.error('用法：node build-nature.mjs <素材目录> [输出目录]');
-  process.exit(1);
-}
+import { materialOutput, openMaterialStore } from './material-store.mjs';
 
-const direct = path.join(sourceArg, 'glTF');
-const pack = fs.existsSync(direct) ? sourceArg : path.join(sourceArg, 'Stylized Nature MegaKit[Pro]');
-const sourceDir = path.join(pack, 'glTF');
-const outDir = process.argv[3] ?? path.join(here, '../../packages/client/public/models/nature');
+const store = openMaterialStore(process.argv[2]);
+const out = materialOutput(store.root, process.argv[3] ?? new URL('../../packages/client/public/models/nature', import.meta.url));
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
 const packs = {
@@ -66,7 +56,7 @@ async function build(name, modelNames) {
   const doc = new Document();
   const scene = doc.createScene(name);
   for (const modelName of modelNames) {
-    const file = path.join(sourceDir, `${modelName}.gltf`);
+    const file = store.file(`Stylized Nature MegaKit[Pro]/glTF/${modelName}.gltf`);
     if (!fs.existsSync(file)) throw new Error(`缺少自然素材：${file}`);
     const source = await io.read(file);
     const sourceScene = source.getRoot().getDefaultScene() ?? source.getRoot().listScenes()[0];
@@ -86,15 +76,13 @@ async function build(name, modelNames) {
     quantize({ pattern: /^(POSITION|NORMAL|TEXCOORD_\d+|COLOR_\d+)$/ }),
     prune(),
   );
-  const output = path.join(outDir, `${name}.glb`);
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(output, await io.writeBinary(doc));
-  const size = fs.statSync(output).size;
+  const binary = await io.writeBinary(doc);
+  out.write(`${name}.glb`, binary);
+  const size = binary.byteLength;
   console.log(`${name}.glb：${modelNames.length} 个模型，${(size / 1024 / 1024).toFixed(2)} MB`);
   return size;
 }
 
-if (!fs.existsSync(sourceDir)) throw new Error(`找不到 Nature MegaKit glTF 目录：${sourceDir}`);
 let total = 0;
 for (const [name, models] of Object.entries(packs)) total += await build(name, models);
 if (total > 8 * 1024 * 1024) throw new Error(`自然资源共 ${(total / 1024 / 1024).toFixed(2)} MB，超过 8 MB 上限`);

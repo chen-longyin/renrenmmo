@@ -370,6 +370,10 @@ Apache License 2.0 不授予“人人Codex”“人人大陆”、相关徽标�
 
 ## 素材
 
+人人大陆的原始素材库是 `/root/workspace/renrenmmo-3dview/material-store`。选材以库内的中文分类和实际文件为准，同名模型用完整相对路径区分。根目录的 `.manifest.json` 记录原包文件到当前文件的映射。通用人物动作见 `动作/UAL1.glb`，双手持物和法师施法另见查看器项目 `renrenmmo-3dview` 下的 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/`。
+
+素材库供离线选材和构建使用。游戏运行和部署使用本仓库已发布的资源，无需启动查看器或复制整库。
+
 登录背景采用美国国家美术馆公开的公有领域画作 [The Departure](https://www.nga.gov/artworks/166439-departure)（Thomas Cole，1837 年）。界面头像从下方的人物与怪物模型渲染。
 
 `packages/client/public/models/` 里的人物、怪物、装备、道具和精选自然模型来自 [Quaternius](https://quaternius.com)。人物身体、`hair/` 下的发型、穿戴部件和各类怪物按需下载；树木、岩石和植被分别打包加载，在整个可见区域使用相同的精细模型。
@@ -391,11 +395,7 @@ Apache License 2.0 不授予“人人Codex”“人人大陆”、相关徽标�
 | [LowPoly Medieval Weapons](https://quaternius.itch.io/lowpoly-medieval-weapons) | 剑、斧、锤和盾的源造型，映射为 26 个装备等级 | CC0 1.0 |
 | [Modular Character Outfits - Fantasy（Source）](https://quaternius.itch.io/modular-character-outfits-fantasy) | NPC 农夫套装、法师布甲、游侠皮甲、骑士板甲及头盔、两类肩甲；旧 Standard 资源保留兼容 | CC0 1.0（随包许可证） |
 
-生成文件不手工编辑。人物使用 `tools/models/build.mjs`，自然资源使用 `build-nature.mjs`，怪物与告示牌使用 `build-creatures.mjs`，物品、中世纪武器、手枪、高阶补给和服装分别使用 `build-items.mjs`、`build-weapons.mjs`、`build-firearms.mjs`、`build-advanced-items.mjs` 和 `build-outfits.mjs`，法杖使用 `build-staff.mjs`。例如从本机素材目录重建怪物资源：
-
-```bash
-pnpm --dir tools/models build:creatures /root/workspace/material
-```
+生成文件不手工编辑。人物使用 `tools/models/build.mjs`，自然资源使用 `build-nature.mjs`，怪物与告示牌使用 `build-creatures.mjs`，物品、中世纪武器、手枪、高阶补给和服装分别使用 `build-items.mjs`、`build-weapons.mjs`、`build-firearms.mjs`、`build-advanced-items.mjs` 和 `build-outfits.mjs`，法杖使用 `build-staff.mjs`。
 
 `packages/client/public/models/creatures-manifest.json`、`items-manifest.json`、`weapons-manifest.json`、`firearms-manifest.json`、`advanced-items-manifest.json` 和 `outfits-v2/manifest.json` 记录源文件、SHA-256、三角形数、体积与 CC0 标记，便于复现和审计。服装清单还记录源 glTF、二进制数据、贴图、构建脚本与部件配置的哈希，许可证副本位于同目录的 `LICENSE.txt`。怪物清单还记录两种动物的毛皮来源、源图哈希、烘焙参数与内嵌图集哈希。
 
@@ -410,9 +410,9 @@ pnpm --dir tools/models build:creatures /root/workspace/material
 - 贴图缩小并转成 WebP，去掉用不到的数据。脚本生成共享的造型目录，选角界面和服务端都从中读取实际存在的造型。
 - 从动作库只抽取游戏会用到的 38 段无根位移动作，避免动画自己改变权威位置。左右跑动转弯、侧跑、倒跑和待机张望隔帧取样，六种身体各自低于 1.6 MiB。
 
-六个身体输出到 `models/characters-v2/`；旧路径的身体文件不覆盖也不删除，保证旧页面的延迟加载兼容。只重建身体时使用 `node build.mjs ~/quaternius --complete --bodies-only`，不会重建发型或改写共享造型目录。
+六个身体输出到 `models/characters-v2/`；旧路径的身体文件不覆盖也不删除，保证旧页面的延迟加载兼容。只重建身体时使用 `node tools/models/build.mjs --complete --bodies-only`，不会重建发型或改写共享造型目录。
 
-已有基础 GLB 和清单时，可用 `node tools/models/build-creatures.mjs /root/workspace/material --variants-only` 单独重建六个新增形态。等级配色、体型及对应 GLB 集中在 `packages/client/src/creatureLooks.json`。
+已有基础 GLB 和清单时，可用 `node tools/models/build-creatures.mjs --variants-only` 单独重建六个新增形态。等级配色、体型及对应 GLB 集中在 `packages/client/src/creatureLooks.json`。
 
 怪物脚本直接读取动物包和怪物包里的真实骨骼模型，只保留游戏需要的待机、移动、攻击、受击、施法和死亡动作，再统一尺寸、去重并量化；不会用程序拼装替代怪物。委托台同样来自 Fantasy Props MegaKit，并把贴图缩小后转换成 WebP。
 
@@ -422,7 +422,7 @@ pnpm --dir tools/models build:creatures /root/workspace/material
 
 客户端在 `drops.ts` 中按落地姿态测量模型的长、宽、高。最长边超过上限时，按比例缩小地面副本。药水上限为 0.42 米，其他非装备物品为 0.60 米。头部和足部装备为 0.55 米，腿部为 0.75 米，胸部和手部为 0.80 米，副手为 0.85 米，主手为 1.05 米。名称沿屏幕上方留出间距，穿戴、手持、背包图标和拾取距离保持不变。
 
-五种盾牌分别在 `build-weapons.mjs` 中标定原 OBJ 背面握把中段的截面中心，通过场景的 `shieldGrip` 导出位置和旋转。挂载时将该坐标系对准左手握点，盾面朝手背外侧，另一条握带朝向前臂；网格原点、量化缩放、掉落姿态与图标保持兼容。重建盾牌时运行 `node tools/models/build-weapons.mjs /root/workspace/material`，重建人物握点和手型时运行 `node tools/models/build.mjs /root/workspace/material --complete --bodies-only`，两者须配套更新。此调整只改善装备显示，不增加举盾防御动作或格挡规则。
+五种盾牌分别在 `build-weapons.mjs` 中标定原 OBJ 背面握把中段的截面中心，通过场景的 `shieldGrip` 导出位置和旋转。挂载时将该坐标系对准左手握点，盾面朝手背外侧，另一条握带朝向前臂；网格原点、量化缩放、掉落姿态与图标保持兼容。调整盾牌时须配套核对人物握点和手型。此调整只改善装备显示，不增加举盾防御动作或格挡规则。
 
 玩家装备与 NPC 衣物来自 Modular Character Outfits - Fantasy Source。构建保留男女农夫、法师、游侠和骑士共八包，输出到 `models/outfits-v2/`；农夫包用于 NPC，新客户端的玩家出生、预览和脱装均不再请求农夫包。NPC 四个部位作为整套绑定，完整校验通过后才遮盖基础身体；加载或绑定失败时保留原完整外观，衣物不进入装备格或背包。布甲用法师服和游侠兜帽，皮甲用游侠服（二阶胸甲带肩甲），板甲用骑士甲、Armet 头盔和一阶圆肩甲／二阶尖肩甲。部件与染色配置统一放在 `packages/client/src/outfitCatalog.json`，供构建脚本、穿戴和掉落使用；图标输出到 `ui/quaternius-outfits-v2.webp`。
 
@@ -430,32 +430,26 @@ pnpm --dir tools/models build:creatures /root/workspace/material
 
 自然资源由 `tools/models/build-nature.mjs` 精选、合并、量化，并把贴图缩放后转为 WebP。生成的三个 GLB 合计上限为 8 MB。客户端按 16 米区块合并实例，裁剪画面外的物件时也计算它们的投影范围。外围地图按 64 米区块分帧加载，优先处理镜头内的区块，邻近区块共享几何和材质。个别素材加载失败时，树木和岩石使用对应的备用模型，花草保留基础草丛，其余素材照常显示。
 
-想换发型、换动作、调整衣服的范围，或者换别的道具，改脚本后重新生成：
+### 从素材库重建
+
+在仓库根目录安装一次工具依赖，按需选择下面的命令。默认读取上面的素材库，其他机器可以通过 `MATERIAL_ROOT` 指定同结构的库，也可以用第一个位置参数指定素材库路径、第二个指定输出目录。命令行路径优先。省略输出目录会更新游戏发布资源。
+
+以下六个脚本将输入素材库视为只读。请将输出目录放在库外。写入前会检查目录和文件的实际路径，拒绝经符号链接写回库内或覆盖有多个硬链接的文件。项目和输出路径可含中文、空格和 `#`，在命令行中请用引号包住路径。
 
 ```bash
-# 1. 从上面的页面下载对应素材包，各自解压到同一个目录下以压缩包名字命名的文件夹里，例如
-#    ~/quaternius/Universal Base Characters[Source]/
-#    ~/quaternius/Universal Animation Library[Pro]/
-#    ~/quaternius/Stylized Nature MegaKit[Pro]/
-#    ~/quaternius/Ultimate Animated Animal Pack[Standard]/
-#    ~/quaternius/Ultimate Monsters/
-#    ~/quaternius/Fantasy Props MegaKit[Standard]/
-#    ~/quaternius/Medieval Weapons Pack by Quaternius/
-#    ~/quaternius/Modular Character Outfits - Fantasy[Source]/
-# 2. 生成模型（输出到 packages/client/public/models/）
-cd tools/models
-npm install --no-package-lock
-node build.mjs ~/quaternius --complete # 六种身体、32 种发型和 38 段动作
-node build-nature.mjs ~/quaternius  # 三个精细自然资源包
-node build-creatures.mjs ~/quaternius # 八个物种、六个额外形态和告示牌
-node build-items.mjs ~/quaternius   # 道具，只需要 Fantasy Props MegaKit
-node build-weapons.mjs ~/quaternius # 26 件武器/盾牌及其图标
-node build-firearms.mjs ~/quaternius # Ultimate Gun Pack 七档手枪、图标及来源清单
-node build-advanced-items.mjs ~/quaternius # Ultimate RPG Pack 八件补给和材料
-node build-outfits.mjs ~/quaternius # Source 八包服装、护甲图标、许可证与来源清单
+npm --prefix tools/models install --no-package-lock
+node tools/models/build.mjs --complete     # 六种身体、32 种发型和 38 段动作
+node tools/models/build-creatures.mjs      # 怪物、形态和告示牌
+node tools/models/build-nature.mjs         # 树木、岩石和植被
+node tools/models/build-village.mjs        # 房屋与室内陈设
+node tools/models/build-props.mjs          # 营地、商铺与铁匠铺等交互道具
+node tools/models/build-effects.mjs        # 粒子贴图及其许可证
+
+# 仅在临时目录验证贴图，不更新游戏发布资源
+node tools/models/build-effects.mjs "/root/workspace/renrenmmo-3dview/material-store" "test/特效 预览"
 ```
 
-`tools/models` 不在 pnpm 工作区里，平时开发和部署都不需要安装它的依赖。
+以上命令直接读取整理后的素材。原先按分离式 glTF 或 OBJ/MTL 编写的物品、装备及服装脚本仍记录已有资源的加工方式。它们的输入格式与库内 GLB 不同，不能将上述目录直接传给这些脚本。
 
 怪物头像使用已经生成的 `monster_*.glb`，无需重新下载源素材。先在仓库根目录完成 `pnpm install`，再在 `tools/models` 执行 `npm install --no-package-lock`。已有 Chromium 时，回到仓库根目录运行：
 
@@ -467,15 +461,14 @@ node tools/models/build-portraits.mjs --chromium /path/to/chromium
 
 声效不是素材：仓库里没有音频文件，每个声音都是 `packages/client/src/synth.ts` 里用正弦波、三角波、锯齿波和滤过的噪声叠出来的，在页面上第一次点击或按键时由浏览器算好。想调某个声音，改那个文件里对应的那几行参数；每种声音播放时的音量在 `packages/client/src/sound.ts`。
 
-场景交互资源使用 `pnpm --dir tools/models build:props /root/workspace/material` 构建，清单和许可证位于 `packages/client/public/models/props/`。构建时在内存中修正 FirePit 的文件名大小写，不改原始素材。四包合计约 4.15 MiB，优先加载核心交互包。村庄摊位和营地的装饰就近按材质合批，所有画质都保留小摆件。远处的宝箱也会完整播放开盖和关盖动作。距离宝箱、营火或铁砧不足 48 米时才显示名称并接受点选，实际操作仍需走近。详见[场景道具与性能验收](CAMP_INTERACTIONS.md#资源与性能预算)。营火、锻造与战技特效使用 Kenney Particle Pack 的 CC0 贴图，七张 256×256 的火焰、火星、斩光、符文环、光圈与柔光贴图的来源哈希见 `public/effects/manifest.json`，可运行 `node tools/models/build-effects.mjs /root/workspace/material` 重新生成。战技粒子按贴图合批，最多增加六次绘制；高／低画质分别最多增强 8／4 名其他玩家，瞬时效果上限 32／12 组，粒子上限 256／96。Bestiary 包不在本次资源构建中。
+场景交互资源使用 `pnpm --dir tools/models build:props` 构建，清单和许可证位于 `packages/client/public/models/props/`。四包合计约 4.15 MiB，优先加载核心交互包。村庄摊位和营地的装饰就近按材质合批，所有画质都保留小摆件。远处的宝箱也会完整播放开盖和关盖动作。距离宝箱、营火或铁砧不足 48 米时才显示名称并接受点选，实际操作仍需走近。详见[场景道具与性能验收](CAMP_INTERACTIONS.md#资源与性能预算)。营火、锻造与战技特效使用 Kenney Particle Pack 的 CC0 贴图，七张 256×256 的火焰、火星、斩光、符文环、光圈与柔光贴图的来源哈希见 `public/effects/manifest.json`，可运行 `node tools/models/build-effects.mjs` 重新生成。战技粒子按贴图合批，最多增加六次绘制；高／低画质分别最多增强 8／4 名其他玩家，瞬时效果上限 32／12 组，粒子上限 256／96。Bestiary 包不在本次资源构建中。
 
 ### 法师素材与专项验证
 
 法术沿用 Universal Base Characters 六种体型及现有布甲、手枪。Universal Animation Library[Pro] 的八个 `Spell_*` 动作按身体静止姿势重定向，独立输出到 `models/mage/`，每份约 199 KiB，只有法师按需加载；原人物模型保持原有大小。两种法力药水来自 Ultimate RPG Items Pack 的 `Potion2_Filled`、`Potion8_Filled`，液体改为蓝色，来源及哈希见 `mage-items-manifest.json`。特效复用 Kenney 粒子贴图，批次与数量有上限，不在释放时创建模型或灯光。
 
 ```bash
-node tools/models/build.mjs /root/workspace/material --complete --mage-only
-node tools/models/build-advanced-items.mjs /root/workspace/material packages/client/public/models --mage-only
+node tools/models/build.mjs --complete --mage-only
 pnpm capacity --count 50 --duration 60 --mages --local-cleanup
 ```
 
