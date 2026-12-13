@@ -174,6 +174,22 @@ describe('组队基础', () => {
     expect(b.p.xp).toBe(0);
   });
 
+  it('短暂离线仍有队伍席位的参战成员按永久编号计入分配模式', () => {
+    const { world, add } = setup();
+    const a = add('甲'), b = add('乙'), c = add('丙');
+    world.party(a.id, { t: 'partyInvite', targetId: b.id }, 0);
+    const invite = b.messages.find(m => m.t === 'partyInvite')!;
+    world.party(b.id, { t: 'partyReply', inviteId: invite.invitation.inviteId, accept: true }, 0);
+    world.party(a.id, { t: 'lootMode', mode: 'free' }, 1);
+    world.party(c.id, { t: 'partyCreate' }, 0);
+    world.disconnect(b.id, 2);
+    world.leave(b.id);
+    expect(world['ownerPartyMode']([
+      { characterId: a.p.characterId, score: 10 }, { characterId: b.p.characterId, score: 70 },
+      { characterId: c.p.characterId, score: 50 },
+    ])).toBe('free');
+  });
+
   it('队长切换掉落模式，队员只读；精锐和试炼场按模式分配', () => {
     const { world, add, state } = setup();
     const a = add('甲'), b = add('乙'), c = add('丙');
@@ -196,18 +212,16 @@ describe('组队基础', () => {
     const internals = world as unknown as {
       monsters: Monster[];
       drops: Map<number, Drop>;
-      dropLoot(monster: Monster, now: number, threat: { table: Map<number, { threat: number; lastAt: number }>; characterIds: Map<number, number> }): void;
+      dropLoot(monster: Monster, now: number): void;
       pickUpNearby(player: Player, now: number): void;
     };
     const kill = (marks: { elite?: true; trialId?: number }) => {
-      const monsterId = world.spawnMonster(50.5, 51.5, 'wolf', 1);
+      const monsterId = world.spawnMonster(50.5, 51.5, 'wolf', 1, undefined, marks.elite);
       const monster = internals.monsters.find(m => m.id === monsterId)!;
       monster.contributions.set(a.id, { damage: monster.maxHp, lastAt: 0 });
       Object.assign(monster, marks);
-      // 击杀瞬间冻结的仇恨：伤害和仇恨都记在击杀者名下。
-      const threat = { table: new Map([[a.id, { threat: monster.maxHp, lastAt: 0 }]]),
-        characterIds: new Map([[a.id, a.p.characterId]]) };
-      internals.dropLoot(monster, 0, threat);
+      monster.rewards?.hit(a.p.characterId, monster.maxHp, 0, { classId: a.p.classId });
+      internals.dropLoot(monster, 0);
       return [...internals.drops.values()].filter(drop => drop.item === 'gold').at(-1)!;
     };
     const standOn = (who: { p: Player }, drop: Drop) => Object.assign(who.p, { x: drop.x, z: drop.z });

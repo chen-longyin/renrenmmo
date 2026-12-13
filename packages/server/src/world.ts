@@ -2,8 +2,8 @@ import { AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEqu
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
 import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, isMageFocus, staffSpec, mageWeaponSpec,
   MAGE_OVERCHARGE_SHOTS, MAGE_CHARGE_EXTINGUISH_MS, MAGE_OVERCHARGE_PVP_MULTIPLIER, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
-import { LOOT_RESERVE_MS, lootOwnerParty, pickBlendOwner, pickDamageOwner, pickRandomOwner } from '@mmo/shared';
-import type { LootMode, ThreatLootCandidate } from '@mmo/shared';
+import { LOOT_RESERVE_MS, lootOwnerParty, pickBlendOwner, pickRandomOwner } from '@mmo/shared';
+import type { LootMode, ScoredLootCandidate } from '@mmo/shared';
 import { RELIC, newVillageAssets, copyBag, honorTitle, warehouseTransfer, exchangeMerit } from '@mmo/shared';
 import type { VillageAssets, VillageMessage } from '@mmo/shared';
 import { RelicTransport } from './relicTransport';
@@ -51,7 +51,7 @@ import {
   MAX_DIRECT_MOVES_PER_TICK,
   MAX_PATHFINDS_PER_TICK,
   MONSTERS,
-  MONSTER_AGGRO_RADIUS,
+  MONSTER_AGGRO_RADIUS, MONSTER_LOSE_RADIUS, TAUNT_RANGE,
   MONSTER_LEASH_RADIUS,
   MONSTER_ATTACK_INTERVAL_MS,
   MONSTER_CONTRIBUTION_WINDOW_MS,
@@ -149,11 +149,12 @@ import { addRune, readRunePouch, socketProblem, socketRune, unsocketProblem, uns
 import type { RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import {
   addThreat, chooseThreatTarget, decayThreat, HEAL_THREAT_RATIO_ATTACKED, HEAL_THREAT_RATIO_OTHER,
-  THREAT_ELIGIBLE_RATIO, THREAT_ENABLED, THREAT_INITIAL, THREAT_MULTIPLIER_BLAST, THREAT_MULTIPLIER_GUARD,
-  THREAT_MULTIPLIER_KNOCKBACK, THREAT_PER_DAMAGE, THREAT_STATE_TOP, threatRuneBonus, threatShare, validThreatIds,
+  CONTRIBUTION_ELIGIBLE_RATIO, THREAT_ENABLED, THREAT_INITIAL, THREAT_MULTIPLIER_BLAST, THREAT_MULTIPLIER_GUARD,
+  THREAT_MULTIPLIER_KNOCKBACK, THREAT_PER_DAMAGE, threatRuneBonus, validThreatIds,
 } from '@mmo/shared';
-import { applyTaunt, clearThreat, forgetThreat, freezeThreat, isAttackedBy } from './threat';
-import type { ThreatSnapshot } from './threat';
+import { applyTaunt, clearThreat, forgetThreat, isAttackedBy, threatSummary } from './threat';
+import { BattleContributions } from './contributions';
+import type { Contribution } from './contributions';
 import type {
   Appearance, CharacterProfile, ClientMsg, BagSlots, Equipment, EquipSlot, DiscardRequest, DiscardErrorReason, Affix, AffixMap,
   CharacterInfo,
@@ -226,6 +227,12 @@ export interface WorldStats {
   threatEntries: number;
   /** 累计因仇恨切换怪物目标的次数。 */
   threatSwitches: number;
+  /** 同步累计轮次、实际计算的怪物数、接收人数，以及最近一轮和峰值耗时。 */
+  threatSyncRounds: number;
+  threatSyncMonsters: number;
+  threatSyncRecipients: number;
+  threatSyncMs: number;
+  threatSyncMaxMs: number;
 }
 
 export interface PlayerState {
@@ -337,7 +344,8 @@ export class World {
     sold: 0,
     spellsStarted: 0, spellsCompleted: 0, spellsCancelled: 0, spellHits: 0, shieldAbsorbed: 0, manaPotionsUsed: 0,
     pistolShots: 0, reloadsStarted: 0, reloadsCompleted: 0,
-    threatEntries: 0, threatSwitches: 0,
+    threatEntries: 0, threatSwitches: 0, threatSyncRounds: 0, threatSyncMonsters: 0,
+    threatSyncRecipients: 0, threatSyncMs: 0, threatSyncMaxMs: 0,
   };
   /** 已确认装备对象不变时复用套装件数，避免每次命中都重新遍历五个防具位。 */
   private readonly setCountCache = new WeakMap<Equipment, SetCounts>();
@@ -1472,6 +1480,8 @@ export class World {
       // 巨龙不被嘲讽；自己在安全区里也拉不到怪。
       if (!THREAT_ENABLED || !target || target.kind !== 'monster' || target.monsterKind === 'ancientDragon' ||
         this.inSafeZone(p.x, p.z)) return reject('target');
+      if (Math.hypot(target.x - p.x, target.z - p.z) > TAUNT_RANGE) return reject('range');
+      if (!this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return reject('obstructed');
     }
     if (definition.cost && !takeFromBag(p.bag, 'battle_sigil', definition.cost)) return reject('missingItem');
     this.interactions.cancel(p);
@@ -1495,8 +1505,10 @@ export class World {
       const monster = target as Monster;
       applyTaunt(monster, p, now, validThreatIds(monster.threat, playerId => {
         const other = this.players.get(playerId);
-        return !!other && !other.dead && other.disconnectedUntil === null && !this.inSafeZone(other.x, other.z);
+        return !!other && !other.dead && other.disconnectedUntil === null && !this.inSafeZone(other.x, other.z)
+          && Math.hypot(other.x - monster.x, other.z - monster.z) <= MONSTER_LOSE_RADIUS;
       }));
+      monster.rewards?.taunt(p.characterId);
       // 下个 tick 立刻按新的仇恨重选目标。
       monster.nextThinkAt = 0;
     } else if (target) {
@@ -2161,7 +2173,7 @@ export class World {
       name: relicGuard ? '北境桥遗迹守卫' : elite ? `精锐·${definition.name}` : definition.name,
       monsterKind,
       level: safeLevel,
-      ...(elite ? { elite: true } : {}),
+      ...(elite ? { elite: true, rewards: new BattleContributions() } : {}),
       x,
       z,
       path: null,
@@ -2262,7 +2274,7 @@ export class World {
       attackDamage: stats.damage, attackIntervalMs: ANCIENT_DRAGON.attackIntervalMs,
       moveSpeed: 0, aggroRadius: ANCIENT_DRAGON.aggroRadius, stopDistance: ATTACK_RANGE + ANCIENT_DRAGON.combatRadius,
       combatRadius: ANCIENT_DRAGON.combatRadius, separationRadius: 1.4, habitat: null,
-      contributions: new Map(), bossCast: null,
+      contributions: new Map(), rewards: this.dragon.contributions, bossCast: null,
       threat: new Map(), lastAttacked: new Map(), threatSwitchAt: 0, tauntUntil: 0, tauntBy: null,
       nextBossSkillAt: now + ANCIENT_DRAGON.skillIntervalMs, nextBossSkill: 'breath',
       moving: false, dead: sleeping, targetId: 0, nextAttackAt: 0, respawnAt: 0,
@@ -2591,22 +2603,25 @@ export class World {
       boss.nextBossSkillAt = now + ANCIENT_DRAGON.skillIntervalMs;
       this.broadcastNear(boss.id, { t: 'bossCast', id: boss.id, cast: null });
     }
-    const target = this.bossTarget(boss, now);
+    const ready = !boss.bossCast && now >= boss.nextBossSkillAt;
+    const { engaged, melee: target, breath } = this.bossTargets(boss, now, ready && boss.nextBossSkill === 'breath');
     if ((target?.id ?? 0) !== boss.targetId) {
       const previous = boss.targetId;
       boss.targetId = target?.id ?? 0;
       boss.threatSwitchAt = now;
       this.monsterTargetChanged(boss, previous);
     }
-    if (!target) {
+    if (!engaged) {
       if (this.dragonLastEngagedAt !== null && now - this.dragonLastEngagedAt >= ANCIENT_DRAGON.resetMs) {
         this.resetDragonFight(boss);
       }
       return;
     }
     this.dragonLastEngagedAt = now;
-    if (!boss.bossCast && now >= boss.nextBossSkillAt) {
-      const yaw = Math.atan2(target.x - boss.x, target.z - boss.z);
+    if (ready && (boss.nextBossSkill === 'slam' || breath)) {
+      // 吐息只在预警开始时决定朝向。之后玩家可以离开扇形。
+      const aim = breath ?? target;
+      const yaw = aim ? Math.atan2(aim.x - boss.x, aim.z - boss.z) : 0;
       const delay = boss.nextBossSkill === 'breath'
         ? ANCIENT_DRAGON.breath.warningMs
         : ANCIENT_DRAGON.slam.warningMs;
@@ -2615,9 +2630,7 @@ export class World {
       this.broadcastNear(boss.id, { t: 'bossCast', id: boss.id, cast: boss.bossCast });
       return;
     }
-    if (boss.bossCast || now < boss.nextAttackAt ||
-      Math.hypot(target.x - boss.x, target.z - boss.z) > boss.stopDistance ||
-      !this.pathfinder.lineOfSight(boss.x, boss.z, target.x, target.z)) return;
+    if (!target || boss.bossCast || now < boss.nextAttackAt) return;
     boss.nextAttackAt = now + boss.attackIntervalMs;
     this.dealDamage(boss, target, Math.round(boss.attackDamage * scale), now);
   }
@@ -2635,39 +2648,44 @@ export class World {
     this.dragonLastEngagedAt = now;
   }
 
-  /**
-   * 巨龙按仇恨选目标；表里没有有效条目时退回仇恨范围内最近的玩家，并写入初始仇恨。
-   * 巨龙不被嘲讽，所以这里没有嘲讽分支。
-   */
-  private bossTarget(boss: Monster, now: number): Player | undefined {
-    const inRange = (p: Player | undefined): p is Player =>
-      !!p && !p.dead && !this.inSafeZone(p.x, p.z) && Math.hypot(p.x - boss.x, p.z - boss.z) <= boss.aggroRadius;
-    if (!THREAT_ENABLED) return inRange(this.players.get(boss.targetId)) ? this.players.get(boss.targetId) : this.nearestBossTarget(boss);
-    const id = chooseThreatTarget(boss.threat, validThreatIds(boss.threat, playerId => inRange(this.players.get(playerId))),
-      now, boss.targetId, boss.threatSwitchAt);
-    if (id) return this.players.get(id);
-    const nearest = this.nearestBossTarget(boss);
-    if (nearest && !boss.threat.has(nearest.id)) addThreat(boss.threat, nearest.id, THREAT_INITIAL, now);
-    return nearest;
-  }
-
-  private nearestBossTarget(boss: Monster): Player | undefined {
-    let best: Player | undefined;
-    let bestDistance = boss.aggroRadius;
+  /** 是否维持交战、普攻击打谁、吐息朝哪里，分别按感知圈、近战范围和扇形射程判断。 */
+  private bossTargets(boss: Monster, now: number, aimBreath: boolean) {
+    const meleeIds: number[] = [];
+    let nearest: Player | undefined, nearestMelee: Player | undefined, breath: Player | undefined;
+    let nearestD = Infinity, meleeD = Infinity, breathD = Infinity, breathThreat = -1, hasThreat = false;
     for (const p of this.playersNear(boss)) {
-      const distance = Math.hypot(p.x - boss.x, p.z - boss.z);
-      if (!this.inSafeZone(p.x, p.z) && distance <= bestDistance) {
-        best = p;
-        bestDistance = distance;
+      if (p.disconnectedUntil !== null || this.inSafeZone(p.x, p.z)) continue;
+      const d = Math.hypot(p.x - boss.x, p.z - boss.z);
+      if (d > boss.aggroRadius) continue;
+      if (d < nearestD) { nearest = p; nearestD = d; }
+      const entry = boss.threat.get(p.id);
+      if (entry) hasThreat = true;
+      if (d > boss.stopDistance && (!aimBreath || d > ANCIENT_DRAGON.breath.range)) continue;
+      if (!this.pathfinder.lineOfSight(boss.x, boss.z, p.x, p.z)) continue;
+      if (d <= boss.stopDistance) {
+        if (d < meleeD) { nearestMelee = p; meleeD = d; }
+        if (entry) meleeIds.push(p.id);
+      }
+      if (aimBreath) {
+        const value = entry ? decayThreat(entry, now) : 0;
+        // 有仇恨时平局按编号，所有人都没有仇恨时取最近者。
+        if (!breath || value > breathThreat || (value === breathThreat &&
+          (value > 0 ? p.id < breath.id : d < breathD))) {
+          breath = p; breathThreat = value; breathD = d;
+        }
       }
     }
-    return best;
+    const meleeId = chooseThreatTarget(boss.threat, meleeIds, now, boss.targetId, boss.threatSwitchAt);
+    const melee = meleeId ? this.players.get(meleeId) : nearestMelee;
+    const initial = melee ?? (!hasThreat ? nearest : undefined);
+    if (initial && !boss.threat.has(initial.id)) addThreat(boss.threat, initial.id, THREAT_INITIAL, now);
+    return { engaged: !!nearest, melee, breath };
   }
 
   private resolveBossCast(boss: Monster, cast: NonNullable<Monster['bossCast']>, now: number, scale = 1): void {
     const damage = Math.round(dragonStats(boss.level)[cast.skill] * scale);
     for (const p of this.playersNear(boss)) {
-      if (p.dead || this.inSafeZone(p.x, p.z)) continue;
+      if (p.disconnectedUntil !== null || this.inSafeZone(p.x, p.z)) continue;
       const dx = p.x - cast.x, dz = p.z - cast.z;
       const distance = Math.hypot(dx, dz);
       if (cast.skill === 'slam') {
@@ -3032,17 +3050,39 @@ export class World {
     this.addThreat(m, p, damage * THREAT_PER_DAMAGE * multiplier, now);
   }
 
+  /** 普攻、法术、反甲和套装追加命中共用一次实际扣血。经验与任务保留原有实体口径。 */
+  private recordMonsterHit(m: Monster, p: Player, amount: number, now: number,
+    fx: { repel?: true; spell?: MageSpell } = {}): void {
+    if (amount <= 0) return;
+    // 濒死反甲在倒地清理之后结算，保留真实贡献，但不能让怪物重新锁定已倒地的人。
+    const canProvoke = !p.dead && p.disconnectedUntil === null;
+    if (canProvoke) this.addDamageThreat(m, p, amount, now, fx);
+    if (m === this.boss) {
+      this.engageDragon(now);
+      this.dragon.hit(p.characterId, amount, now, onDragonChapter(p));
+      return;
+    }
+    const previous = m.contributions.get(p.id);
+    m.contributions.set(p.id, { damage: (previous?.damage ?? 0) + amount, lastAt: now });
+    m.rewards?.hit(p.characterId, amount, now, { classId: p.classId });
+    if (canProvoke) this.ai.onDamaged(m, p, now);
+  }
+
   /** 有效治疗给正在交战的怪记仇恨：被治疗者正被这只怪攻击时高一档，其他低一档。 */
   private addHealThreat(healer: Player, healed: Player, amount: number, now: number): void {
-    if (!THREAT_ENABLED || !(amount > 0)) return;
+    if (!THREAT_ENABLED || !(amount > 0) || healed.dead || healed.disconnectedUntil !== null ||
+      this.inSafeZone(healed.x, healed.z)) return;
     // 治疗都是自己给自己用，只看视野内的怪；远处的怪够不着，也不会因为一口药换目标。
     const cell = this.aoi.cellOf(healed.id);
     if (cell === undefined) return;
     for (const c of this.aoi.neighbors(cell)) for (const id of this.aoi.idsIn(c)) {
       const m = this.monstersById.get(id);
       if (!m || m.dead || !m.inWorld) continue;
-      if (m === this.boss ? m.targetId === 0 : m.ai !== 'chase') continue;
-      this.addThreat(m, healer, amount * (isAttackedBy(m, healed.id, now) ? HEAL_THREAT_RATIO_ATTACKED : HEAL_THREAT_RATIO_OTHER), now);
+      if (m === this.boss ? this.dragonLastEngagedAt === null : m.ai !== 'chase') continue;
+      const attacked = isAttackedBy(m, healed.id, now);
+      if (!attacked && !m.threat.has(healed.id)) continue;
+      if (Math.hypot(healed.x - m.x, healed.z - m.z) > (m === this.boss ? m.aggroRadius : MONSTER_LOSE_RADIUS)) continue;
+      this.addThreat(m, healer, amount * (attacked ? HEAL_THREAT_RATIO_ATTACKED : HEAL_THREAT_RATIO_OTHER), now);
     }
   }
 
@@ -3064,31 +3104,33 @@ export class World {
     }
   }
 
-  /** 2 Hz 把选中怪物的仇恨概况发给本人：它在打谁、仇恨前三名和自己的仇恨占比。 */
+  /** 2 Hz。每轮按选中的怪物复用计算，巨龙危险度只针对它的普攻目标。 */
   private sendThreatStates(now: number): void {
+    const start = performance.now();
+    const summaries = new Map<number, ReturnType<typeof threatSummary>>();
     for (const p of this.players.values()) {
-      if (p.disconnectedUntil !== null || p.targetId === 0) continue;
+      if (p.dead || p.disconnectedUntil !== null || !p.targetId) continue;
       const m = this.monstersById.get(p.targetId);
-      if (!m || m.dead || !m.inWorld || !m.threat.size) continue;
-      let total = 0;
-      const ranked: { playerId: number; threat: number }[] = [];
-      for (const [playerId, entry] of m.threat) {
-        const threat = decayThreat(entry, now);
-        total += threat;
-        ranked.push({ playerId, threat });
+      if (!m || m.dead || !m.inWorld || !m.threat.size || !m.targetId || !this.near(p, m)) continue;
+      let summary = summaries.get(m.id);
+      if (!summary) {
+        summary = threatSummary(m, now, id => {
+          const other = this.players.get(id);
+          if (!other || other.dead || other.disconnectedUntil !== null || this.inSafeZone(other.x, other.z)) return false;
+          const distance = Math.hypot(other.x - m.x, other.z - m.z);
+          if (m !== this.boss) return distance <= MONSTER_LOSE_RADIUS;
+          return distance <= m.stopDistance && this.pathfinder.lineOfSight(m.x, m.z, other.x, other.z);
+        });
+        summaries.set(m.id, summary);
       }
-      ranked.sort((a, b) => b.threat - a.threat || a.playerId - b.playerId);
-      const share = (threat: number): number => total > 0 ? threat / total : 0;
-      const top = ranked.slice(0, THREAT_STATE_TOP).map(entry => ({ playerId: entry.playerId, share: share(entry.threat) }));
-      // 当前目标不在前三名时，用它换掉最后一名，客户端才能比较自己和它的占比。
-      const held = ranked.find(entry => entry.playerId === m.targetId);
-      if (held && !top.some(entry => entry.playerId === m.targetId)) {
-        top[top.length - 1] = { playerId: held.playerId, share: share(held.threat) };
-      }
-      const own = m.threat.get(p.id);
-      p.conn.send({ t: 'threatState', id: m.id, targetId: m.targetId || null, top,
-        you: own ? { threat: decayThreat(own, now), share: share(decayThreat(own, now)) } : null });
+      p.conn.send({ t: 'threatState', id: m.id, targetId: m.targetId,
+        top: summary.top, tauntUntil: summary.tauntUntil, you: summary.own(p.id) });
+      this.stats.threatSyncRecipients++;
     }
+    this.stats.threatSyncRounds++;
+    this.stats.threatSyncMonsters += summaries.size;
+    this.stats.threatSyncMs = performance.now() - start;
+    this.stats.threatSyncMaxMs = Math.max(this.stats.threatSyncMs, this.stats.threatSyncMaxMs);
   }
 
   private dealDamage(attacker: Character, target: Character, amount: number, now: number,
@@ -3118,6 +3160,10 @@ export class World {
       this.interactions.cancel(target);
       this.relics.cancel(target, '受到攻击，物资读条已中断。');
       target.rationsUntil = target.nextRationAt = undefined;
+      // 已排除闪避、跳跃，按减伤前的定向普攻记录。护甲、护盾和免死不会惩罚前排。
+      if (attacker.kind === 'monster' && damageKind === 'melee' && attacker.targetId === target.id) {
+        attacker.rewards?.take(target.characterId, raw, now);
+      }
       // 守誓者 2 件只挡首领/精锐的伤害，普通怪不触发。
       if (this.setActive(target, 'oathkeeper', 2) && attacker.kind === 'monster' &&
         (attacker === this.boss || attacker.elite)) amount = Math.max(1, Math.round(amount * .92));
@@ -3203,15 +3249,7 @@ export class World {
     }
 
     if (target.kind === 'monster' && attacker.kind === 'player') {
-      this.addDamageThreat(target, attacker, amount, now, skillFx);
-      if (target === this.boss) {
-        this.engageDragon(now);
-        this.dragon.hit(attacker.characterId, amount, now, onDragonChapter(attacker));
-      } else {
-        const previous = target.contributions.get(attacker.id);
-        target.contributions.set(attacker.id, { damage: (previous?.damage ?? 0) + amount, lastAt: now });
-        this.ai.onDamaged(target, attacker, now);
-      }
+      this.recordMonsterHit(target, attacker, amount, now, skillFx);
     } else if (attacker.kind === 'monster' && target.kind === 'player') {
       // 命中就记时刻，治疗仇恨靠它判断「正被这只怪攻击」。
       attacker.lastAttacked.set(target.id, now);
@@ -3226,7 +3264,7 @@ export class World {
       if (heal > 0) {
         const before = attacker.hp;
         attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
-        this.addHealThreat(attacker, attacker, attacker.hp - before, now);
+        if (target.kind === 'monster') this.addHealThreat(attacker, attacker, attacker.hp - before, now);
         this.broadcastNear(attacker.id, { t: 'heal', id: attacker.id, amount: heal, source: 'lifesteal' });
       }
     }
@@ -3276,15 +3314,7 @@ export class World {
     }
     this.broadcastNear(attacker.id, { t: 'hit', from: source.id, to: attacker.id, damage: dealt, skillFx: { thorns: true, ...(absorbed ? { absorbed } : {}) } });
     if (attacker.kind === 'monster') {
-      this.addDamageThreat(attacker, source, dealt, now);
-      if (attacker === this.boss) {
-        this.engageDragon(now);
-        this.dragon.hit(source.characterId, dealt, now, onDragonChapter(source));
-      } else {
-        const previous = attacker.contributions.get(source.id);
-        attacker.contributions.set(source.id, { damage: (previous?.damage ?? 0) + dealt, lastAt: now });
-        this.ai.onDamaged(attacker, source, now);
-      }
+      this.recordMonsterHit(attacker, source, dealt, now);
     }
     if (duel && attacker.kind === 'player') {
       if (defeated) this.duels.defeated(source, attacker, now);
@@ -3326,15 +3356,7 @@ export class World {
     this.broadcastNear(target.id, { t: 'hit', from: attacker.id, to: target.id, damage: dealt,
       skillFx: { set: effect } });
     if (target.kind === 'monster') {
-      this.addDamageThreat(target, attacker, dealt, now);
-      if (target === this.boss) {
-        this.engageDragon(now);
-        this.dragon.hit(attacker.characterId, dealt, now, onDragonChapter(attacker));
-      } else {
-        const previous = target.contributions.get(attacker.id);
-        target.contributions.set(attacker.id, { damage: (previous?.damage ?? 0) + dealt, lastAt: now });
-        this.ai.onDamaged(target, attacker, now);
-      }
+      this.recordMonsterHit(target, attacker, dealt, now);
     }
     if (duel && defeated && attacker.kind === 'player' && target.kind === 'player') this.duels.defeated(attacker, target, now);
     else if (target.hp === 0) this.kill(target, attacker, now);
@@ -3408,17 +3430,17 @@ export class World {
       if (attacker.kind === 'player') this.dropPlayerLoot(e, attacker.characterId, now);
       this.forgetThreat(e.id);
     } else {
-      // 名单和仇恨在击杀瞬间冻结，结算重试沿用这份快照，不再读怪物身上后来变化的表。
-      const threat = freezeThreat(e, id => this.players.get(id));
+      // 死亡立即清除战斗仇恨，结算只读独立的奖励贡献。
       this.ai.onDeath(e, now);
       if (e.bossCast) this.broadcastNear(e.id, { t: 'bossCast', id: e.id, cast: null });
       e.bossCast = null;
       if (this.relics.guardDied(e.id)) { e.contributions.clear(); return; }
       if (e.monsterKind === 'ancientDragon') {
-        this.settleDragon(e, now, threat);
+        this.settleDragon(e, now);
       } else {
         this.rewardRegularMonster(e, now);
-        this.dropLoot(e, now, threat);
+        this.dropLoot(e, now);
+        e.rewards?.clear();
         e.contributions.clear();
       }
     }
@@ -3490,18 +3512,13 @@ export class World {
     return Math.min(PARTY_XP_BONUS_MAX, count * PARTY_XP_BONUS);
   }
 
-  private settleDragon(boss: Monster, now: number, threat: ThreatSnapshot): void {
+  private settleDragon(boss: Monster, now: number): void {
     const battle = this.dragon.finish(now, this.lootRandom, characterId => {
       const p = this.characters.get(characterId);
       return p && onDragonChapter(p);
-    }, this.wallClock(), threat);
-    // 归属队伍只用来读分配模式，不改变资格判定；按队伍仇恨总和选，开关关闭时退回伤害最高者所在的队伍。
-    const damage = new Map(battle.candidates.map(entry => [entry.characterId, entry.damage]));
-    const frozen = new Map(battle.candidates.map(entry => [entry.characterId, entry.threat]));
-    battle.ownerCharacterId = this.lootOwner(
-      this.lootCandidates(battle.candidates.map(entry => entry.characterId), [battle.equipment],
-        characterId => damage.get(characterId) ?? 0, characterId => frozen.get(characterId) ?? 0),
-      this.ownerPartyMode(threat, now, this.topDamage(battle).characterId));
+    }, this.wallClock());
+    battle.ownerCharacterId = this.lootOwner(this.lootCandidates(battle.candidates, [battle.equipment]),
+      this.ownerPartyMode(battle.contributors));
     battle.drop = this.dragonEquipmentStack(boss, battle);
     battle.mageDrop = this.dragonMageWeaponStack(boss, battle);
     for (const drop of [battle.drop, battle.mageDrop]) {
@@ -3543,7 +3560,7 @@ export class World {
   private dragonEquipmentStack(boss: Monster, battle: DragonBattle): LootStack {
     const owner = battle.ownerCharacterId;
     return {
-      // 全员拾取没有归属人，落库归属只取贡献最高者当锚点，落地即对名单内的人公开。
+      // 全员拾取用候选中伤害最高者的编号落库，落地即对名单内的人公开。
       ownerId: owner ?? this.topDamage(battle).characterId,
       item: battle.equipment, count: 1, x: boss.x, z: boss.z,
       ...(battle.equipmentAffixes.length ? { affixes: [...battle.equipmentAffixes] } : {}),
@@ -3620,8 +3637,10 @@ export class World {
         }));
         this.dragon.claimed(reward);
         p.dragonClaims.delete(reward);
-        // 猎首进度跟随已确认的贡献奖励，不能在击败瞬间记。
-        if (this.creditWeekly(p, 'dragon')) p.questUpdatePending = true;
+        // 旧版仅有装备资格的凭据也要确认。按凭据中的个人奖励判断，满级时实际所得经验可能为零。
+        const hasPersonalReward = reward.xp > 0 || reward.gold > 0 || reward.sigils > 0 ||
+          reward.embers > 0 || reward.items.length > 0;
+        if (hasPersonalReward && this.creditWeekly(p, 'dragon')) p.questUpdatePending = true;
         if (!p.dragonClaims.size) {
           this.publishLevel(p);
           this.sendProgression(p);
@@ -3722,18 +3741,33 @@ export class World {
   }
 
   /** 怪物死后掉东西：金币必掉，药水和剑看运气。普通怪的掉落谁都能捡，先到先得。 */
-  private dropLoot(m: Monster, now: number, threat: ThreatSnapshot): void {
+  private dropLoot(m: Monster, now: number): void {
     let killerId = 0, killerDamage = 0;
     for (const [id, contribution] of m.contributions) {
       if (contribution.damage > killerDamage) { killerDamage = contribution.damage; killerId = id; }
     }
-    const killer = this.players.get(killerId);
-    // 普通怪的掉落谁先走到谁捡；精锐和试炼场怪按队伍模式分配，名单按击杀瞬间冻结。
-    // 精锐的名单是击杀者和他的队友，再加上击杀瞬间仇恨占比达标的在场玩家。
-    const eligibleIds = !killer || (!m.elite && m.trialId === undefined) ? undefined
-      : m.trialId !== undefined ? [killer.characterId]
-        : [...new Set([killer.characterId, ...this.parties.memberCharacterIds(killer.characterId),
-          ...this.threatEligibleIds(threat, now)])];
+    let killer = this.players.get(killerId);
+    let lootClass = killer?.classId;
+    let eligibleIds: number[] | undefined;
+    let contributors: { characterId: number; damage: number; score: number }[] = [];
+    if (m.trialId !== undefined && killer) {
+      eligibleIds = [killer.characterId];
+      contributors = [{ characterId: killer.characterId, damage: killerDamage, score: killerDamage }];
+    } else if (m.trialId === undefined && m.rewards && m.elite) {
+      // 永久角色编号合并断线前后的贡献；最高伤害者的队友仍享有原有资格。
+      const { active, total } = m.rewards.freeze(m.maxHp, now);
+      let lead: Contribution | undefined;
+      for (const c of active.values()) {
+        contributors.push(c);
+        if (!lead || c.damage > lead.damage) lead = c;
+      }
+      if (lead) {
+        killer = this.characters.get(lead.characterId);
+        lootClass = lead.classId ?? killer?.classId;
+        eligibleIds = [...new Set([lead.characterId, ...this.parties.memberCharacterIds(lead.characterId),
+          ...contributors.filter(c => c.score >= total * CONTRIBUTION_ELIGIBLE_RATIO).map(c => c.characterId)])];
+      }
+    }
     // 先按原有顺序把整批掉落定下来，再抽归属人：归属人必须和整批掉落一起确定。
     const batch: { item: ItemId; count: number; x: number; z: number }[] = [];
     const add = (item: ItemId, count: number, angle: number): void => {
@@ -3760,7 +3794,7 @@ export class World {
       : m.monsterKind === 'demon' || m.level > 20 ? 'rift_crystal' : null;
     if (material && this.lootRandom() < (m.level > 20 ? 0.15 : 0.12)) add(material, 1, angle - Math.PI / 3);
     // 装备按怪物等级分档掉落，低等级怪物不会掉出高阶装备。
-    const equipment = equipmentDrop(m.level, this.lootRandom, this.setRandom, killer?.classId ?? 'adventurer');
+    const equipment = equipmentDrop(m.level, this.lootRandom, this.setRandom, lootClass);
     if (equipment) add(equipment, 1, angle + Math.PI / 6);
     if (this.lootRandom() < MAGE.manaDropChance) add(m.level >= 15 ? 'greater_mana_potion' : 'mana_potion', 1, angle + Math.PI / 5);
     // 新奖池只放在原有掉落之后，不改变已有随机数读取顺序。
@@ -3774,19 +3808,11 @@ export class World {
       batch.splice(batch.findIndex(entry => entry.item === equipment), 1);
     }
     let reservedFor: { characterId: number; until: number } | undefined;
-    if (killer && eligibleIds) {
-      const damage = new Map<number, number>(), frozen = new Map<number, number>();
-      for (const [id, contribution] of m.contributions) {
-        const p = this.players.get(id);
-        if (p) damage.set(p.characterId, (damage.get(p.characterId) ?? 0) + contribution.damage);
-      }
-      for (const [playerId, characterId] of threat.characterIds) {
-        const entry = threat.table.get(playerId);
-        if (entry) frozen.set(characterId, decayThreat(entry, now));
-      }
+    if (eligibleIds) {
+      const byId = new Map(contributors.map(c => [c.characterId, c]));
       const gear = batch.map(entry => entry.item).filter(item => ITEMS[item].slot);
-      const owner = this.lootOwner(this.lootCandidates(eligibleIds, gear, id => damage.get(id) ?? 0, id => frozen.get(id) ?? 0),
-        this.ownerPartyMode(threat, now, killer.characterId));
+      const candidates = eligibleIds.map(characterId => byId.get(characterId) ?? { characterId, damage: 0, score: 0 });
+      const owner = this.lootOwner(this.lootCandidates(candidates, gear), this.ownerPartyMode(contributors));
       if (owner !== null) reservedFor = { characterId: owner, until: now + LOOT_RESERVE_MS };
     }
     for (const { item, count, x, z } of batch) {
@@ -3814,55 +3840,32 @@ export class World {
     }
   }
 
-  /** 击杀瞬间仇恨占比达到达标线的在场玩家，按永久角色编号返回。 */
-  private threatEligibleIds(threat: ThreatSnapshot, now: number): number[] {
-    if (!THREAT_ENABLED) return [];
-    const ids: number[] = [];
-    for (const [playerId, characterId] of threat.characterIds) {
-      if (threatShare(threat.table, playerId, now) >= THREAT_ELIGIBLE_RATIO) ids.push(characterId);
+  /** 按有效参战成员的贡献总分选队伍，仅决定分配模式。 */
+  private ownerPartyMode(contributors: readonly { characterId: number; score: number }[]): LootMode | null {
+    const sums = new Map<number, { partyId: number; score: number; member: number }>();
+    for (const { characterId, score } of contributors) {
+      const partyId = this.parties.partyOf(characterId)?.id;
+      if (partyId === undefined || score <= 0) continue;
+      const party = sums.get(partyId) ?? { partyId, score: 0, member: characterId };
+      party.score += score;
+      sums.set(partyId, party);
     }
-    return ids;
+    const id = lootOwnerParty([...sums.values()]);
+    return id === null ? null : this.parties.lootModeOf(sums.get(id)!.member);
   }
 
-  /**
-   * 归属队伍的分配模式：按队伍仇恨总和选队伍，平局取队伍编号小者；没有队伍时返回 null，归属人按伤害和仇恨加权抽。
-   * 开关关闭时退回伤害最高者（fallbackCharacterId）所在的队伍。
-   */
-  private ownerPartyMode(threat: ThreatSnapshot, now: number, fallbackCharacterId: number): LootMode | null {
-    if (!THREAT_ENABLED) return this.parties.lootModeOf(fallbackCharacterId);
-    const sums = new Map<number, number>();
-    for (const [playerId, entry] of threat.table) {
-      const p = this.players.get(playerId);
-      if (p?.partyId === undefined) continue;
-      sums.set(p.partyId, (sums.get(p.partyId) ?? 0) + decayThreat(entry, now));
-    }
-    const partyId = lootOwnerParty([...sums].map(([id, sum]) => ({ partyId: id, threat: sum })));
-    if (partyId === null) return null;
-    for (const p of this.players.values()) if (p.partyId === partyId) return this.parties.lootModeOf(p.characterId);
-    return null;
-  }
-
-  /**
-   * 达标者名单 + 模式 → 归属人；全员拾取和无达标者返回 null。
-   * 无队伍时按伤害和仇恨加权抽，有队伍时按模式抽，抽签只发生一次并写进该次掉落的所有堆。
-   */
-  private lootOwner(candidates: readonly ThreatLootCandidate[], mode: LootMode | null): number | null {
+  private lootOwner(candidates: readonly ScoredLootCandidate[], mode: LootMode | null): number | null {
     if (!candidates.length || mode === 'free') return null;
-    if (mode === 'random') return pickRandomOwner(candidates, this.lootRandom());
-    return THREAT_ENABLED ? pickBlendOwner(candidates, this.lootRandom) : pickDamageOwner(candidates, this.lootRandom());
+    return mode === 'random' ? pickRandomOwner(candidates, this.lootRandom())
+      : pickBlendOwner(candidates, this.lootRandom);
   }
 
-  /** 达标者配上能不能装备本次掉落里的装备、本场伤害和本场仇恨；没有装备掉落时都算能装备。 */
-  private lootCandidates(eligibleIds: readonly number[], equipment: readonly ItemId[],
-    damageOf: (characterId: number) => number, threatOf: (characterId: number) => number): ThreatLootCandidate[] {
-    return eligibleIds.map(characterId => {
+  private lootCandidates(contributors: readonly { characterId: number; damage: number; score: number }[],
+    equipment: readonly ItemId[]): ScoredLootCandidate[] {
+    return contributors.map(({ characterId, damage, score }) => {
       const p = this.characters.get(characterId);
-      return {
-        characterId,
-        canEquip: !equipment.length || (!!p && equipment.every(item => canEquipClass(p.classId, item))),
-        damage: damageOf(characterId),
-        threat: threatOf(characterId),
-      };
+      return { characterId, damage, score,
+        canEquip: !equipment.length || (!!p && equipment.every(item => canEquipClass(p.classId, item))) };
     });
   }
 
@@ -4123,7 +4126,7 @@ export class World {
     return p.id === id || !this.players.has(id) || p.visiblePlayers.has(id);
   }
 
-  private near(p: Player, other: Player): boolean {
+  private near(p: Player, other: Character): boolean {
     const cell = this.aoi.cellOf(p.id), target = this.aoi.cellOf(other.id);
     return cell !== undefined && target !== undefined && this.aoi.neighbors(cell).includes(target);
   }

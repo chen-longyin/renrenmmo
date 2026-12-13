@@ -233,7 +233,7 @@ describe('生态、贡献和世界首领', () => {
     expect(world.getPlayer(player)!.hp).toBe(45);
   });
 
-  it('首领贡献达到 1% 才发奖励，满背包溢出为仅本人可见的 120 秒持久掉落', () => {
+  it('首领伤害达到 1% 能获得奖励，满背包溢出为仅本人可见的 120 秒持久掉落', () => {
     const map = generateMap(20261203);
     const wall = new Date(2026, 0, 15, 3, 30).getTime();
     const world = new World(map, () => .5, undefined, undefined, Math.random, () => 0, () => 1, () => wall);
@@ -266,8 +266,8 @@ describe('生态、贡献和世界首领', () => {
     expect(world.dropCount).toBe(6);
     const ownerDrops = ownerConn.messages.flatMap((message) => message.t === 'enter' ? message.entities : [])
       .filter((entity) => entity.kind === 'drop');
-    // 装备落地按队伍模式分配：这里没有队伍，归属人按伤害和仇恨加权抽，独占 10 秒，30 秒后对外公开。
-    // 仇恨第一名额外 +1 龙心余烬，这里只有屠龙者一个人有仇恨。
+    // 本场无队伍，按伤害和贡献分加权抽取归属人，独占 10 秒，30 秒后公开。
+    // 贡献分第一名多 1 份龙心余烬，这里只有屠龙者有有效贡献。
     expect(ownerDrops).toMatchObject([
       { item: 'hammer_5', count: 1, reservedFor: { characterId: 31 } },
       { item: 'battle_sigil', count: 6, ownerOnly: true },

@@ -48,7 +48,7 @@
 - **镶嵌与拆卸**：免费、随时可换，规则在 `socketProblem` / `unsocketProblem` / `socketRune` / `unsocketRune`；目标可以是背包格或已穿戴部位（`RuneTarget`）。结果随已确认的 `inv` 与 `equipment` 一起发布。
 - **符文袋**：`RunePouch` 按「种类_档位」计数，不占背包格子，随角色物品事务一起落库（`characters.runes`）。
 - **五种符文**：锋锐、裂伤、汲血、棘甲、威慑。候选池从 4 种变成 5 种后，每次仍抽三个种类互不相同的候选，所以指定某一种出现的单次概率从 3/4 降到 3/5。
-- **威慑（仇恨）符文**：数值在 `shared/src/threat.ts` 的 `THREAT_RUNE_VALUES`，汇总用 `threatRuneBonus(affixes)` 并夹到 `THREAT_RUNE_CAP`；它乘在玩家产生的全部仇恨上（伤害和治疗），不进 `combatStats`。
+- **威慑（仇恨）符文**：数值在 `shared/src/threat.ts` 的 `THREAT_RUNE_VALUES`，汇总用 `threatRuneBonus(affixes)` 并夹到 `THREAT_RUNE_CAP`；威慑放大伤害仇恨和已参战怪物的有效治疗仇恨。不会提高嘲讽的固定增量、承伤分或掉落权重，也不进入 `combatStats`。
 
 ## 代码地图
 
@@ -57,7 +57,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | `affixes.ts`（新增） | `AffixKind` / `Affix`（含 `threat`）、`AFFIX_VALUES`（`threat` 取 `THREAT_RUNE_VALUES`）、`AFFIX_CAPS`、`BASE_CRIT_RATE` / `BASE_CRIT_DAMAGE`、`MAX_AFFIXES`、`LIFESTEAL_CAP_PER_HIT`、`THORNS_CAP_PER_HIT`、`THORNS_ARMOR_BREAK_MS`、`PVP_AFFIX_FACTOR`、`affixValue`、`sameAffixes`、`readAffixList`、`lifestealHeal`、`thornsDamage` |
-| `threat.ts`（新增） | 仇恨常量与纯函数：`THREAT_RUNE_VALUES`、`THREAT_RUNE_CAP`、`threatRuneBonus`、`addThreat`、`decayThreat`、`chooseThreatTarget`、`threatShare`、`pickBlendOwner`、`lootOwnerParty` |
+| `threat.ts`（新增） | 仇恨常量与纯函数：`THREAT_RUNE_VALUES`、`THREAT_RUNE_CAP`、`threatRuneBonus`、`addThreat`、`decayThreat`、`chooseThreatTarget`、`threatThreshold` |
 | `runes.ts`（新增） | `RuneId` / `RunePouch`、`runeId` / `parseRuneId`、`readRune` / `readRunePouch`、`runeSockets`、`RUNE_RECIPES`、`runeRollProblem` / `payRuneRoll`、`rollRuneCandidates`、`socketProblem` / `unsocketProblem` / `socketRune` / `unsocketRune`、`addRune`、`RuneTarget` / `readRuneTarget`、`RUNE_ERRORS`；`runesCarriedByForge` 仅保留历史测试，不再有生产调用 |
 | `items.ts` | `AffixMap`、`affixMaxTier`、`readAffixes`、`readAffixMap`、`equipmentAffixesWithItem`、`combatStats(gear, affixes)` |
 | `bag.ts` | `BagStack.affixes`、`putInBag(bag, item, count, affixes?)`、`prepareEquipFromBag` / `equipFromBag` / `unequipToBag` 传词条、`takeStackFromBag`、`cloneSlots` 深拷贝、**`sortBag` 改为按格子排序** |

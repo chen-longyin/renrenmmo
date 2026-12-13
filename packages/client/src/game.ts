@@ -1,3 +1,4 @@
+import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { frostSpeedFactor } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
@@ -11,7 +12,7 @@ import { InteractionView } from './interactionView';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
-  ANCIENT_DRAGON, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol,
+  ANCIENT_DRAGON, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol,
   CLIENT_SHOP_RANGE, CLIENT_WAREHOUSE_RANGE, dragonLegendaryPercent,
   generateMap,
   INTERP_DELAY_MS,
@@ -34,8 +35,6 @@ import {
   SKILLS,
   STATE_DEAD,
   STATE_MOVING,
-  THREAT_OT_MARGIN,
-  THREAT_OT_MIN_MS,
   villageAt,
   villagePvpProblem,
   villagePositions,
@@ -675,7 +674,10 @@ export class Game {
         const remote = this.remotes.get(msg.id);
         if (!remote) break;
         remote.combatTargetId = msg.targetId ?? undefined;
-        if (msg.id === this.selectedId) this.showTargetAttacker(remote);
+        if (msg.id === this.selectedId) {
+          this.resetThreat();
+          this.showTargetAttacker(remote);
+        }
         break;
       }
       case 'threatState': this.onThreatState(msg); break;
@@ -1243,6 +1245,7 @@ export class Game {
     }[busyReason];
     const text = {
       class: '当前职业无法使用', mana: '法力不足', moving: '请站定后施放奥术爆破', busy: busy ?? '请先结束当前动作', target: '需要近处可攻击的目标', weapon: '需要装备适合此技能的武器', blocked: '前方空间不足',
+      range: '目标距离过远', obstructed: '目标被障碍物挡住',
       locked: '技能尚未解锁', cooldown: '技能还在冷却', missingItem: '战斗徽记不足', dead: '倒地时无法施放',
     }[reason];
     const now = performance.now();
@@ -1268,7 +1271,8 @@ export class Game {
     const { title, enraged } = bossStatusHeading(status, now);
     if (status.phase === 'alive') {
       const percent = dragonLegendaryPercent(status.level);
-      const reward = percent === 100 ? '必出传奇' : percent ? `传奇 ${percent}%` : '贡献 1% 有奖';
+      const reward = percent === 100 ? '必出传奇' : percent ? `传奇 ${percent}%`
+        : `伤害${ANCIENT_DRAGON.reward.contributionRatio * 100}%或贡献${CONTRIBUTION_ELIGIBLE_RATIO * 100}%`;
       this.hud.setBossStatus(`南境桥 · ${status.level} 级 · ${reward}`, title, true, enraged);
       return;
     }
@@ -1580,8 +1584,7 @@ export class Game {
   /** 显式改点优先于旧路线。超时后先恢复普通移动，迟到的确认仍能识别这次改点。 */
   private jumpInput: 'none' | 'pending' | 'sent' = 'none';
   private lastSelfMotionStart = -Infinity;
-  /** 自己的仇恨占比从什么时候开始超过当前目标；不满足时清空。 */
-  private otSince?: number;
+  private threatExpiresAt = 0;
 
   private useSkill(skill: SkillId): void {
     if (this.selfDead || this.selfName === null || !this.selfView || this.local.inCombatMotion) return;
@@ -2005,9 +2008,7 @@ export class Game {
     this.hud.setTargetHonor(remote.honor ?? '');
     this.showTargetAttacker(remote);
     if (changed) {
-      // 换目标后仇恨占比要等这只怪的新消息，旧条的 OT 计时也一并作废。
-      this.otSince = undefined;
-      this.hud.setThreat(null, false);
+      this.resetThreat();
       this.portraits.queue.bind('target', remote.kind === 'player'
         ? { kind: 'player', name: remote.name, appearance: remote.view.characterAppearance } : monsterPortraitRequest(remote.monsterKind, remote.view.characterLevel),
         image => this.hud.setTargetPortrait(image));
@@ -2017,18 +2018,26 @@ export class Game {
   /** 目标框里显示这只怪正在打谁；看的不是怪物时什么都不显示。 */
   private showTargetAttacker(remote: Remote): void {
     const id = remote.kind === 'monster' ? remote.combatTargetId ?? 0 : 0;
-    this.hud.setTargetAttacker(id === 0 ? null : id === this.selfId ? '正在攻击：你'
-      : `正在攻击：${this.remotes.get(id)?.name ?? '其他玩家'}`);
+    const label = remote.monsterKind === 'ancientDragon' ? '普攻目标' : '正在攻击';
+    const name = id === this.selfId ? '你' : this.remotes.get(id)?.name ?? '其他玩家';
+    this.hud.setTargetAttacker(id === 0 ? null : label + '：' + name);
   }
 
-  /** 自己的仇恨占比超过当前目标的 1.1 倍并持续半秒，才提示它即将转过来攻击自己。 */
+  private resetThreat(): void {
+    this.threatExpiresAt = 0;
+    this.hud.setThreat(null);
+  }
+
+  /** 普攻目标用可靠消息更新，过期或迟到的状态不能覆盖新目标。 */
   private onThreatState(msg: Extract<ServerMsg, { t: 'threatState' }>): void {
     if (msg.id !== this.selectedId) return;
-    const held = msg.top.find(entry => entry.playerId === msg.targetId)?.share ?? 0;
-    const now = performance.now();
-    const overtaking = !!msg.you && msg.you.share > 0 && msg.you.share >= THREAT_OT_MARGIN * held;
-    this.otSince = overtaking ? this.otSince ?? now : undefined;
-    this.hud.setThreat(msg.you?.share ?? null, overtaking && now - this.otSince! >= THREAT_OT_MIN_MS);
+    const remote = this.remotes.get(msg.id);
+    if (!remote || remote.kind !== 'monster' || (remote.combatTargetId ?? null) !== msg.targetId) return;
+    if (!msg.you || !msg.targetId || remote.dead) return this.resetThreat();
+    const left = msg.tauntUntil ? msg.tauntUntil - this.net.serverNow() : 1500;
+    if (left <= 0) return this.resetThreat();
+    this.threatExpiresAt = performance.now() + Math.min(1500, left);
+    this.hud.setThreat(threatMeter(msg.you, msg.targetId === this.selfId, msg.tauntUntil > 0));
   }
 
   /**
@@ -2176,6 +2185,7 @@ export class Game {
       }
     }
     this.selectedId = 0;
+    this.threatExpiresAt = 0;
     this.targeting.clear();
     this.ring.hide();
     this.hud.hideTarget();
@@ -2302,6 +2312,7 @@ export class Game {
 
     if (this.quality.update(now, document.visibilityState === 'visible')) this.applyQuality();
 
+    if (this.threatExpiresAt && now >= this.threatExpiresAt) this.resetThreat();
     this.input.update(now);
     this.hud.duel.frame(this.net.serverNow());
     this.hud.updateCast(this.net.serverNow());

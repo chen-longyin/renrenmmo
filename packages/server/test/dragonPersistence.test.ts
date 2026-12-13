@@ -30,8 +30,8 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     const defeatedAt = Date.now() - 5_000;
     const battle: DragonBattle = { worldKey: key, encounter: 1, defeatedAt, rewards: [reward],
       equipment: 'blade_5', equipmentAffixes: [],
-      candidates: [{ characterId: c.id as number, damage: 1, threat: 1 }],
-      contributors: [{ characterId: c.id as number, damage: 1 }], ownerCharacterId: null,
+      candidates: [{ characterId: c.id as number, damage: 1, score: 1 }],
+      contributors: [{ characterId: c.id as number, damage: 1, score: 1 }], ownerCharacterId: null,
       mageDrop: { ownerId: c.id as number, item: 'mage_staff_7', count: 1, x: 85, z: 90,
         exclusiveMs: 10_000, lifetimeMs: DROP_LIFETIME_MS,
         party: { eligibleIds: [c.id as number], publicMs: 10_000,
@@ -98,6 +98,17 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     const replay = await writeLootTransfer(reader, claimId, c.id, { ...state, xp: 5000 }, { ...claim, encounter: 2 });
     expect(replay.settledAt).toBe(laterDrops[0]!.settledAt);
     expect(await durable.load(c.id)).toMatchObject({ xp: 1200 });
+
+    // 无人达标仍要推进击败次数和保存地面装备，重试不能多出掉落或个人凭据。
+    const equipmentOnly = { ...battle, encounter: 3, rewards: [], mageDrop: null };
+    const nextId = randomUUID();
+    const at = await writeDragonBattle(writer, nextId, equipmentOnly);
+    expect(at).not.toBeNull();
+    expect(await writeDragonBattle(reader, nextId, equipmentOnly)).toBe(at);
+    expect((await loadDragonCycle(reader, key)).defeats).toBe(3);
+    expect(await pending()).toEqual([]);
+    const gear = (await loadLootStacks(reader, Date.now())).filter(row => row.key === dragonDropKey(equipmentOnly));
+    expect(gear).toMatchObject([{ item: 'blade_5', settledAt: at, partyEligibleIds: [c.id] }]);
   } finally {
     try {
       if (character !== undefined) await writer.query('DELETE FROM pvp_drops WHERE owner_id=$1', [character]);

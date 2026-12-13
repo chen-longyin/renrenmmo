@@ -23,8 +23,6 @@ function connection() {
   return { messages, send(msg: ServerMsg) { messages.push(msg); } };
 }
 const scheduled = () => new World(map, () => 0, undefined, undefined, Math.random, () => 0, () => 1, () => wall);
-/** 这些用例不涉及仇恨：冻结快照里没有任何条目。 */
-const noThreat = { table: new Map(), characterIds: new Map() };
 
 function worldWithPendingTransfers() {
   const writes: Parameters<WorldPersistence['transfer']>[] = [];
@@ -34,6 +32,14 @@ function worldWithPendingTransfers() {
   });
   const boss = world['monstersById'].get(world.spawnWorldBoss()!)!;
   return { world, boss, writes };
+}
+
+function acceptDragonBounty(world: World, id: number) {
+  const p = world['players'].get(id)!;
+  p.quests.weekly.accepted.push({ offerId: 5, slot: 4, count: 0, offer: {
+    id: 5, slot: 4, kind: 'dragon', tier: 3, required: 1, xp: 10, gold: 10, sigils: 1, merit: 1, ember: 1,
+  } });
+  return p;
 }
 
 describe('中桥巨龙挑战', () => {
@@ -64,8 +70,8 @@ describe('中桥巨龙挑战', () => {
     dragon.awaken(20);
     dragon.hit(1, 780, now - 60_000, false);
     dragon.hit(2, 779, now, false);
-    dragon.hit(3, 5000, now - 60_001, false);
-    const { rewards } = dragon.finish(now, () => .5, () => false, wall, noThreat);
+    dragon.hit(3, 76_441, now - 60_001, false);
+    const { rewards } = dragon.finish(now, () => .5, () => false, wall);
     expect(rewards.map(r => r.characterId)).toEqual([1]);
     expect(rewards[0]!.items).toEqual(ANCIENT_DRAGON.reward.materials);
   });
@@ -76,14 +82,14 @@ describe('中桥巨龙挑战', () => {
     dragon.hit(11, 1000, now, false);
     dragon.hit(22, 3000, now, true);
     const rolls = [.99, 0, .9999];
-    const battle = dragon.finish(now, () => rolls.shift()!, id => id === 11 ? true : undefined, wall, noThreat);
+    const battle = dragon.finish(now, () => rolls.shift()!, id => id === 11 ? true : undefined, wall);
     expect(battle.rewards.map(r => [r.characterId, r.xp, r.gold, r.story])).toEqual([
       [11, 250, 100, true], [22, 250, 160, true],
     ]);
     expect(battle.rewards.every(r => r.equipment === undefined)).toBe(true);
     expect(battle.equipment).toBe('pistol_5');
     expect(battle.candidates).toEqual([
-      { characterId: 11, damage: 1000, threat: 0 }, { characterId: 22, damage: 3000, threat: 0 },
+      { characterId: 11, damage: 1000, score: 1000 }, { characterId: 22, damage: 3000, score: 3000 },
     ]);
     expect(battle.ownerCharacterId).toBeNull();
     expect(battle.drop).toBeNull();
@@ -94,9 +100,42 @@ describe('中桥巨龙挑战', () => {
     dragon.awaken(20);
     dragon.hit(999, 1000, now - 60_001, true);
     for (let id = 0; id < 101; id++) dragon.hit(id + 1, 700, now, true);
-    const battle = dragon.finish(now, () => .5, () => true, wall, noThreat);
-    expect(battle.rewards).toMatchObject([{ characterId: 51, xp: 0, gold: 0, sigils: 0, embers: 0, items: [], story: false }]);
+    const battle = dragon.finish(now, () => .5, () => true, wall);
+    expect(battle.candidates).toEqual([{ characterId: 51, damage: 700, score: 700 }]);
+    expect(battle.rewards).toEqual([]);
     expect(battle.equipment).toBe('hammer_5');
+  });
+
+  it.each([1, 779, 780])('前一位输出者已超时，末击造成 %i 点伤害时按达标情况结算猎首', damage => {
+    const { world, boss, writes } = worldWithPendingTransfers();
+    const first = world.join('先行者', connection(), 0, boss, undefined, {}, null, profile(1));
+    const last = world.join('收尾者', connection(), 0, boss, undefined, {}, null, profile(2, MAX_TOTAL_XP));
+    const p = acceptDragonBounty(world, last);
+    world['dealDamage'](world['players'].get(first)!, boss, boss.hp - damage, now - 60_001);
+    world.leave(first);
+    world['dealDamage'](p, boss, damage, now);
+    expect([...world['persistentDrops']].find(drop => drop.item === 'blade_5')?.partyEligibleIds).toEqual([2]);
+    expect(p.quests.weekly.accepted[0]!.count).toBe(0);
+    const qualifies = damage >= 780;
+    expect(writes).toHaveLength(qualifies ? 1 : 0);
+    if (qualifies) writes[0]![3]('confirmed', now + 1);
+    expect(p.quests.weekly.accepted[0]!.count).toBe(qualifies ? 1 : 0);
+    expect(p.quests.storyCount).toBe(qualifies ? 1 : 0);
+    expect(world['dragon'].pending(2)).toEqual([]);
+  });
+
+  it.each([null, 'blade_5'] as const)('旧的零贡献奖励凭据只确认一次，保留原装备 %s 且不增加猎首进度', equipment => {
+    const { world, writes } = worldWithPendingTransfers();
+    world.restoreDragonRewards([{ worldKey: world['dragon'].worldKey, encounter: 1, characterId: 101,
+      xp: 0, gold: 0, sigils: 0, embers: 0, items: [], story: false, equipment }]);
+    const id = world.join('收尾者', connection(), now, undefined, undefined, {}, null, profile(101, MAX_TOTAL_XP));
+    const p = acceptDragonBounty(world, id);
+    writes[0]![3]('confirmed', now + 1);
+    world.reconnect(id, connection(), now + 2);
+    expect(writes).toHaveLength(1);
+    expect(world['dragon'].pending(101)).toEqual([]);
+    expect(p.bag.slots.filter(slot => slot?.item === 'blade_5')).toHaveLength(equipment ? 1 : 0);
+    expect(p.quests.weekly.accepted[0]!.count).toBe(0);
   });
 
   it('逐级检查完整装备池及每个等宽抽奖区间', () => {
@@ -108,7 +147,7 @@ describe('中桥巨龙挑战', () => {
         dragon.awaken(level);
         dragon.hit(1, dragonStats(level).maxHp, now, false);
         const rolls = [roll, .99];
-        const battle = dragon.finish(now, () => rolls.shift()!, () => false, wall, noThreat);
+        const battle = dragon.finish(now, () => rolls.shift()!, () => false, wall);
         expect(battle.equipment).toBe(item);
         expect(ITEMS[item as ItemId].quality).toBe(quality);
       };
@@ -271,7 +310,7 @@ describe('中桥巨龙挑战', () => {
     world['dealDamage'](world['players'].get(mageId)!, boss, 1, now - 1);
     world['dealDamage'](world['players'].get(warriorId)!, boss, boss.hp, now);
     expect(battle.candidates.map(entry => entry.characterId)).not.toContain(71);
-    expect(battle.contributors).toContainEqual({ characterId: 71, damage: 1 });
+    expect(battle.contributors).toContainEqual({ characterId: 71, damage: 1, score: 1 });
     expect(battle.mageDrop).toMatchObject({ ownerId: 71, item: 'mage_staff_7' });
     expect(rolls).toBe(1);
   });
@@ -388,7 +427,8 @@ describe('中桥巨龙挑战', () => {
   it('中途加入、重连和短暂离开沿用同一截止时间，持续交战到狂暴后不回血且仍可击杀', () => {
     const world = new World(map, () => 0);
     const id = world.spawnWorldBoss()!, boss = world['monstersById'].get(id)!;
-    const at = { x: boss.x + 14, z: boss.z };
+    // 位于吐息射程外但仍在 18 米交战范围内。
+    const at = { x: boss.x + ANCIENT_DRAGON.breath.range + 1, z: boss.z };
     const first = connection(), late = connection(), rejoined = connection();
     const firstId = world.join('先锋', first, 0, at, undefined, {}, null, profile(1));
     world['dealDamage'](world['players'].get(firstId)!, boss, 50_000, now);
@@ -448,10 +488,10 @@ describe('中桥巨龙挑战', () => {
     }
     const last = world.join('末击者', connection(), 0, boss, undefined, {}, null, profile(102));
     world['dealDamage'](world['players'].get(last)!, boss, 20_000, now);
-    // 末击者的溢出伤害不算贡献，但他在场且仇恨占比达到达标线，同样达标。
+    // 末击者仅打掉 101 点，伤害不满 1%，但整场贡献 101/2001 ≥ 5%，同样达标。
     expect(saved.rewards).toMatchObject([{ characterId: 101, story: true, xp: 250 }, { characterId: 102, xp: 250 }]);
     expect(saved.equipment).toBe('blade_5');
-    // 装备落地：没有队伍时归属人按伤害和仇恨加权抽，名单是本场达标者。
+    // 装备落地：没有队伍时归属人按伤害和贡献加权抽，名单是本场达标者。
     const gear = [...world['persistentDrops']].find(drop => drop.item === 'blade_5')!;
     expect(gear.partyEligibleIds).toEqual([101, 102]);
     // 先行者已经离场，判不出能不能装备，归属人只从在场的达标者里抽。
@@ -462,7 +502,7 @@ describe('中桥巨龙挑战', () => {
     expect(restored.getMonster(fresh)).toMatchObject({ hp: 78_000, level: 20 });
     const player = restored.join('先行者', connection(), now, undefined, undefined, {}, null, profile(101, MAX_TOTAL_XP));
     expect(restored.getPlayer(player)).toMatchObject({ xp: MAX_TOTAL_XP,
-      items: { battle_sigil: 6, dragon_ember: 1, refined_iron: 2, rift_crystal: 3, guard_bone: 3 },
+      items: { battle_sigil: 6, dragon_ember: 2, refined_iron: 2, rift_crystal: 3, guard_bone: 3 },
       quests: { storyCount: 1 } });
     expect(restored.getPlayer(player)!.items.blade_5).toBeUndefined();
     restored.reconnect(player, connection(), now + 1);
@@ -476,12 +516,13 @@ describe('中桥巨龙挑战', () => {
     let id = world.join('先行者', connection(), 0, boss, undefined, stock, null, profile(101));
     const player = world['players'].get(id)!;
     const other = world.join('队友', connection(), 0, boss, undefined, {}, null, profile(102));
-    boss.hp = 1901;
+    // 两位玩家均达标，保证一笔在线领取和一笔重连补领。
+    boss.hp = 2700;
     world['dealDamage'](player, boss, 1900, now - 2);
     world['dealDamage'](boss, player, player.hp, now - 1);
     world.disconnect(id);
     expect(world.canLeave(id, now)).toBe(false);
-    world['dealDamage'](world['players'].get(other)!, boss, 1, now);
+    world['dealDamage'](world['players'].get(other)!, boss, 800, now);
     expect(world['dragon'].pending(101)).toMatchObject([{ characterId: 101, xp: 250 }]);
     // 装备随场次原子落库，确认后无需挂到在线队友的背包事务上。
     expect(writes.map(([, , change]) => change.kind)).toEqual(['dragon']);
@@ -575,7 +616,7 @@ describe('中桥巨龙挑战', () => {
     const boss = world['monstersById'].get(id)!;
     const enter = (who: number, dx: number, dz: number) =>
       world.join('队员' + who, connection(), 0, { x: boss.x + dx, z: boss.z + dz }, undefined, {}, null, profile(who, totalXpForLevel(30)));
-    const inRange = enter(10, 11.3, 0), far = enter(11, 12.1, 0), side = enter(12, 5, 5), dodge = enter(13, 8, 0);
+    const inRange = enter(10, 11.3, 0), far = enter(11, ANCIENT_DRAGON.breath.range + .1, 0), side = enter(12, 5, 5), dodge = enter(13, 8, 0);
     const edge = enter(16, ANCIENT_DRAGON.breath.range, 0);
     // 巨龙按仇恨选目标：只给这名队员仇恨，它就是吐息的方向。
     boss.threat.set(inRange, { threat: 1, lastAt: 10_000 });

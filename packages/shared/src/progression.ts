@@ -2,7 +2,7 @@ import { isMageSpell } from './classes';
 import type { CharacterClass } from './classes';
 import { PLAYER_MAX_HP } from './constants';
 import type { Point } from './pathfinding';
-import { TAUNT_COOLDOWN_MS, TAUNT_MS } from './threat';
+import { TAUNT_COOLDOWN_MS, TAUNT_MS, TAUNT_RANGE } from './threat';
 
 export const MAX_LEVEL = 30;
 export const MAX_TOTAL_XP = 95_700;
@@ -115,7 +115,7 @@ export const SKILL_DESCRIPTIONS: Record<SkillId, string> = {
   jump: `最高跃起 ${JUMP_HEIGHT} 米，沿面朝或跑动方向前进最多 ${JUMP_DISTANCE} 米。腾空时可躲避近战与巨龙震地。`,
   armorBreak: '5 秒内下一次近战命中破甲 6 秒：玩家护甲降低 35%，怪物受到伤害增加 15%。',
   repel: '近距离攻击当前目标，造成 60% 伤害并推开最多 3 米；巨龙免疫位移。',
-  taunt: '强制当前目标攻击自己 3 秒，并把仇恨拉到最高；巨龙免疫。',
+  taunt: `对 ${TAUNT_RANGE} 米内无遮挡的怪物拉高仇恨，强制攻击自己 3 秒。巨龙免疫，嘲讽本身不计奖励贡献。`,
 };
 export const DODGE_DISTANCE = 3;
 export const DODGE_IMMUNITY_MS = 250;
@@ -126,7 +126,7 @@ export const REPEL_RANGE = 2.8;
 export const REPEL_DISTANCE = 3;
 export const REPEL_DAMAGE_MULTIPLIER = 0.6;
 export type SkillEffectId = SkillId | 'armorBroken' | 'frostSlow';
-export type SkillErrorReason = 'locked' | 'cooldown' | 'missingItem' | 'dead' | 'busy' | 'target' | 'weapon' | 'blocked' | 'class' | 'mana' | 'moving';
+export type SkillErrorReason = 'locked' | 'cooldown' | 'missingItem' | 'dead' | 'busy' | 'target' | 'weapon' | 'blocked' | 'range' | 'obstructed' | 'class' | 'mana' | 'moving';
 export type SkillBusyReason = 'saving' | 'delayed' | 'motion' | 'casting' | 'item' | 'interaction';
 
 export interface CombatMotion {

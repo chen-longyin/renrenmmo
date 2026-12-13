@@ -5,6 +5,7 @@ import type {
   DiscardReceipt, CombatMotion, ThreatTable, WarehouseBagChange,
 } from '@mmo/shared';
 import type { Affix, AffixMap, RunePouch } from '@mmo/shared';
+import type { BattleContributions } from './contributions';
 import type { DragonReward } from './dragonChallenge';
 import type { MonsterHabitat } from './monsterSpawns';
 
@@ -217,6 +218,8 @@ export interface Monster extends EntityBase {
   readonly separationRadius: number;
   /** 普通怪按场内实体累计伤害。巨龙另按永久角色编号结算。 */
   readonly contributions: Map<number, { damage: number; lastAt: number }>;
+  /** 精锐和巨龙按永久角色编号独立结算掉落，普通怪不分配此表。 */
+  readonly rewards?: BattleContributions;
   /** 仇恨表：玩家 id → 仇恨与最近产生时刻。只存在内存，不落库、不进快照。 */
   threat: ThreatTable;
   /** 玩家 id → 最近被这只怪造成伤害的时刻，用来判断治疗仇恨的档位。 */

@@ -1,3 +1,4 @@
+import type { ThreatMeter } from './threatMeter';
 import type { CharacterClass, MageCast } from '@mmo/shared';
 import { isMageSpell } from '@mmo/shared';
 import { ActionBar } from './actionBar';
@@ -261,7 +262,7 @@ export class Hud {
     this.threatBar.className = 'target-threat';
     this.threatBar.hidden = true;
     this.threatBar.setAttribute('role', 'meter');
-    this.threatBar.setAttribute('aria-label', '仇恨占比');
+    this.threatBar.setAttribute('aria-label', '普攻仇恨危险度');
     this.threatBar.setAttribute('aria-valuemin', '0');
     this.threatBar.setAttribute('aria-valuemax', '100');
     this.threatFill.className = 'target-threat-fill';
@@ -589,15 +590,14 @@ export class Hud {
     this.targetAttacker.hidden = text === null;
   }
 
-  /** 自己在目标怪物仇恨里的占比；null 表示还没有仇恨。ot 为 true 时提示它即将转过来攻击自己。 */
-  setThreat(share: number | null, ot: boolean): void {
-    this.threatBar.hidden = share === null;
-    this.threatBar.classList.toggle('ot', ot);
-    if (share === null) return;
-    const percent = Math.round(Math.min(1, Math.max(0, share)) * 100);
-    this.threatFill.style.width = `${percent}%`;
-    this.threatValue.textContent = ot ? `仇恨 ${percent}% · 它即将攻击你` : `仇恨 ${percent}%`;
-    this.threatBar.setAttribute('aria-valuenow', String(percent));
+  setThreat(meter: ThreatMeter | null): void {
+    this.threatBar.hidden = !meter;
+    if (!meter) return;
+    this.threatBar.dataset.level = meter.level;
+    this.threatFill.style.width = meter.percent + '%';
+    this.threatValue.textContent = meter.text;
+    this.threatBar.setAttribute('aria-valuenow', String(meter.percent));
+    this.threatBar.setAttribute('aria-valuetext', meter.text);
   }
 
   hideTarget(): void {
@@ -605,7 +605,7 @@ export class Hud {
     this.target.element.hidden = true;
     this.targetAutoAttack.hidden = true;
     this.setTargetAttacker(null);
-    this.setThreat(null, false);
+    this.setThreat(null);
     this.setTargetPortrait(null);
     delete this.target.portrait.dataset.monsterKind;
   }

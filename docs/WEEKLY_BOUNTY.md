@@ -28,7 +28,7 @@
 | 委托 | 1 | 1 | 2 | Ⅰ/Ⅱ/Ⅲ | — | 在告示牌完成并交付任意委托 |
 | 讨伐精锐 | — | 2 | 3 | Ⅱ/Ⅲ | 15 级 | 全图 80 只精锐，南北两端各 40 只，见[精锐分布](PLAYER_CATALOG.md#两岸精锐) |
 | 远征 | — | 1 | 2 | Ⅱ/Ⅲ | 15 级 | 在导师处交付封印物资 |
-| 猎首 | — | — | 1 | Ⅲ | 20 级且已完成主线第 7 章 | 巨龙贡献奖励在数据库确认后计入 |
+| 猎首 | — | — | 1 | Ⅲ | 20 级且已完成主线第 7 章 | 贡献达标且个人奖励经数据库确认后计入。仅有装备拾取资格不计 |
 
 每条按 **6 分钟内可完成** 标定；猎首是明确标注的团队例外（巨龙 4 小时刷新、6 分钟狂暴、建议 4–5 人组队），Ⅲ 档委托与远征可能略超 6 分钟。
 
@@ -71,7 +71,7 @@
 | 自动拾取 | `pickUpNearby` → `creditWeekly('collect')`，金币除外 |
 | 委托交付 | `contract` 的 `turnIn` 成功路径 → `creditWeekly('contract')` |
 | 圣物交付 | `RelicTransport` 的交付确认回调 → `creditWeekly('expedition')` |
-| 巨龙贡献确认 | `grantDragonReward` 的数据库确认回调 → `creditWeekly('dragon')` |
+| 巨龙贡献确认 | `grantDragonReward` 在数据库确认个人贡献奖励后调用 `creditWeekly('dragon')`。补领旧版零奖励凭据不计进度 |
 | 接取 / 放弃 / 交付 | 客户端 `{ t: 'weekly', action, offerId }` → `World.weekly` |
 | 手动刷新 | 客户端 `{ t: 'weeklyRefresh' }` → `World.weeklyRefresh` |
 | 操作被拒绝 | 服务端 `{ t: 'weeklyError', reason, offerId? }` |

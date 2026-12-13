@@ -17,7 +17,7 @@ import type { Pathfinder, Point } from '@mmo/shared';
 import type { Character, Monster, Player } from './entity';
 import { MonsterSeparation } from './separation';
 import { MonsterRespawns } from './monsterRespawns';
-import { clearThreat } from './threat';
+import { clearThreat, forgetThreat } from './threat';
 
 /** 同一只怪物两次追击寻路的最小间隔。 */
 const REPATH_MS = 300;
@@ -135,6 +135,14 @@ export class MonsterAi {
         continue;
       }
       if (m.motion || m.monsterKind === 'ancientDragon') continue;
+      if (m.tauntBy !== null) {
+        if (!this.chaseable(m, m.tauntBy)) forgetThreat(m, m.tauntBy);
+        else if (now >= m.tauntUntil) {
+          m.tauntBy = null;
+          m.tauntUntil = 0;
+          m.nextThinkAt = 0;
+        }
+      }
       if (now >= m.nextThinkAt) {
         // 第一次决策之后按 id 错开，不让所有怪物挤在同一个 tick 做决策。
         const stagger = m.nextThinkAt < 0 ? (m.id % THINK_TICKS) * TICK_MS : 0;
@@ -197,7 +205,7 @@ export class MonsterAi {
   private think(m: Monster, now: number): void {
     // 嘲讽能把还在返家的怪拉回来；其余时候只有停留、闲逛和巡逻状态才索敌。
     const taunt = this.tauntTarget(m, now);
-    if (taunt || m.ai === 'idle' || m.ai === 'wander' || m.ai === 'patrol') {
+    if ((taunt && m.ai !== 'chase') || m.ai === 'idle' || m.ai === 'wander' || m.ai === 'patrol') {
       const target = taunt ?? this.findTarget(m);
       if (!target) return;
       m.ai = 'chase';
@@ -214,6 +222,7 @@ export class MonsterAi {
     let best: Player | null = null;
     let bestDistance = Infinity;
     for (const p of this.host.playersNear(m)) {
+      if (p.disconnectedUntil !== null) continue;
       const d = distance(m.x, m.z, p.x, p.z);
       if (d <= bestDistance && d <= m.aggroRadius && !this.host.inSafeZone(p.x, p.z)) {
         best = p;
@@ -258,7 +267,7 @@ export class MonsterAi {
   /** 开关关闭时的旧规则：一直追当前目标，目标失效就放弃。 */
   private heldTarget(m: Monster): Player | null {
     const target = this.host.findPlayer(m.targetId);
-    return target && !target.dead && !this.host.inSafeZone(target.x, target.z) &&
+    return target && !target.dead && target.disconnectedUntil === null && !this.host.inSafeZone(target.x, target.z) &&
       distance(m.x, m.z, target.x, target.z) <= MONSTER_LOSE_RADIUS ? target : null;
   }
 
@@ -279,20 +288,19 @@ export class MonsterAi {
 
   private chaseable(m: Monster, playerId: number): boolean {
     const p = this.host.findPlayer(playerId);
-    return !!p && !p.dead && !this.host.inSafeZone(p.x, p.z) &&
+    return !!p && !p.dead && p.disconnectedUntil === null && !this.host.inSafeZone(p.x, p.z) &&
       distance(m.x, m.z, p.x, p.z) <= MONSTER_LOSE_RADIUS;
   }
 
   private tauntTarget(m: Monster, now: number): Player | null {
     if (m.tauntBy === null || m.tauntUntil <= now) return null;
-    const p = this.host.findPlayer(m.tauntBy);
-    return p && !p.dead && !this.host.inSafeZone(p.x, p.z) ? p : null;
+    return this.host.findPlayer(m.tauntBy) ?? null;
   }
 
   /** 每个 tick 都检查：贴近目标就站住，够得着就打。 */
   private fight(m: Monster, now: number): void {
     const target = this.host.findPlayer(m.targetId);
-    if (!target || target.dead || this.host.inSafeZone(target.x, target.z)) return;
+    if (!target || target.dead || target.disconnectedUntil !== null || this.host.inSafeZone(target.x, target.z)) return;
     if (distance(m.x, m.z, target.x, target.z) > ATTACK_RANGE + m.combatRadius) return;
     if (!this.host.pathfinder.lineOfSight(m.x, m.z, target.x, target.z)) return;
     if (this.closeEnough(m, target)) m.path = null;
@@ -315,6 +323,7 @@ export class MonsterAi {
     m.hp = m.maxHp;
     // 重新拉入战斗算新的一轮；上一轮的伤害不能跨回血继续领取击杀奖励。
     m.contributions.clear();
+    m.rewards?.clear();
     clearThreat(m);
     m.path = null;
     this.pathHome(m);
@@ -370,6 +379,7 @@ export class MonsterAi {
     m.chaseX = point.x;
     m.chaseZ = point.z;
     m.contributions.clear();
+    m.rewards?.clear();
     clearThreat(m);
     this.host.show(m);
   }

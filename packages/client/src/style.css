@@ -397,10 +397,12 @@ button, input, select, summary {
   display: block;
   height: 100%;
   border-radius: 1px;
-  background: linear-gradient(90deg, #8a4b1f, #d98a3a 75%, #f6c36b);
+  background: linear-gradient(90deg, #254c3a, #42764b 75%, #94b765);
   transition: width 0.2s linear;
 }
-.target-threat.ot .target-threat-fill { background: linear-gradient(90deg, #8a2a1f, #e0563a 75%, #ff9d6b); }
+.target-threat[data-level="rising"] .target-threat-fill { background: linear-gradient(90deg, #816321, #c69932 75%, #ffe793); }
+.target-threat[data-level="high"] .target-threat-fill { background: linear-gradient(90deg, #8a4b1f, #d98a3a 75%, #f6c36b); }
+.target-threat[data-level="critical"] .target-threat-fill { background: linear-gradient(90deg, #8a2a1f, #e0563a 75%, #ff9d6b); }
 .target-threat-value {
   position: absolute;
   inset: 0;

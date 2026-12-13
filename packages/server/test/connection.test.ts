@@ -30,6 +30,14 @@ describe('聊天连接的发送缓冲', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(packets.flatMap(decodeServerPacket)).toEqual([{ t: 'retaliationHint', from: 7, time: 1000, targetSeq: 3 }]);
   });
+  it('拥堵时丢弃仇恨条，但保留普攻目标变更', () => {
+    const { conn, socket, messages } = peer(new World(emptyMap(256)), '团员', 1);
+    socket.bufferedAmount = 2 << 20;
+    conn.send({ t: 'threatState', id: 5, targetId: 1, tauntUntil: 0, top: [], you: null });
+    conn.send({ t: 'monsterTarget', id: 5, targetId: null });
+    expect(messages).toEqual([{ t: 'monsterTarget', id: 5, targetId: null }]);
+  });
+
   it('积压丢掉射击表现时仍按顺序交付弹量与换弹完成状态', async () => {
     const packets: string[] = [];
     const ws = { readyState: WebSocket.OPEN, bufferedAmount: 2 << 20, send: (data: unknown) => packets.push(String(data)), terminate() {} };

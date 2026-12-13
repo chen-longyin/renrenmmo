@@ -1,231 +1,92 @@
-# 仇恨系统实施规格
+# 仇恨、承伤与战斗奖励
 
-基线：v0.21.0 + 符文系统（`GAME_PROTOCOL_VERSION` 28）。本文是实施规格，只写要做什么和判定标准，不写设计理由；数值、公式、文件路径以本文为准。
+适用于 v0.26.0，游戏协议 36。怪物根据当前仇恨选敌，精锐和巨龙按本场伤害与有效承伤分配奖励。玩家死亡或断线会丢失当前仇恨，已经取得的战斗贡献仍按角色保留。
 
-**状态：P0–P2 已实现，协议 28 → 29。** 规格没有写死的几处按下面处理：
+## 怪物为什么会转身
 
-- 嘲讽的解锁等级定为 5 级（规格只给了名字、消耗和冷却）。
-- 怪物进入视野时 `CharacterInfo.combatTargetId` 带上当前目标，中途进场也能看到它正在打谁。
-- `threatState.top` 最多三条（`THREAT_STATE_TOP`）；当前目标不在前三时用它换掉最后一条，客户端才能比较自己和它的占比。
-- `THREAT_LINK_*` 和 `PARTY_THREAT_SHARE` 只留常量开关，默认关闭，没有实现联动与队友分摊。
-- 单测在 `shared/test/threat.test.ts` 和 `server/test/threat.test.ts`。机器人压测、真实界面和声效没有验证。
-
-## 1. 范围
-
-做：
-
-1. 仇恨值与怪物目标选择（普通怪、精锐、巨龙）。
-2. 治疗仇恨两档。
-3. 掉落归属队伍、归属人、达标资格按仇恨。
-4. 巨龙给仇恨第一名额外材料。
-5. 嘲讽技能。
-6. 仇恨符文。
-7. 客户端目标指示与仇恨条。
-
-不做（保持现状）：经验、金币、任务计数、周悬赏口径；试炼场资格；普通怪自由拾取；数据库表结构；群体联动（留开关，默认关）。
-
-## 2. 常量
-
-全部放 `packages/shared/src/threat.ts`，别处不写死数字。
-
-| 常量 | 值 | 说明 |
-| --- | --- | --- |
-| `THREAT_ENABLED` | `true` | 总开关，关掉退回"最近 + 受击即切换" |
-| `THREAT_PER_DAMAGE` | `1` | 每点实际扣血产生的仇恨 |
-| `THREAT_MULTIPLIER_GUARD` | `1.3` | 坚守期间 |
-| `THREAT_MULTIPLIER_KNOCKBACK` | `1.5` | 震退 |
-| `THREAT_MULTIPLIER_BLAST` | `0.8` | 奥术爆破 |
-| `HEAL_THREAT_RATIO_ATTACKED` | `0.6` | 治疗正被这只怪攻击的人 |
-| `HEAL_THREAT_RATIO_OTHER` | `0.2` | 治疗其他人 |
-| `THREAT_ATTACKED_MS` | `3000` | "正被攻击"的判定窗口 |
-| `THREAT_DECAY_DELAY_MS` | `8000` | 多久没有新仇恨后开始衰减 |
-| `THREAT_DECAY_RATE` | `0.05` | 每秒衰减比例 |
-| `THREAT_SWITCH_MARGIN` | `1.1` | 切换倍率 |
-| `THREAT_SWITCH_FLAT` | `5` | 切换附加值 |
-| `THREAT_SWITCH_MIN_MS` | `1500` | 两次切换的最小间隔 |
-| `THREAT_INITIAL` | `1` | 索敌命中时写入的初始仇恨 |
-| `THREAT_MAX` | `1e9` | 单条上限 |
-| `THREAT_OT_MARGIN` | `1.1` | OT 判定倍率 |
-| `THREAT_OT_MIN_MS` | `500` | OT 需持续的时间 |
-| `TAUNT_MARGIN` | `1.1` | 嘲讽后的仇恨倍率 |
-| `TAUNT_FLAT` | `50` | 嘲讽的保底加成 |
-| `TAUNT_MS` | `3000` | 嘲讽强制时间 |
-| `TAUNT_COOLDOWN_MS` | `12000` | 嘲讽冷却 |
-| `THREAT_ELIGIBLE_RATIO` | `0.05` | 仇恨占比达标线 |
-| `LOOT_BLEND_DAMAGE` | `0.7` | 无队伍归属人的伤害权重 |
-| `LOOT_BLEND_THREAT` | `0.3` | 无队伍归属人的仇恨权重 |
-| `THREAT_RUNE_VALUES` | `[0.1, 0.2, 0.3]` | 仇恨符文三档 |
-| `THREAT_RUNE_CAP` | `0.5` | 仇恨符文汇总上限 |
-| `PARTY_THREAT_SHARE` | `0` | 队友仇恨记给队友的比例，0 为关 |
-| `THREAT_LINK_ENABLED` | `false` | 群体联动 |
-| `THREAT_LINK_RADIUS` | `10` | 群体联动半径 |
-| `THREAT_LINK_RATIO` | `0.3` | 群体联动复制比例 |
-
-## 3. 数据结构
-
-服务端 `packages/server/src/threat.ts`：
-
-```ts
-export interface ThreatEntry { threat: number; lastAt: number }
-export type ThreatTable = Map<number, ThreatEntry>; // key = 玩家 id
-```
-
-`Monster`（`packages/server/src/entity.ts`）新增字段：
-
-- `threat: ThreatTable`：这只怪的仇恨表。
-- `lastAttacked: Map<number, number>`：玩家 id → 最近被这只怪造成伤害的时刻。
-- `threatSwitchAt: number`：上次切换目标的时刻。
-- `tauntUntil: number` 和 `tauntBy: number | null`：嘲讽强制目标与截止时间。
-
-只存在内存，不落库、不进快照、不进存档。
-
-## 4. 仇恨产生
+每只怪都有自己的仇恨表。普通怪主动发现玩家时记 1 点初始仇恨。每笔伤害只按实际扣掉的生命值计算，最后一击的溢出部分不计。
 
 | 来源 | 仇恨 |
 | --- | --- |
-| 对怪造成伤害（普攻、技能、法术） | 实际扣血 × `THREAT_PER_DAMAGE` × 来源倍率 |
-| 反甲反弹、套装追加伤害 | 同上，记给来源玩家 |
-| 有效治疗 | 有效回血 × `0.6`（被治疗者正被这只怪攻击）或 × `0.2`（其他） |
-| 怪物打玩家、玩家之间互打、单挑 | 不产生 |
-| 脱战自然回血、营火、行军口粮、守誓者免死 | 不产生 |
+| 普通命中、反甲、套装追加伤害 | 实际伤害 × 1，坚守期间 × 1.3 |
+| 震退 | 实际伤害 × 1.5，优先于坚守倍率 |
+| 奥术爆破 | 实际伤害 × 0.8 |
+| 当前目标或最近 3 秒内被这只怪击中的玩家恢复生命 | 有效治疗 × 0.6 |
+| 其他仍在这只怪仇恨表内的玩家恢复生命 | 有效治疗 × 0.2 |
+| 其他人恢复生命 | 0 |
 
-- 来源倍率：坚守 ×1.3、震退 ×1.5、奥术爆破 ×0.8，其余 ×1。坚守期间打出震退时按技能倍率 1.5 算。
-- 玩家自己的仇恨符文按 `1 + threatRuneBonus` 乘在它产生的全部仇恨上。
-- 必须接入的入口：`World.dealDamage`、`World.applyReflectedDamage`、`World.applySetDamage`、治疗入口（药水、绷带、吸血）。四个入口都调用同一个 `addThreat`。
-- "正被这只怪攻击"：`被治疗者 id === monster.targetId`，或 `monster.lastAttacked.get(id)` 在 `THREAT_ATTACKED_MS` 之内。`lastAttacked` 在怪物 `fight` 命中玩家时更新。
-- 溢出伤害、溢出治疗都不计，只算实际数值。
+治疗只计算真正补上的生命，来源包括即时恢复生命的药水、绷带、田园胡萝卜和 PvE 吸血。怪物必须正在追击，巨龙必须已经交战。玩家需在线、存活、在村外且距离普通怪不超过 16 米或巨龙不超过 18 米。路过其他人的战斗时喝药不会把怪引过来。PvP 与单挑吸血、脱战回复、营火、口粮和免死回血均不计入。
 
-## 5. 衰减与清空
+威慑符文提高伤害与治疗产生的仇恨，三档为 10%、20%、30%，全身最多 50%。8 秒没有新仇恨后，已有仇恨每秒乘 0.95。读取时按经过时间计算，新增仇恨前先扣除已经衰减的部分。单条上限 10 亿。队友共享和群体联动均未开启。
 
-- 衰减：`now - lastAt > THREAT_DECAY_DELAY_MS` 时 `threat *= (1 - THREAT_DECAY_RATE) ^ ((now - lastAt - 8000) / 1000)`，`lastAt` 不变；只在读取或比较前惰性结算一次。
-- 清空整表（连同 `lastAttacked`、`tauntUntil`、`tauntBy`）：怪物脱战、死亡、重生、巨龙 `resetDragonFight`。
-- 删除单条：玩家死亡、离场或断线、进入安全区。
-- 玩家死亡或离场时如果它是当前目标，按第 6 节重选；没有有效条目就脱战。
+### 换人条件
 
-## 6. 目标选择
+1. 当前目标仍有效时，挑战者须为有效仇恨最高者，达到 `当前目标有效仇恨 × 1.1 + 5`，且距上次切换至少 1.5 秒。有效仇恨相同按实体编号小者优先。
+2. 当前目标失效时直接选有效仇恨最高者。有效玩家须在线、存活、在村外且在追击范围内。短时技能位移结束后再选。死亡、断线和离场删除对应条目。每 10 个服务器 tick 清理已进入村庄等失效玩家的记录。
+3. 普通怪失去目标、无法寻路或离开本轮驻点 24 米时进入返家流程，恢复生命并清掉本场记录。返家怪在驻点 24 米内允许重新开战，圈外拒绝攻击和嘲讽。巨龙另有脱战计时。
 
-有效条目的条件：玩家在场、存活、不在安全区。
+### 嘲讽
 
-1. 嘲讽生效中（`tauntUntil > now` 且 `tauntBy` 有效）：强制以 `tauntBy` 为目标。
-2. 否则取 `threat` 最大者，平局取实体编号小者。
-3. 切换条件：候选 `threat >= 当前目标 threat × THREAT_SWITCH_MARGIN + THREAT_SWITCH_FLAT`，且 `now - threatSwitchAt >= THREAT_SWITCH_MIN_MS`；当前目标失效时直接换，不受间隔限制。
-4. 没有有效条目：进入 `return`（回满血、清空贡献与仇恨表）。
+战士 5 级学会，消耗 1 枚战技徽记，冷却 12 秒。选中可交战的非巨龙怪物后，中心距离必须在 12 米以内（含边界）且视线无遮挡。越界或隔墙时分别返回 `range`、`obstructed`，不扣资源、不开始冷却。
 
-- 索敌（表为空）：保持现在的"8 米内最近且不在安全区"，命中后写 `THREAT_INITIAL`。
-- 保留现有脱战条件：目标死亡、目标进安全区、怪离家超过 24 米、目标离怪超过 16 米、寻路失败。
-- `onDamaged`：表里没有有效目标时（idle / wander / patrol / return）把攻击者写成目标；已在 `chase` 时不再直接覆盖 `targetId`，由仇恨表决定。
-- 换目标要取消旧路径并重新寻路，受 `MAX_MONSTER_PATHFINDS_PER_TICK` 限制。
-- 嘲讽期间、位移（`combatMotion`）期间不换目标，位移结束后按最新仇恨重选。
-- 巨龙不被嘲讽（与震退一致）。
+生效时仇恨取「有效最高仇恨 × 1.1」和「自身有效仇恨 + 50」的较大值。强制攻击持续 3 秒，期间不因其他人仇恨高而切换。离开 16 米追击范围、进入安全区、倒地、断线或离场会提前解除。到期只解除强制状态，保留有效仇恨再选敌。追击沿用怪物寻路预算，维持同一目标不会反复清空路线。
 
-## 7. 掉落与奖励挂钩
+## 南境桥巨龙
 
-### 7.1 归属队伍
+| 判定 | 距离 | 行为 |
+| --- | --- | --- |
+| 维持交战 | 18 米 | 圈内有存活、在线且在村外的玩家时维持本场。连续 30 秒无人符合条件才回满血并清空贡献、仇恨和狂暴计时 |
+| 普攻 | 3.8 米 | 在无遮挡的近战玩家中按仇恨门槛换人。无仇恨候选时取最近可攻击玩家。没有近战玩家就没有普攻目标 |
+| 吐息 | 14 米 | 选无遮挡且有效仇恨最高的玩家。全无仇恨时取最近者，无人可瞄准时等待。提前 1.2 秒固定方向，按 60° 扇形结算 |
+| 震地 | 4 米 | 提前 1.5 秒预警，按巨龙周围的圆形范围结算 |
 
-`lootOwnerParty`：有队伍时取**队伍仇恨总和**（成员仇恨相加）最高的队伍，平局取队伍编号小者；没有队伍的玩家不参与比较。
+普攻和吐息可瞄准不同玩家。远程角色即使未被普攻锁定，也应看地面预警。第一招是吐息，与震地交替，技能结算后至少间隔 10 秒。首次实际交战后 6 分钟狂暴，伤害翻倍，战斗中不自动回血。等级、刷新和奖励表见[巨龙公开首领](DRAGON_PUBLIC_BOSS.md)。
 
-### 7.2 归属人（没有队伍时）
+## 战斗贡献和掉落
 
-`pickBlendOwner(candidates, random)`：先在"能装备本次掉落"的候选里抽，没有可装备者再用全部达标者；权重 `w = 0.7 × damage / Σdamage + 0.3 × threat / Σthreat`；`damage` 或 `threat` 全为 0 时退化为等概率。
+`BattleContributions` 按永久角色编号记录一场精锐或巨龙战斗。每个人的贡献分为
 
-### 7.3 达标资格
+**本场实际伤害 + min（有效承伤，怪物最大生命 × 10%）**
 
-- 巨龙：现有条件（60 秒窗口 + 1% 生命伤害）**或**（60 秒窗口内有仇恨条目，且仇恨占比 ≥ `THREAT_ELIGIBLE_RATIO`）。
-- 精锐：击杀者 + 其队友 **或** 仇恨占比 ≥ `THREAT_ELIGIBLE_RATIO` 的在场玩家。
-- 试炼场：不变。
-- 名单在击杀瞬间按永久角色编号冻结，仇恨表同时冻结成快照；结算失败重试沿用原结果，不重算。
+- 先对该怪造成实际伤害或成功嘲讽，再承受它以自己为目标的普攻，才能获得承伤分。按减伤前数值记录，使高护甲、护盾、格挡或触发免死的前排保留贡献。跳跃或翻滚躲掉的攻击、吐息、震地都不加分。
+- 嘲讽本身、初始索敌、治疗和威慑加成均不增加贡献分。首次命中之前被动挨打的部分不补记。反甲与套装伤害按实际扣血记一次。
+- 最后 60 秒内造成过伤害或有承伤记录的角色进入有效名单。累计伤害和承伤分按整场计算。全场总分包含超时角色的贡献，防止其他人退出后，最后一点伤害变成 100% 贡献。
+- 击杀时冻结名单、分数、模式与奖励。角色换队、断线和落库重试不重新抽取。脱战重置、复活和新场次从零开始。已有奖励凭据仍按原结果发放。
 
-### 7.4 巨龙额外材料
+例如，20 级巨龙有 78,000 点生命，单名玩家最多获得 7,800 承伤分。某玩家打掉 400 点生命，随后承受了 5,000 点符合条件的普攻，全场只有这名玩家获得承伤分。该玩家占全场 83,000 分的约 6.51%。只要最后 60 秒仍有有效参与，就能通过 5% 贡献要求。
 
-`dragonChallenge.finish` 里给仇恨第一名额外 +1 `dragon_ember`：必须在达标者名单内，平局取实体编号小者，随同一笔事务落库；断线滞留者重连时按现有凭据补领。
-
-### 7.5 不动的口径
-
-经验、金币、任务计数、周悬赏、普通怪自由拾取。
-
-## 8. 嘲讽技能
-
-- `packages/shared/src/progression.ts`：`SKILL_IDS` / `SKILLS` / `SKILL_DESCRIPTIONS` 加 `taunt`（显示名"嘲讽"），`skillForClass` 允许战士，消耗 1 个战技徽记。
-- 效果：`threat = max(当前最高 × TAUNT_MARGIN, 自身 threat + TAUNT_FLAT)`，`tauntBy = 自己`，`tauntUntil = now + TAUNT_MS`，冷却 `TAUNT_COOLDOWN_MS`。
-- 服务端校验：存活、冷却结束、有战技徽记、目标有效（视野内活着的怪）；目标为巨龙时返回 `skillError`。
-- 走现有 `skill` 消息，不需要新消息，不进 `combatMotion`，不需要方向。
-- 客户端：按技能种类绑定快捷栏（`actionBindings`），动画复用现有攻击动作，不新增素材。
-
-## 9. 仇恨符文
-
-- `packages/shared/src/affixes.ts`：`AffixKind` 加 `'threat'`，`AFFIX_KINDS` 追加，`AFFIX_VALUES.threat = THREAT_RUNE_VALUES`；不进 `AFFIX_CAPS`。
-- `packages/shared/src/runes.ts`：符文 id、文案、候选生成跟随；确认 `rollRuneCandidates` 仍然抽 3 个不重复种类。
-- 汇总：`threatRuneBonus(affixes)` = 各槽 `threat` 符文之和，夹到 `THREAT_RUNE_CAP`；不进 `combatStats` 的战斗属性。
-- 生效：玩家产生的全部仇恨乘 `1 + threatRuneBonus`。
-- 文档同步：`README.md`、`docs/EQUIPMENT_AFFIXES.md`、`docs/PLAYER_CATALOG.md`；写明候选池从 4 种变 5 种，指定种类的单次概率从 3/4 降到 3/5。
-
-## 10. 协议与客户端
-
-- `GAME_PROTOCOL_VERSION` 28 → 29；不动 `MAP_LAYOUT_VERSION`。
-- 新增服务端 → 客户端消息：
-  - `{ t: 'monsterTarget'; id: number; targetId: number | null }`：可靠，怪物目标变化时发给所有能看到它的连接。
-  - `{ t: 'threatState'; id: number; targetId: number | null; top: { playerId: number; share: number }[]; you: { threat: number; share: number } | null }`：非可靠，只发给当前选中这只怪的玩家，2 Hz。
-- 客户端：目标框显示"它正在打谁"；选中时显示自己的仇恨占比条和 OT 提示（自己占比 ≥ `THREAT_OT_MARGIN` × 当前目标占比，持续 `THREAT_OT_MIN_MS`）。
-- 不新增上行消息；服务端消息解码要校验新字段。
-
-## 11. 文件清单
-
-| 文件 | 改动 |
+| 场景 | 资格 |
 | --- | --- |
-| `packages/shared/src/threat.ts` | 新增：常量、`addThreat`、`decayThreat`、`validThreatIds`、`chooseThreatTarget`、`threatShare`、`pickBlendOwner`、`lootOwnerParty`、`threatRuneBonus` |
-| `packages/shared/src/index.ts` | 导出 threat |
-| `packages/shared/src/progression.ts` | 加 `taunt` |
-| `packages/shared/src/affixes.ts`、`runes.ts` | 加 `threat` 符文 |
-| `packages/shared/src/protocol.ts` | 两个新消息、版本号 |
-| `packages/server/src/threat.ts` | 新增：`ThreatTable` 封装与冻结快照 |
-| `packages/server/src/entity.ts` | `Monster` 加四个字段 |
-| `packages/server/src/monsterAi.ts` | 选目标、索敌写初始仇恨、命中记 `lastAttacked`、脱战清表 |
-| `packages/server/src/world.ts` | 四个仇恨入口、掉落归属与资格、玩家离场清条目 |
-| `packages/server/src/dragonChallenge.ts` | 资格加仇恨占比、额外余烬、快照冻结 |
-| `packages/client/src/*` | 目标指示、仇恨条、OT 提示、嘲讽快捷栏 |
-| 文档 | `README.md`、`AGENTS.md`、`docs/LOOT_DISTRIBUTION_PLAN.md`、`docs/PARTY.md`、`docs/DRAGON_PUBLIC_BOSS.md`、`docs/EQUIPMENT_AFFIXES.md`、`docs/PLAYER_CATALOG.md` |
+| 精锐 | 有效参战者中累计伤害第一名及其队友，另加贡献分占比至少 5% 的有效参战者 |
+| 试炼场 | 仅击杀者本人 |
+| 巨龙 | 累计伤害达到最大生命 1% 且最后 60 秒内命中过，或贡献分占比达到 5% 且最后 60 秒内有伤害或有效承伤 |
+| 巨龙无人达标 | 按最后 60 秒内命中者的本场累计伤害抽一名装备候选，无个人奖励、主线或「猎首」进度 |
 
-## 12. 边界与异常
+巨龙达标者中贡献分最高的玩家额外获得 1 份龙心余烬，同分取永久角色编号小者。只有个人贡献奖励经数据库确认后才推进「猎首」。无人达标时，场次和地面装备照常入库，个人奖励列表为空。旧版零奖励凭据仍可确认并领取原有装备。
 
-| 情况 | 处理 |
+精锐按有效参战者中累计伤害第一名的职业抽取套装。只要该角色仍在有效名单内，离线或重登都不会改变套装所属职业。法师专属武器仍单独判定，要求有造成有效伤害的在线存活法师。普通怪经验、任务击杀、装备池和掉率沿用原规则。
+
+按有效参战者在击杀时所属队伍汇总贡献分，最高队伍的模式生效，同分取队伍编号小者。掉线保留的队伍席位按永久角色编号查询。无队伍时，在可装备优先筛选后的候选池内，用 70% 伤害占比加 30% 贡献分占比抽归属人。独占期与公开期见[组队掉落分配](LOOT_DISTRIBUTION_PLAN.md)。
+
+## 仇恨条和同步
+
+当前目标仇恨为 100 时，换人门槛是 115。自己的仇恨为 110 时显示 95%，达到 115 时显示 100%。百分比向下取整。已被锁定时显示「正在攻击你」，嘲讽期间显示强制状态。巨龙的条仅对应普攻候选，远程角色注意吐息预警。
+
+| 进度 | 含义 |
 | --- | --- |
-| 玩家死亡、离场、断线 | 删条目；若是当前目标则重选，没有有效条目就脱战 |
-| 玩家进安全区 | 删条目，同上 |
-| 怪物脱战、死亡、重生 | 清空整表、`lastAttacked`、嘲讽状态 |
-| 巨龙重置 | 同上 |
-| 嘲讽生效中 | 不换目标 |
-| 位移中 | 不换目标，结束后重选 |
-| 表为空但怪在战斗状态 | 脱战 |
-| 伤害或治疗溢出 | 只算实际数值 |
-| 结算重试 | 用冻结快照，不重算 |
+| 低于 70% | 绿色，安全 |
+| 70% 至不足 90% | 黄色，上升 |
+| 90% 至不足 100% | 橙色，接近换人 |
+| 100% | 红色。达到门槛后仍须满足切换间隔、排名第一、没有强制目标和技能位移等条件，服务器确认后才提示仇恨过高 |
 
-## 13. 测试与验收
+- 服务器可靠发送 `monsterTarget`。进场时 `combatTargetId` 说明怪物当前的普攻目标。客户端不根据伤害飘字或前三名推断目标。
+- 每 0.5 秒给选中该怪的玩家发送可丢弃的 `threatState`，包含 `targetId`、`tauntUntil`、有效仇恨前三名 `top` 和本人 `you`。`you.share` 是仇恨占比，`you.danger` 是换人进度，`you.warning` 是服务器判定的警告。无有效个人数据时 `you` 为空。
+- 换目标、死亡、离开视野或 1.5 秒未收到更新时清空旧条。嘲讽显示受服务器截止时间限制。丢弃与当前怪物或其可靠目标不一致的迟到消息。
+- 每轮只为有订阅的怪物构建一次摘要，单次遍历保留前三名和个人有效值。`/stats` 中 `threatSyncRounds`、`threatSyncMonsters`、`threatSyncRecipients` 分别累计同步轮次、生成摘要的怪物次数和消息接收人次，`threatSyncMs` 与 `threatSyncMaxMs` 记录最近和最慢一轮的耗时。
+- 游戏协议从 35 升到 36。客户端与服务端需配套更新，旧页面需要刷新。没有新增客户端指令，地图、二进制快照与数据库结构不变。
 
-单测（`packages/shared/test/threat.test.ts`、`packages/server/test/threat.test.ts`）：
+## 实现与验证
 
-- 伤害与治疗两档仇恨；坚守、震退、爆破倍率。
-- 衰减：8 秒后开始、每秒 5%、惰性结算不重复扣。
-- 切换：1.1 + 5 阈值、1.5 秒间隔、当前目标失效直接换、平局取编号小者。
-- 嘲讽：拉仇恨、强制 3 秒、巨龙免疫、冷却。
-- 清空：脱战、死亡、重生、玩家离场。
-- 掉落：归属队伍按队伍仇恨、blend 权重、资格加仇恨占比、巨龙额外余烬、重试不重算。
-- 符文：加成、上限 0.5、候选 3 个不重复。
+规则入口为 `shared/src/threat.ts`、`shared/src/loot.ts`、`shared/src/monsters.ts`。服务器通过 `server/src/monsterAi.ts` 和 `server/src/world.ts` 选择目标，通过 `server/src/contributions.ts` 与 `server/src/dragonChallenge.ts` 固定本场结果。客户端在 `client/src/threatMeter.ts` 生成提示，在 `client/src/game.ts` 处理目标与过期时间。
 
-验收：
-
-1. `pnpm typecheck`、`pnpm test` 全绿。
-2. `pnpm bots --count 30 --duration 60`：快照里的未知实体 0、`skippedTicks` 0，新增统计 `threatSwitches > 0`、`threatEntries > 0`。
-3. 巨龙结算在单测里覆盖；需要真实环境时按 README 的压测命令跑。
-4. 客户端在桌面和手机尺寸下各看一遍目标指示和仇恨条。
-
-## 14. 分阶段提交
-
-- **P0**：第 2–6 节、第 10 节的 `monsterTarget`、第 11 节里除掉落与巨龙外的文件、对应单测。完成后怪物按仇恨换目标，掉落和奖励不变。
-- **P1**：第 7 节、第 10 节的 `threatState`、客户端仇恨条与 OT 提示。
-- **P2**：第 8、9 节、群体联动开关。
-
-每个阶段单独提交，文档和代码放在同一个提交里。
-
-## 15. 回退
-
-`THREAT_ENABLED = false` 时怪物退回"最近 + 受击即切换"，掉落归属和资格回到伤害口径，不影响贡献、任务与存档。
+`THREAT_ENABLED` 控制战斗仇恨与嘲讽，不改变贡献分与奖励资格。发布回退需保持客户端与服务端协议一致。测试覆盖见[本次验收](acceptance/threat-v0.26.0.md)。

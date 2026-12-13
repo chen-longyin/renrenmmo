@@ -232,12 +232,14 @@ describe('protocol', () => {
       { t: 'monsterTarget', id: 3 }, { t: 'monsterTarget', id: 1.5, targetId: 7 }]) {
       expect(decodeServerMsg(JSON.stringify(bad))).toBeNull();
     }
-    const state = { t: 'threatState', id: 3, targetId: 7,
-      top: [{ playerId: 7, share: 0.75 }, { playerId: 8, share: 0.25 }], you: { threat: 30, share: 0.75 } };
+    const state = { t: 'threatState', id: 3, targetId: 7, tauntUntil: 0,
+      top: [{ playerId: 7, share: 0.75 }, { playerId: 8, share: 0.25 }], you: { threat: 30, share: 0.75, danger: 1, warning: false } };
     expect(decodeServerMsg(JSON.stringify(state))).toEqual(state);
     expect(decodeServerMsg(JSON.stringify({ ...state, you: null }))).toEqual({ ...state, you: null });
     for (const bad of [
-      { ...state, id: -1 }, { ...state, top: 'x' }, { ...state, top: [{ playerId: 0, share: 0.5 }] },
+      { ...state, id: -1 }, { ...state, top: 'x' }, { ...state, tauntUntil: -1 },
+      { ...state, you: { ...state.you, danger: 1.1 } }, { ...state, you: { ...state.you, warning: 'yes' } },
+      { ...state, you: { ...state.you, warning: true, danger: .9 } }, { ...state, top: [{ playerId: 0, share: 0.5 }] },
       { ...state, top: [{ playerId: 7, share: 1.5 }] }, { ...state, you: { threat: -1, share: 0.5 } },
       { ...state, you: { threat: 1, share: 'x' } }, { ...state, you: 5 },
     ]) {

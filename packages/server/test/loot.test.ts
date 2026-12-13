@@ -168,7 +168,7 @@ describe('怪物掉落', () => {
     const conn = new FakeConn();
     const player = world.join('a', conn, 0, { x: 100.5, z: 100.5 });
     const id = world.spawnMonster(100.495, 100.5);
-    world['dropLoot'](world['monsters'].find(m => m.id === id)!, 0, { table: new Map(), characterIds: new Map() });
+    world['dropLoot'](world['monsters'].find(m => m.id === id)!, 0);
     const [gold] = enteredDrops(conn.take());
     expect(gold).toMatchObject({ x: 100.5, z: 100.5, item: 'gold' });
     expect(world.moveTo(player, gold.x, gold.z)).toBe(true);
@@ -216,7 +216,7 @@ describe('怪物掉落', () => {
     const dropped = (kind: 'wolf' | 'demon', level: number) => {
       const world = new World(emptyMap(256), () => 0);
       const id = world.spawnMonster(100.5, 100.5, kind, level);
-      world['dropLoot'](world['monsters'].find((m) => m.id === id)!, 0, { table: new Map(), characterIds: new Map() });
+      world['dropLoot'](world['monsters'].find((m) => m.id === id)!, 0);
       return [...world['drops'].values()].map((drop) => drop.item);
     };
     const inTier = (items: readonly string[], tier: keyof typeof EQUIPMENT_DROP_POOLS) =>

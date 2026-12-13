@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   defaultAppearance, emptyMap, HEAL_THREAT_RATIO_ATTACKED, HEAL_THREAT_RATIO_OTHER, LOOT_RESERVE_MS,
   MONSTER_RESPAWN_MAX_MS, POTION_HEAL, readQuestState, TAUNT_COOLDOWN_MS, TAUNT_FLAT, TAUNT_MARGIN, TAUNT_MS,
@@ -7,7 +7,7 @@ import {
 import type { ServerMsg } from '@mmo/shared';
 import { DragonChallenge } from '../src/dragonChallenge';
 import type { Character, Monster, Player } from '../src/entity';
-import { freezeThreat } from '../src/threat';
+import { BattleContributions } from '../src/contributions';
 import { World } from '../src/world';
 
 const bridge = { x: 176, z: 125, w: 8, d: 6 };
@@ -103,12 +103,40 @@ describe('仇恨产生', () => {
     const { world, monster, players } = setup(2);
     const [a, b] = players;
     hit(world, a, monster, 10, 1000);
+    hit(world, b, monster, 1, 1000);
     a.hp = b.hp = 50;
     const own = threatOf(monster, a.id);
     expect(world.useItem(a.id, 'potion', 6000)).toBe(true);
     expect(threatOf(monster, a.id)).toBeCloseTo(own + POTION_HEAL * HEAL_THREAT_RATIO_ATTACKED);
     expect(world.useItem(b.id, 'potion', 6000)).toBe(true);
-    expect(threatOf(monster, b.id)).toBeCloseTo(POTION_HEAL * HEAL_THREAT_RATIO_OTHER);
+    expect(threatOf(monster, b.id)).toBeCloseTo(1 + POTION_HEAL * HEAL_THREAT_RATIO_OTHER);
+  });
+
+  it.each([10, 30])('未参战的路人在 %i 米外喝药，不加入仇恨表', distance => {
+    const { world, monster, players: [a, b], sim } = setup();
+    sim.now = 6000;
+    a.x = monster.x + 1;
+    b.x = monster.x + distance;
+    sim.tick();
+    b.hp = 50;
+    expect(world.useItem(b.id, 'potion', sim.now)).toBe(true);
+    sim.runMs(2000);
+    expect(monster.threat.has(b.id)).toBe(false);
+    expect(monster.targetId).toBe(a.id);
+  });
+
+  it('治疗只对交战范围内的怪物有效，最近受击者按有效回血算高档', () => {
+    const { world, monster, players: [a, b] } = setup();
+    hit(world, a, monster, 10, 1000);
+    hit(world, b, monster, 2, 1000);
+    hit(world, monster, b, 5, 3000);
+    b.hp = b.maxHp - 5;
+    world.useItem(b.id, 'potion', 6000);
+    expect(threatOf(monster, b.id)).toBeCloseTo(2 + 5 * HEAL_THREAT_RATIO_ATTACKED);
+    a.x = monster.x + 17;
+    a.hp = 50;
+    world.useItem(a.id, 'potion', 6000);
+    expect(threatOf(monster, a.id)).toBe(10);
   });
 
   it('玩家自己的仇恨符文乘在它产生的全部仇恨上', () => {
@@ -215,6 +243,45 @@ describe('嘲讽', () => {
     expect(sim.runUntil(() => monster.targetId === a.id, 2000)).toBe(true);
   });
 
+  it('12 米含边界，超距或隔墙失败不扣徽记、不进入冷却', () => {
+    const { world, monster, players: [a], messages: [inbox], sim } = setup();
+    const before = structuredClone(a.bag);
+    world.setTarget(a.id, monster.id);
+    for (const distance of [38, 22, 12.01]) {
+      a.x = monster.x + distance;
+      expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(false);
+      expect(inbox.at(-1)).toMatchObject({ t: 'skillError', reason: 'range' });
+    }
+    a.x = monster.x + 12;
+    vi.spyOn(world['pathfinder'], 'lineOfSight').mockReturnValueOnce(false);
+    expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(false);
+    expect(inbox.at(-1)).toMatchObject({ t: 'skillError', reason: 'obstructed' });
+    expect(a.bag).toEqual(before);
+    expect(a.skillCooldowns.taunt).toBeUndefined();
+    expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(true);
+    sim.tick();
+    const paths = world['ai'].pathfinds;
+    sim.runMs(2000);
+    expect(world['ai'].pathfinds).toBe(paths);
+  });
+
+  it.each(['断线', '超距', '进村', '死亡'])('嘲讽者%s，下一 tick 解除强制并转向其他玩家', reason => {
+    const { world, monster, players: [a,b], sim } = setup();
+    hit(world, a, monster, 10, sim.now);
+    world.setTarget(b.id, monster.id);
+    world.useSkill(b.id, 'taunt', sim.now);
+    sim.tick();
+    expect(monster.targetId).toBe(b.id);
+    if (reason === '断线') { b.lastPvpAt = sim.now; world.disconnect(b.id, sim.now); }
+    if (reason === '超距') b.x = monster.x + 17;
+    if (reason === '进村') Object.assign(b, { x: 128.5, z: 128.5 });
+    if (reason === '死亡') hit(world, monster, b, 500, sim.now);
+    sim.tick();
+    expect(monster.tauntBy).toBeNull();
+    expect(monster.targetId).toBe(a.id);
+    expect(monster.threat.has(b.id)).toBe(false);
+  });
+
   it('冷却 12 秒，巨龙免疫，没有目标或在安全区里都不能用', () => {
     const { world, sim, monster, players, messages } = setup(1);
     const [a] = players;
@@ -236,7 +303,45 @@ describe('嘲讽', () => {
 });
 
 describe('掉落与奖励', () => {
-  it('精锐名单加上仇恨占比达标的人，归属队伍按队伍仇恨总和决定分配模式', () => {
+  it.each([
+    ['mage', '在线', 'moonveil_head'],
+    ['mage', '离场', 'moonveil_head'],
+    ['mage', '重登', 'moonveil_head'],
+    ['adventurer', '离场', 'oathkeeper_head'],
+  ] as const)('精锐最高伤害者为 %s，%s时仍按其职业选套装', (classId, state, item) => {
+    // 固定命中套装第一个部位，排除法师专属武器的独立判定。
+    const world = new World(map, () => .99, undefined, undefined, undefined, undefined, undefined, undefined,
+      () => 0, undefined, () => 1);
+    const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
+    const join = (id: number, role: 'mage' | 'adventurer') => world['players'].get(world.join('队员' + id,
+      { send() {} }, 0, { x: 101, z: 100.5 }, undefined, {}, null, { characterId: id, classId: role,
+        xp: totalXpForLevel(25), faction: 'stonewatch', appearance: defaultAppearance('male') }))!;
+    const lead = join(1, classId), other = join(2, 'mage');
+    hit(world, lead, m, Math.floor(m.hp * .6), 1000);
+    hit(world, other, m, 1, 1000);
+    if (state !== '在线') {
+      world.disconnect(lead.id, 1020);
+      world.leave(lead.id);
+    }
+    if (state === '重登') join(1, classId);
+    world.tick(1050);
+    hit(world, other, m, m.hp, 1100);
+    const gear = [...world['drops'].values()].find(d => d.item !== 'gold');
+    expect(gear).toMatchObject({ item, partyEligibleIds: [1, 2] });
+  });
+
+  it('精锐最后一点血时旁人仅嘲讽不进名单', () => {
+    const { world, players: [a, b], sim } = setup();
+    const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
+    hit(world, a, m, m.hp - 1, sim.now);
+    world.setTarget(b.id, m.id);
+    expect(world.useSkill(b.id, 'taunt', sim.now)).toBe(true);
+    hit(world, a, m, 1, sim.now);
+    const gold = [...world['drops'].values()].find(d => d.item === 'gold')!;
+    expect(gold.partyEligibleIds).toEqual([a.characterId]);
+  });
+
+  it('精锐名单加上贡献达标的人，归属队伍按队伍贡献总和决定分配模式', () => {
     const { world, players, messages } = setup(4);
     const [a, b, c, d] = players;
     const party = (leader: Player, mate: Player, mateInbox: ServerMsg[]): void => {
@@ -247,69 +352,115 @@ describe('掉落与奖励', () => {
     };
     party(a, b, messages[1]!);
     party(c, d, messages[3]!);
-    const threat = {
-      table: new Map([[a.id, { threat: 10, lastAt: 1000 }], [b.id, { threat: 10, lastAt: 1000 }],
-        [c.id, { threat: 100, lastAt: 1000 }], [d.id, { threat: 100, lastAt: 1000 }]]),
-      characterIds: new Map([[a.id, a.characterId], [b.id, b.characterId], [c.id, c.characterId], [d.id, d.characterId]]),
-    };
     const kill = (): void => {
-      const monster = world['monstersById'].get(world.spawnMonster(100.5, 100.5))!;
-      monster.contributions.set(a.id, { damage: monster.maxHp, lastAt: 1000 });
-      Object.assign(monster, { elite: true });
-      world['dropLoot'](monster, 1000, threat);
+      const monster = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
+      const hp = monster.maxHp;
+      hit(world, a, monster, Math.ceil(hp * .4), 1000);
+      hit(world, c, monster, Math.ceil(hp * .3), 1000);
+      hit(world, d, monster, monster.hp, 1000);
     };
     const gold = (): { partyEligibleIds?: readonly number[]; reservedFor?: { characterId: number; until: number } } =>
       [...world['drops'].values()].filter(drop => drop.item === 'gold').at(-1)!;
     kill();
-    // 击杀者和队友在名单里；另两个人仇恨占比 45%，也达标。
+    // 击杀者和队友在名单里；另两个人贡献约 30%，也达标。
     expect(gold().partyEligibleIds).toEqual([a.characterId, b.characterId, c.characterId, d.characterId]);
-    // 归属队伍是仇恨总和 200 的那一队，按它的随机分配抽归属人。
+    // 归属队伍是贡献合计约 60% 的那一队，按它的随机分配抽归属人。
     expect(gold().reservedFor).toEqual({ characterId: c.characterId, until: 1000 + LOOT_RESERVE_MS });
     world.party(c.id, { t: 'lootMode', mode: 'free' }, 0);
     kill();
     expect(gold().reservedFor).toBeUndefined();
   });
 
-  it('冻结快照与怪物身上的表脱钩', () => {
-    const { world, monster, players } = setup(1);
-    const [a] = players;
-    hit(world, a, monster, 10, 1000);
-    const snapshot = freezeThreat(monster, id => world['players'].get(id));
-    monster.threat.get(a.id)!.threat = 999;
-    monster.threat.clear();
-    expect(snapshot.table.get(a.id)).toEqual({ threat: 10, lastAt: 1000 });
-    expect(snapshot.characterIds.get(a.id)).toBe(a.characterId);
+  it('未参战不计承伤，实际承伤按单人 10% 封顶，冻结后不受清空和其他战斗影响', () => {
+    const scores = new BattleContributions();
+    scores.take(3, 50, 1000);
+    scores.taunt(4);
+    scores.taunt(2);
+    scores.take(2, 200, 1000);
+    scores.hit(1, 100, 999, { classId: 'mage' });
+    const { active, total } = scores.freeze(1000, 61000);
+    scores.clear();
+    expect(total).toBe(200);
+    expect([...active.values()]).toEqual([expect.objectContaining({ characterId: 2, score: 100, damage: 0 })]);
+    expect(scores.freeze(1000, 61000).total).toBe(0);
   });
 
-  it('巨龙：只靠仇恨也能达标，仇恨第一名额外 +1 龙心余烬，结算后改快照不影响结果', () => {
-    const now = 80_000;
-    const snapshot = (entries: [number, number, number][]): { table: Map<number, { threat: number; lastAt: number }>; characterIds: Map<number, number> } =>
-      ({ table: new Map(entries.map(([playerId, threat]) => [playerId, { threat, lastAt: now }])),
-        characterIds: new Map(entries.map(([playerId, , characterId]) => [playerId, characterId])) });
-    const fight = (threat: ReturnType<typeof snapshot>) => {
-      const dragon = new DragonChallenge('test');
-      dragon.awaken(20);
-      dragon.hit(1, 800, now, false);
-      dragon.hit(2, 10, now, false);
-      return dragon.finish(now, () => .5, () => false, 0, threat);
-    };
-    // 第 2 名伤害不到 1%，但仇恨占比 90% 达标；仇恨第一名也是他。
-    const battle = fight(snapshot([[11, 100, 1], [12, 900, 2]]));
-    expect(battle.rewards.map(r => [r.characterId, r.embers])).toEqual([[1, 1], [2, 2]]);
+  it('承伤按减伤前普攻计，满盾同样有效，免伤、范围技能和旁观者不计', () => {
+    const { world, players: [a, b], sim } = setup();
+    const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
+    world.setTarget(a.id, m.id);
+    world.useSkill(a.id, 'taunt', sim.now);
+    sim.tick();
+    a.guardUntil = a.shieldUntil = 5000;
+    a.shieldAmount = 100;
+    hit(world, m, a, 25, sim.now);
+    expect(a.hp).toBe(a.maxHp);
+    world['dealDamage'](m, a, 10, sim.now, undefined, {}, 'ground');
+    hit(world, m, b, 8, sim.now);
+    a.dodgeUntil = 5000;
+    hit(world, m, a, 10, sim.now);
+    expect(m.rewards!.freeze(m.maxHp, sim.now).total).toBe(25);
+    hit(world, b, m, m.hp, sim.now);
+    expect([...world['drops'].values()].find(d => d.item === 'gold')!.partyEligibleIds)
+      .toEqual([b.characterId, a.characterId]);
+    expect(m.rewards!.freeze(m.maxHp, sim.now).total).toBe(0);
+  });
+
+  it('巨龙最后一击只打掉 1 点，即便前排离线也不能独占贡献', () => {
+    const dragon = new DragonChallenge('test');
+    dragon.awaken(20);
+    dragon.hit(1, 77999, 1000, false);
+    dragon.leave(1, true);
+    dragon.hit(2, 1, 1001, false);
+    const battle = dragon.finish(1001, () => .5, () => false, 0);
+    expect(battle.rewards.map(r => [r.characterId, r.embers])).toEqual([[1, 2]]);
+    expect(battle.candidates.map(c => c.characterId)).toEqual([1]);
+  });
+
+  it('巨龙有效承伤可使低输出者达标，额外余烬按贡献及永久编号冻结', () => {
+    const dragon = new DragonChallenge('test');
+    dragon.awaken(20);
+    dragon.hit(2, 40, 1000, false);
+    dragon.contributions.take(2, 6000, 1001);
+    dragon.hit(1, 6040, 1000, false);
+    dragon.hit(3, 65920, 999, false);
+    const battle = dragon.finish(61000, () => .5, () => false, 0);
+    expect(battle.rewards.map(r => [r.characterId, r.embers])).toEqual([[2, 1], [1, 2]]);
+    dragon.hit(2, 100, 62000, false);
     expect(battle.candidates).toEqual([
-      { characterId: 1, damage: 800, threat: 100 }, { characterId: 2, damage: 10, threat: 900 },
+      { characterId: 2, damage: 40, score: 6040 }, { characterId: 1, damage: 6040, score: 6040 },
     ]);
-    // 平局取实体编号小者。
-    expect(fight(snapshot([[12, 200, 2], [11, 200, 1]])).rewards.map(r => r.embers)).toEqual([2, 1]);
-    // 结算之后再改快照，已经定下的结果不变。
-    const frozen = snapshot([[11, 100, 1], [12, 900, 2]]);
-    const settled = fight(frozen);
-    frozen.table.get(12)!.threat = 1;
-    expect(settled.rewards.map(r => r.embers)).toEqual([1, 2]);
   });
 });
 
 describe('客户端同步', () => {
+  it('多人共享一轮计算，10 对 15 不误报，满足 16 点和最短间隔后仅最高者预警', () => {
+    const { world, monster, players, messages, sim } = setup(4);
+    const [a, b, c, d] = players;
+    for (const p of players) world.setTarget(p.id, monster.id, 1, false, true);
+    hit(world, a, monster, 10, sim.now);
+    hit(world, b, monster, 15, sim.now);
+    hit(world, c, monster, 15, sim.now);
+    hit(world, d, monster, 11, sim.now);
+    world['sendThreatStates'](sim.now);
+    expect(world.stats).toMatchObject({ threatSyncRecipients: 4, threatSyncMonsters: 1 });
+    const state = (i: number) => messages[i]!.filter(m => m.t === 'threatState').at(-1)!;
+    expect(state(1).you).toMatchObject({ danger: 15/16, warning: false });
+    expect(state(1).top.map(e => e.playerId)).toEqual([b.id, c.id, d.id]);
+    hit(world, b, monster, 1, sim.now);
+    hit(world, c, monster, 1, sim.now);
+    world['sendThreatStates'](sim.now + 1499);
+    expect(state(1).you!.warning).toBe(false);
+    world['sendThreatStates'](sim.now + 1500);
+    expect(state(1).you).toMatchObject({ danger: 1, warning: true });
+    expect(state(2).you!.warning).toBe(false);
+    world.useSkill(a.id, 'taunt', sim.now);
+    hit(world, b, monster, 100, sim.now);
+    world['sendThreatStates'](sim.now + 1600);
+    expect(state(1).tauntUntil).toBe(sim.now + TAUNT_MS);
+    expect(state(1).you!.warning).toBe(false);
+  });
+
   it('选中交战中的怪物时每 0.5 秒收到一次 threatState，只发给选中它的人', () => {
     const { world, sim, monster, players, messages } = setup(2);
     const [a, b] = players;
@@ -320,8 +471,33 @@ describe('客户端同步', () => {
     const states = messages[0]!.filter(m => m.t === 'threatState');
     expect(states.length).toBeGreaterThan(0);
     expect(states[0]).toEqual({ t: 'threatState', id: monster.id, targetId: a.id,
-      top: [{ playerId: a.id, share: 0.75 }, { playerId: b.id, share: 0.25 }],
-      you: { threat: 30, share: 0.75 } });
+      tauntUntil: 0, top: [{ playerId: a.id, share: 0.75 }, { playerId: b.id, share: 0.25 }],
+      you: { threat: 30, share: 0.75, danger: 1, warning: false } });
     expect(messages[1]!.some(m => m.t === 'threatState')).toBe(false);
+  });
+});
+
+describe('巨龙目标', () => {
+  it('近处战士承担普攻，吐息锁定 13.5 米外的高仇恨玩家，断线后不再选中', () => {
+    const { world, sim } = setup(0);
+    const dragon = world['monstersById'].get(world.spawnWorldBoss({ defeats: 0, defeatedAt: null }, sim.now, 20)!)!;
+    const join = (offset: number) => world['players'].get(world.join('队员' + offset, { send() {} }, sim.now,
+      { x: dragon.x + offset, z: dragon.z }))!;
+    const near = join(-2), far = join(13.5);
+    hit(world, far, dragon, 100, sim.now);
+    hit(world, near, dragon, 10, sim.now);
+    sim.tick();
+    expect(near.hp).toBeLessThan(near.maxHp);
+    expect(dragon.targetId).toBe(near.id);
+    dragon.nextBossSkillAt = sim.now;
+    sim.tick();
+    expect(dragon.bossCast?.yaw).toBeCloseTo(Math.PI / 2);
+    sim.runMs(1200);
+    expect(far.hp).toBeLessThan(far.maxHp);
+    near.lastPvpAt = sim.now;
+    world.disconnect(near.id, sim.now);
+    sim.tick();
+    expect(dragon.targetId).toBe(0);
+    expect(dragon.hp).toBe(dragon.maxHp - 110);
   });
 });

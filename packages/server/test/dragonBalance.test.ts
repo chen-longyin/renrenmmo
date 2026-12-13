@@ -82,3 +82,37 @@ it('3 名 22 级中期角色在狂暴后仍能持续削减巨龙生命', () => {
   expect(hpBeforeEnrage).toBeGreaterThan(0);
   expect(world.getMonster(bossId)!.hp).toBeLessThan(hpBeforeEnrage);
 });
+
+it.each(['混合', '纯远程'])('%s队伍持续输出时，巨龙对近战普攻、对远处主力预警吐息', kind => {
+  const world = new World(map, () => .4, undefined, undefined, undefined, undefined, () => 1);
+  const bossId = world.spawnWorldBoss({ defeats: 0, defeatedAt: null }, 0, 22)!;
+  const boss = world['monstersById'].get(bossId)!;
+  function join(index: number, offset: number, melee = false) {
+    const id = world.join('队员' + index, { send() {} }, 0, { x: boss.x + offset, z: boss.z }, undefined,
+      { greater_potion: 10 }, null, { characterId: 100 + index, faction: 'stonewatch', appearance: defaultAppearance('male'),
+        xp: totalXpForLevel(22), classId: melee ? 'adventurer' : 'mage',
+        equipment: melee ? gear : { mainHand: 'mage_staff_4' } });
+    world.setTarget(id, bossId);
+    return id;
+  }
+  const mage = join(1, 13.5), ally = join(2, 10);
+  const tank = kind === '混合' ? join(3, -2, true) : 0;
+  const full = world.getPlayer(mage)!.hp;
+  // 让远程先建立仇恨，近战即使仇恨较低也必须承担近身普攻。
+  if (tank) world.setTarget(tank, 0);
+  for (let t = TICK_MS; t <= 10000; t += TICK_MS) {
+    if (t === 8000 && tank) world.setTarget(tank, bossId);
+    if (tank && world.getPlayer(tank)!.hp < 95) world.useItem(tank, 'greater_potion', t);
+    world.tick(t);
+  }
+  expect(boss.targetId).toBe(tank);
+  expect(boss.threat.get(mage)!.threat).toBeGreaterThan(1);
+  expect(world.getPlayer(mage)!.hp).toBe(full);
+  if (tank) expect(world.getPlayer(tank)!.hp).toBeLessThan(full);
+  expect(boss.bossCast).toMatchObject({ skill: 'breath', resolvesAt: 11200 });
+  expect(boss.bossCast!.yaw).toBeCloseTo(Math.PI / 2);
+  expect(world.useSkill(ally, 'dodge', 11100, { x: -1, z: 0 })).toBe(true);
+  world.tick(11200);
+  expect(world.getPlayer(mage)!.hp).toBeLessThan(full);
+  expect(world.getPlayer(ally)!.hp).toBe(full);
+});

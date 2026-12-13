@@ -33,7 +33,7 @@ describe('装备掉落不再带词条', () => {
   it('掉落的装备不带词条，词条只来自符文', () => {
     const w = world(() => 0);
     const id = w.spawnMonster(100.5, 100.5, 'slime', 4);
-    w['dropLoot'](w['monsters'].find((m) => m.id === id)!, 0, { table: new Map(), characterIds: new Map() });
+    w['dropLoot'](w['monsters'].find((m) => m.id === id)!, 0);
     const equipment = [...w['drops'].values()].filter((drop) => ITEMS[drop.item].slot);
     expect(equipment.length).toBeGreaterThan(0);
     for (const drop of equipment) expect(drop.affixes).toBeUndefined();
@@ -94,15 +94,29 @@ describe('吸血与反甲', () => {
     expect(player.hp).toBe(58);
   });
 
-  it('PvP 中吸血减半', () => {
+  it('PvP 中吸血减半，实际回血也不影响正在交战的怪物', () => {
     const w = world();
     const attackerId = w.join('攻击者', conn(), 0, { x: 80.5, z: 80.5 }, 50, {}, null,
       profile(1, 0, { equipment: { mainHand: 'axe_5' }, equipmentAffixes: { mainHand: [{ kind: 'lifesteal', tier: 3 }] } }));
     const victimId = w.join('受击者', conn(), 0, { x: 82.5, z: 80.5 }, 100, {}, null,
       { ...profile(2), faction: 'tidebound' as const });
     const attacker = w['players'].get(attackerId)!;
+    const m = w['monstersById'].get(w.spawnMonster(81, 81, 'demon', 20))!;
+    w['dealDamage'](attacker, m, 1, 0);
+    const before = m.threat.get(attackerId)!.threat;
     w['dealDamage'](attacker, w['players'].get(victimId)!, 100, 0);
     expect(attacker.hp).toBe(52);
+    expect(m.threat.get(attackerId)!.threat).toBe(before);
+  });
+
+  it('倒地时触发的反甲保留伤害贡献，不重新写入已清掉的仇恨', () => {
+    const { w, player } = setup({ chest: 'plate_chest_4' }, { chest: [{ kind: 'thorns', tier: 3 }] }, 1);
+    const m = w['monstersById'].get(w.spawnMonster(101, 101, 'demon', 20, undefined, true))!;
+    w['dealDamage'](player, m, 10, 0);
+    w['dealDamage'](m, player, 50, 100);
+    expect(player.dead).toBe(true);
+    expect(m.rewards!.freeze(m.maxHp, 100).active.get(player.characterId)?.damage).toBe(14);
+    expect(m.threat.has(player.id)).toBe(false);
   });
 
   it('反甲只对近战生效，反弹减伤前伤害并让攻击者破甲 2 秒，坚守翻倍', () => {

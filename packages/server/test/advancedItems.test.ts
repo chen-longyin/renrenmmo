@@ -62,7 +62,7 @@ describe('30 级补给与怪物掉落', () => {
     expect(EQUIPMENT_DROP_POOLS[1]).not.toContain('pistol_1');
     const world = new World(emptyMap(), () => 0);
     const id = world.spawnMonster(50.5, 52.5, 'slime', 4);
-    world['dropLoot'](world['monsters'].find(m => m.id === id)!, 0, { table: new Map(), characterIds: new Map() });
+    world['dropLoot'](world['monsters'].find(m => m.id === id)!, 0);
     const equipment = [...world['drops'].values()].map(drop => drop.item).filter(item => ITEMS[item].slot);
     expect(equipment.length).toBeGreaterThan(0);
     for (const item of equipment)

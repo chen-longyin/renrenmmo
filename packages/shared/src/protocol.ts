@@ -274,6 +274,15 @@ export type ClientMsg =
   | { t: 'sell'; item: ItemId; count: number; index?: number; expectedEnhance?: number }
   | { t: 'ping'; c: number };
 
+export interface ThreatOwn {
+  threat: number;
+  share: number;
+  /** 个人仇恨距普攻换目标门槛的比例，满格为 1。 */
+  danger: number;
+  /** 同时满足门槛、排名、换人间隔，且未被嘲讽或位移锁住。 */
+  warning: boolean;
+}
+
 export type ServerMsg =
   | { t: 'duelState'; state: DuelState }
   | { t: 'duelError'; reason: DuelErrorReason }
@@ -290,11 +299,11 @@ export type ServerMsg =
   | { t: 'reloadPose'; id: number; until: number | null; completed?: true }
   | { t: 'restPose'; id: number; at: Point | null }
   | { t: 'combatTarget'; id: number; targetId: number }
-  /** 怪物的攻击目标变了；可靠投递，targetId 为 null 表示它已经脱战。 */
+  /** 怪物的攻击目标变了；可靠投递，targetId 为 null 表示当前没有普攻目标。 */
   | { t: 'monsterTarget'; id: number; targetId: number | null }
   /** 选中怪物的仇恨概况；不可靠，只发给当前选中它的玩家。 */
   | { t: 'threatState'; id: number; targetId: number | null;
-      top: { playerId: number; share: number }[]; you: { threat: number; share: number } | null }
+      tauntUntil: number; top: { playerId: number; share: number }[]; you: ThreatOwn | null }
   | { t: 'chests'; states: ChestState[] }
   | { t: 'interaction'; state: InteractionState | null }
   | { t: 'interactionError'; reason: InteractionError }
@@ -622,7 +631,8 @@ function readServerMsg(value: unknown): ServerMsg | null {
       ? { t: 'monsterTarget', id: m.id as number, targetId: m.targetId as number | null } : null;
   }
   if (m.t === 'threatState') {
-    if (!isEntityId(m.id) || !(m.targetId === null || isEntityId(m.targetId)) || !Array.isArray(m.top)) return null;
+    if (!isEntityId(m.id) || !(m.targetId === null || isEntityId(m.targetId)) || !Array.isArray(m.top) ||
+      typeof m.tauntUntil !== 'number' || !Number.isFinite(m.tauntUntil) || m.tauntUntil < 0) return null;
     const top = m.top.slice(0, THREAT_STATE_TOP).map(entry => {
       const { playerId, share } = (entry ?? {}) as { playerId?: unknown; share?: unknown };
       return isEntityId(playerId) && isShare(share) ? { playerId, share } : null;
@@ -631,7 +641,7 @@ function readServerMsg(value: unknown): ServerMsg | null {
     const you = m.you === null ? null : readThreatOwn(m.you);
     if (m.you !== null && !you) return null;
     return { t: 'threatState', id: m.id as number, targetId: m.targetId as number | null,
-      top: top as { playerId: number; share: number }[], you };
+      tauntUntil: m.tauntUntil, top: top as { playerId: number; share: number }[], you };
   }
   if (m.t === 'enhanceResult') {
     return isBagIndex(m.index) && isItemId(m.item) && typeof m.from === 'number' && typeof m.to === 'number' &&
@@ -648,11 +658,12 @@ function readServerMsg(value: unknown): ServerMsg | null {
   return value as ServerMsg;
 }
 
-function readThreatOwn(value: unknown): { threat: number; share: number } | null {
+function readThreatOwn(value: unknown): ThreatOwn | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { threat, share } = value as { threat?: unknown; share?: unknown };
-  return typeof threat === 'number' && Number.isFinite(threat) && threat >= 0 && isShare(share)
-    ? { threat, share } : null;
+  const { threat, share, danger, warning } = value as Partial<ThreatOwn>;
+  return typeof threat === 'number' && Number.isFinite(threat) && threat >= 0 && isShare(share) &&
+    isShare(danger) && typeof warning === 'boolean' && (!warning || danger === 1)
+    ? { threat, share, danger, warning } : null;
 }
 
 function isEntityId(value: unknown): value is number {

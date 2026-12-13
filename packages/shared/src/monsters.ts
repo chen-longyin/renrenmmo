@@ -70,7 +70,7 @@ export const ANCIENT_DRAGON = {
   enrageMs: 6 * 60_000, enrageMultiplier: 2,
   /** 仇恨范围内连续这么久没有有效目标，才回满血并清空本场贡献。 */
   resetMs: 30_000,
-  breath: { warningMs: 1_200, range: 12, halfAngle: Math.PI / 6 },
+  breath: { warningMs: 1_200, range: 14, halfAngle: Math.PI / 6 },
   slam: { warningMs: 1_500, radius: 4 },
   reward: {
     contributionRatio: 0.01, xp: 250, goldMin: 100, goldMax: 160, sigils: 6,
