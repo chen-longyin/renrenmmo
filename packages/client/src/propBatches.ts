@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PACKED_OCCLUSION } from './surfaceDetails';
 import { deinterleaveGeometry, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export interface Decoration {
@@ -15,7 +16,9 @@ function trimKey(m: THREE.Material | THREE.Material[]): string | undefined {
   if (!(m instanceof THREE.MeshStandardMaterial)) return;
   const { map, normalMap, roughnessMap } = m;
   if (!map || !normalMap || !roughnessMap || roughnessMap !== m.metalnessMap ||
-      m.normalMapType !== THREE.TangentSpaceNormalMap || m.transparent || m.aoMap || m.alphaTest ||
+      m.normalMapType !== THREE.TangentSpaceNormalMap || m.transparent || m.alphaTest ||
+      (m.aoMap && (m.aoMap !== roughnessMap || m.aoMapIntensity !== PACKED_OCCLUSION)) ||
+      roughnessMap.colorSpace !== THREE.NoColorSpace || roughnessMap.channel !== 0 ||
       m.color.getHex() !== 0xffffff || m.roughness !== 1 || m.side !== THREE.DoubleSide) return;
   return TRIMS.find(name => {
     const prefix = 'T_Trim_' + name;
@@ -38,6 +41,8 @@ function materialGroup(mesh: THREE.Mesh): string {
 /** 每套贴图用三个采样器，最多 12 个，给环境反射和阴影留出 WebGL 2 纹理单元。 */
 function trimMaterial(layers: THREE.MeshStandardMaterial[]): THREE.MeshStandardMaterial {
   const material = layers[0].clone();
+  // 合批已读取每层的 ORM。禁用默认 aoMap 采样，否则所有层会再乘一次第一层的遮蔽。
+  material.aoMap = null;
   material.vertexColors = true;
   material.customProgramCacheKey = () => 'scene-props-' + layers.length;
   material.onBeforeCompile = shader => {
@@ -69,6 +74,7 @@ function trimMaterial(layers: THREE.MeshStandardMaterial[]): THREE.MeshStandardM
       .replace('#include <map_fragment>', sample)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * propORM.g;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * propORM.b;')
+      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= mix(1.0, propORM.r, ${PACKED_OCCLUSION});`)
       .replace('#include <normal_fragment_maps>', `
         vec3 mapN = propNormal * 2.0 - 1.0;
         mapN.xy *= normalScale;

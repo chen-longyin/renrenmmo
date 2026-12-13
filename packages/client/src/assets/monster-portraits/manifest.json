@@ -6,7 +6,7 @@
   "sourceFiles": [
     {
       "file": "tools/models/package.json",
-      "sha256": "6b2be26af9ad0d3e28b356c79d4c69a64cc1ff1a0bf248973bd048cb188fa4e9"
+      "sha256": "9e06cc0860458c120f26556023c81ac3634c93c2f1bb0d73dfca905d4cd133a4"
     },
     {
       "file": "tools/models/build-portraits.mjs",
@@ -26,7 +26,7 @@
     },
     {
       "file": "packages/client/src/daylight.ts",
-      "sha256": "dcc5d6e8d37ebe09731da82c4c86ae8f61646c18cce942267494ca708991cfec"
+      "sha256": "e1f5ace1507cb92fa31d03c4d6d5ad44fb5103faf59459135912dd2f2b1d1e79"
     },
     {
       "file": "packages/client/src/creatureLooks.ts",

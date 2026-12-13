@@ -181,6 +181,7 @@ export class InteractionView {
           return;
         }
         this.reflections.lightItem(gltf.scene);
+        this.reflections.surfaces.prepareScenery(gltf.scene);
         const create = (
           name: string,
           height: number,

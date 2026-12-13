@@ -11,6 +11,7 @@
     "build:items": "node build-items.mjs",
     "build:nature": "node build-nature.mjs",
     "build:outfits": "node build-outfits.mjs",
+    "build:surfaces": "node build-surfaces.mjs",
     "build:weapons": "node build-weapons.mjs",
     "build:props": "node build-props.mjs",
     "build:portraits": "node build-portraits.mjs",

@@ -1,0 +1,167 @@
+{
+  "license": "CC0-1.0",
+  "sources": [
+    {
+      "source": "服装/部件/男/骑士/Male_Knight_Body_Armor.glb",
+      "sha256": "013f526767b734646fc87ca29128ac9e7b92bef717f2a548ea4e5fccd9c6f42b"
+    },
+    {
+      "source": "服装/部件/男/游侠/Male_Ranger_Body.glb",
+      "sha256": "5718577ba43d82eee6fec1f355ab4a3e2fe9f8709433f1cd2e4478c27087f7c4"
+    },
+    {
+      "source": "服装/部件/男/法师/Male_Wizard_Body.glb",
+      "sha256": "c4371e795b70729e04ed964bdde6e6da0f92e066ce5c33535b32d738194bc155"
+    },
+    {
+      "source": "服装/部件/男/平民/Male_Peasant_Body.glb",
+      "sha256": "4819f7ec098803e3a710cbb51af35e19d1452380a98e9ed4690c790242eb0719"
+    },
+    {
+      "source": "人物/体型/Regular_Male_FullBody.glb",
+      "sha256": "344d7fa902915e986ea95d38dc972bfda87da300b351656684ff5b5746665645"
+    },
+    {
+      "source": "人物/体型/Regular_Female_FullBody.glb",
+      "sha256": "0b25557938c63a18f407b79ad077192a1bc57351c2b8429ef559023becbcc2e9"
+    },
+    {
+      "source": "人物/体型/Superhero_Male_FullBody.glb",
+      "sha256": "23c373996e3ac6609492c3a9e1e5870e73b38f6d94afc246afe86cd6e13d2a66"
+    },
+    {
+      "source": "人物/体型/Superhero_Female_FullBody.glb",
+      "sha256": "83a31be9de914d7229f6c77f886cb246a2708536f8634032f3c6008ccad57099"
+    },
+    {
+      "source": "人物/体型/Teen_Male_FullBody.glb",
+      "sha256": "b225ef104a01c12034d352a2243df8b03cc10701ce0f9a3fe35697dd7d64f246"
+    },
+    {
+      "source": "人物/体型/Teen_Female_FullBody.glb",
+      "sha256": "72957915b5ee97c6c6625c9c37168f92071e3592335bfc0e74c6b50fabcb55c5"
+    }
+  ],
+  "files": {
+    "T_Knight_BaseColor.webp": {
+      "size": 1024,
+      "bytes": 168864,
+      "sha256": "e4fbac773322a7b73a50e86c972180bbc59c7551f6a65739d760a3e9a0466dc9"
+    },
+    "T_Knight_Normal.webp": {
+      "size": 1024,
+      "bytes": 189270,
+      "sha256": "84a66a0229d665b31605e0f7157e04d6be702d68eaf032769741875377d0d373"
+    },
+    "T_Knight_ORM.webp": {
+      "size": 1024,
+      "bytes": 135588,
+      "sha256": "226f3bd2760ce8b55b814505c2a334f981ab1381f8f8ce4003f8f7617fdc3315"
+    },
+    "T_Ranger_BaseColor.webp": {
+      "size": 1024,
+      "bytes": 79770,
+      "sha256": "a28b8f0b27d6bd3726f919f32565512cb31cd57d4479f0f54340138f5ce4e467"
+    },
+    "T_Ranger_Normal.webp": {
+      "size": 1024,
+      "bytes": 133918,
+      "sha256": "8ab50a859fd1a489a44aed10609190bc8b170b4629d1d1f39f909b9203e4efe5"
+    },
+    "T_Ranger_ORM.webp": {
+      "size": 1024,
+      "bytes": 78702,
+      "sha256": "18507efca75a93740e1151470a97b8b6aedbfb68da6ed3cc20e6ef954bbdd5b3"
+    },
+    "T_Wizard_BaseColor.webp": {
+      "size": 1024,
+      "bytes": 95302,
+      "sha256": "cbc8fb7fb271e992d4386b1a34b732b590e8b1104f86d841bf11b31ee39a7200"
+    },
+    "T_Wizard_Normal.webp": {
+      "size": 1024,
+      "bytes": 122510,
+      "sha256": "8c502f326a15e34cd1bdd20476ebc8468b9356a967de61ff6750a8c09fc45af0"
+    },
+    "T_Wizard_ORM.webp": {
+      "size": 1024,
+      "bytes": 110452,
+      "sha256": "71b3a44b9bec252a189c5358558f057fef3ada2aae26e03b6a9dee5344bd4887"
+    },
+    "T_Peasant_BaseColor.webp": {
+      "size": 1024,
+      "bytes": 57042,
+      "sha256": "1500634e1eb3d0901408c96f5aaf4a0635bf0eb9f798562eeeb92b13c90d96ea"
+    },
+    "T_Peasant_Normal.webp": {
+      "size": 1024,
+      "bytes": 119654,
+      "sha256": "1ab179fe3724f6ed7ab766194860a4a5e1938dee5844ef22d4be9c69109ba56b"
+    },
+    "T_Peasant_ORM.webp": {
+      "size": 1024,
+      "bytes": 65716,
+      "sha256": "493cc0834442d9b435dc1fb66148868ca138b497307a043ac8dd7f8aab0a0ad9"
+    },
+    "skin_regular_male_Normal.webp": {
+      "size": 512,
+      "bytes": 31488,
+      "sha256": "8d9bbc1b9e963cdeaf88e84707f3b14329d95283573ca169de363a00216b6eca"
+    },
+    "skin_regular_male_ORM.webp": {
+      "size": 512,
+      "bytes": 39812,
+      "sha256": "6e329e6d9bee583ffeeedccafb1967045c235d933b90b696ffa100b50f1bf2fe"
+    },
+    "skin_regular_female_Normal.webp": {
+      "size": 512,
+      "bytes": 29122,
+      "sha256": "fffc4cacbd5a80064a449a37ee6a5b6b5a0edd80847cc30af06a12704afd8e06"
+    },
+    "skin_regular_female_ORM.webp": {
+      "size": 512,
+      "bytes": 43552,
+      "sha256": "8ee95cab82d59943f3e650110c387075b6d8f40be4c5e1451b1c3d70692cfba6"
+    },
+    "skin_superhero_male_Normal.webp": {
+      "size": 512,
+      "bytes": 38748,
+      "sha256": "250759f3277eab917fb5131b75bee1f9cb0ab7e8acc318935506ce17e617b1cc"
+    },
+    "skin_superhero_male_ORM.webp": {
+      "size": 512,
+      "bytes": 39904,
+      "sha256": "36a89aad5827a7d6e47d68fb4d1415c303c6c2d60e0fd5159d5a11386c39dad2"
+    },
+    "skin_superhero_female_Normal.webp": {
+      "size": 512,
+      "bytes": 28284,
+      "sha256": "04aa1d317c337ce8f7eae1e826c19fb43ebb11099e153e813fe29ae4db935230"
+    },
+    "skin_superhero_female_ORM.webp": {
+      "size": 512,
+      "bytes": 43350,
+      "sha256": "945d71b459292071d166d58c37110b5780e0d44fca89067ec338ae7c1d34cc10"
+    },
+    "skin_teen_male_Normal.webp": {
+      "size": 512,
+      "bytes": 29100,
+      "sha256": "dbcc7f917c97e92d3ba7d6c027091e91e5c8892ca5b28c0c94e8b16cf88d69a1"
+    },
+    "skin_teen_male_ORM.webp": {
+      "size": 512,
+      "bytes": 41014,
+      "sha256": "e95d8ed35b53779798e9857632b594f4bbc667bbd373a600a0a010516c9ed9c5"
+    },
+    "skin_teen_female_Normal.webp": {
+      "size": 512,
+      "bytes": 27272,
+      "sha256": "701da5a2526292553477cfef79d56ab8193749b12630e4d8da88f89f11135103"
+    },
+    "skin_teen_female_ORM.webp": {
+      "size": 512,
+      "bytes": 43512,
+      "sha256": "0a6d016e2401e84e8c1e566b59bc326168af77253ba68681e2c4051fbaaa049c"
+    }
+  }
+}

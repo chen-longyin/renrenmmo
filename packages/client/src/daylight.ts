@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SurfaceDetails, usePackedOcclusion } from './surfaceDetails';
 
 const WIDTH = 128;
 const HEIGHT = 64;
@@ -47,13 +48,19 @@ function createDaylightReflection(extensions: Pick<THREE.WebGLRenderer['extensio
 /** 地图只给角色和道具采样反射。装备和掉落物共用材质副本，试穿窗口仍能独立使用同一套素材。 */
 export class WorldReflections {
   readonly texture: THREE.DataTexture | null;
+  readonly surfaces: SurfaceDetails;
   private readonly items = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+  private readonly lit = new WeakSet<THREE.MeshStandardMaterial>();
 
-  constructor(extensions: Pick<THREE.WebGLRenderer['extensions'], 'has'>) {
+  constructor(extensions: Pick<THREE.WebGLRenderer['extensions'], 'has'>, anisotropy = 1,
+    private readonly studio = false) {
     this.texture = createDaylightReflection(extensions);
+    this.surfaces = new SurfaceDetails(anisotropy);
   }
 
   light(material: THREE.MeshStandardMaterial): void {
+    // 预览的 scene.environment 同时提供漫反射与镜面光，不能被地图的 envMap 覆盖。
+    if (this.studio && this.texture) return;
     if (!this.texture) {
       // 只有直射光时保留一部分漫反射，让背光的刀身和甲片仍能看清。
       material.metalness = Math.min(material.metalness, DIRECT_LIGHT_METALNESS);
@@ -64,15 +71,19 @@ export class WorldReflections {
   }
 
   lightItem(object: THREE.Object3D): void {
+    if (this.studio && this.texture) return;
     object.traverse(child => {
       const mesh = child as THREE.Mesh;
       const source = mesh.material as THREE.MeshStandardMaterial | undefined;
       if (!mesh.isMesh || !source?.isMeshStandardMaterial) return;
-      if (this.texture ? source.envMap === this.texture : source.metalness <= DIRECT_LIGHT_METALNESS) return;
+      if (this.lit.has(source)) return;
+      if (!this.texture && source.metalness <= DIRECT_LIGHT_METALNESS && !source.roughnessMap) return;
       let material = this.items.get(source);
       if (!material) {
         material = source.clone();
+        usePackedOcclusion(mesh.geometry, material);
         this.light(material);
+        this.lit.add(material);
         this.items.set(source, material);
       }
       mesh.material = material;
@@ -80,6 +91,7 @@ export class WorldReflections {
   }
 
   dispose(): void {
+    this.surfaces.dispose();
     for (const material of this.items.values()) material.dispose();
     this.items.clear();
     this.texture?.dispose();

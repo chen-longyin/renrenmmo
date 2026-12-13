@@ -1,0 +1,248 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { AVATAR_MODELS, BODY_TYPES, defaultAppearance } from '@mmo/shared';
+import { SurfaceDetails, usePackedOcclusion } from '../src/surfaceDetails';
+
+const geometry = new THREE.PlaneGeometry();
+const texture = (name: string) => Object.assign(new THREE.Texture(), { name });
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+function knight() {
+  const orm = texture('T_Knight_ORM');
+  return new THREE.MeshStandardMaterial({
+    map: texture('T_Knight_BaseColor'), normalMap: texture('T_Knight_Normal'),
+    roughnessMap: orm, metalnessMap: orm,
+  });
+}
+
+describe('角色与场景的精细材质', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('四套服装和六种体型的增强图可独立发布，尺寸、摘要和总预算符合清单', () => {
+    const root = new URL('../public/models/surfaces-v1/', import.meta.url);
+    const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
+    const expected = ['Knight', 'Wizard', 'Ranger', 'Peasant'].flatMap(style =>
+      ['BaseColor', 'Normal', 'ORM'].map(channel => 'T_' + style + '_' + channel + '.webp'));
+    for (const body of BODY_TYPES) for (const model of AVATAR_MODELS)
+      for (const channel of ['Normal', 'ORM']) expected.push(`skin_${body}_${model}_${channel}.webp`);
+    expect(Object.keys(manifest.files).sort()).toEqual(expected.sort());
+    let bytes = 0;
+    for (const file of expected) {
+      const data = readFileSync(new URL(file, root));
+      const size = file.startsWith('skin_') ? 512 : 1024;
+      expect(data.toString('ascii', 8, 16)).toBe('WEBPVP8 ');
+      expect(data.readUInt16LE(26) & 0x3fff).toBe(size);
+      expect(data.readUInt16LE(28) & 0x3fff).toBe(size);
+      expect(manifest.files[file]).toEqual({ bytes: data.length, size, sha256: createHash('sha256').update(data).digest('hex') });
+      bytes += data.length;
+    }
+    expect(bytes).toBeLessThan(2 * 1024 * 1024);
+  });
+
+  it('只在正确 UV 上使用线性 ORM，尊重已有遮蔽和普通粗糙度贴图', () => {
+    const material = knight(), map = material.roughnessMap!;
+    map.name = 'T_Regular_Male_Roughness';
+    usePackedOcclusion(geometry, material);
+    expect(material.aoMap).toBeNull();
+    map.name = 'Stone_ORM.png';
+    map.colorSpace = THREE.SRGBColorSpace;
+    usePackedOcclusion(geometry, material);
+    expect(material.aoMap).toBeNull();
+    map.colorSpace = THREE.NoColorSpace;
+    map.channel = 1;
+    usePackedOcclusion(geometry, material);
+    expect(material.aoMap).toBeNull();
+    map.channel = 0;
+    const authored = material.aoMap = new THREE.Texture();
+    usePackedOcclusion(geometry, material);
+    expect(material.aoMap).toBe(authored);
+    material.aoMap = null;
+    const surfaces = new SurfaceDetails(4);
+    surfaces.prepareScenery(new THREE.Mesh(geometry, material));
+    expect(material.aoMap).toBe(map);
+    expect(material.aoMapIntensity).toBe(.75);
+    surfaces.setHigh(true);
+    expect(material.map?.anisotropy).toBe(4);
+    surfaces.setHigh(false);
+    expect(map.anisotropy).toBe(2);
+    surfaces.dispose();
+  });
+
+  it('多件装备共用整套贴图，卸下一件不影响其他角色，降档还原 GLB 并释放纹理', async () => {
+    const load = vi.fn(async (_: string) => new THREE.Texture());
+    const surfaces = new SurfaceDetails(16, load);
+    const a = knight(), b = knight(), base = b.map, orm = b.roughnessMap;
+    surfaces.outfit(a, geometry);
+    surfaces.outfit(b, geometry);
+    expect(load).not.toHaveBeenCalled();
+    surfaces.setHigh(true);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(b.map).toBe(base);
+    await flush();
+    expect(a.map).toBe(b.map);
+    expect(b.map).not.toBe(base);
+    expect(b.map).toMatchObject({ flipY: false, anisotropy: 8, colorSpace: THREE.SRGBColorSpace });
+    expect(b.normalMap!.colorSpace).toBe(THREE.NoColorSpace);
+    expect(b.aoMap).toBe(b.metalnessMap);
+    const dispose = vi.spyOn(b.aoMap!, 'dispose');
+    a.dispose();
+    expect(dispose).not.toHaveBeenCalled();
+    surfaces.setHigh(false);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(b.map).toBe(base);
+    expect(b.aoMap).toBe(orm);
+    surfaces.setHigh(true);
+    await flush();
+    const last = vi.spyOn(b.map!, 'dispose');
+    b.dispose();
+    expect(last).toHaveBeenCalledOnce();
+    surfaces.dispose();
+  });
+
+  it('皮肤保持原有底色、肤色和切线朝向，换肤色不会被迟到的法线覆盖', async () => {
+    const load = vi.fn(async (_: string) => new THREE.Texture());
+    const surfaces = new SurfaceDetails(8, load);
+    const map = texture('Skin');
+    const material = new THREE.MeshStandardMaterial({ map, roughness: .5 });
+    material.normalScale.set(1, -1);
+    surfaces.setHigh(true);
+    surfaces.skin(material, defaultAppearance('female', 'teen'), geometry);
+    material.color.setHex(0xe3a272);
+    await flush();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(material.normalMap?.name).toBe('skin_teen_female_Normal');
+    expect(material.normalScale.toArray()).toEqual([.72, -.72]);
+    expect(material.roughnessMap).toBe(material.aoMap);
+    expect(material.metalnessMap).toBeNull();
+    expect(material.map).toBe(map);
+    expect(material.color.getHex()).toBe(0xe3a272);
+    surfaces.dispose();
+    expect(material.normalMap).toBeNull();
+    expect(material.normalScale.toArray()).toEqual([1, -1]);
+    expect(material.roughness).toBe(.5);
+  });
+
+  it('降档后再开启精细，旧请求和离场后才到的请求不会覆盖新材质', async () => {
+    const pending: ((t: THREE.Texture) => void)[] = [];
+    const surfaces = new SurfaceDetails(8, () => new Promise(resolve => pending.push(resolve)));
+    const a = knight(), b = knight(), base = b.map;
+    surfaces.setHigh(true);
+    surfaces.outfit(a, geometry);
+    surfaces.setHigh(false);
+    surfaces.setHigh(true);
+    const resolve = (start: number) => pending.slice(start, start+3).map(fn => {
+      const t = new THREE.Texture();
+      vi.spyOn(t, 'dispose');
+      fn(t);
+      return t;
+    });
+    const current = resolve(3);
+    await flush();
+    const stale = resolve(0);
+    await flush();
+    expect(a.map).toBe(current[2]);
+    for (const t of stale) expect(t.dispose).toHaveBeenCalledOnce();
+    a.dispose();
+    surfaces.outfit(b, geometry);
+    b.dispose();
+    const late = resolve(6);
+    await flush();
+    for (const t of late) expect(t.dispose).toHaveBeenCalledOnce();
+    expect(b.map).toBe(base);
+    surfaces.dispose();
+  });
+
+  it('部分通道下载失败时保留整套内嵌图，释放已加载的通道', async () => {
+    const released = vi.fn();
+    const surfaces = new SurfaceDetails(8, async url => {
+      if (url.endsWith('_ORM.webp')) throw new Error('模拟网络失败');
+      const t = new THREE.Texture();
+      t.addEventListener('dispose', released);
+      return t;
+    });
+    const material = knight(), base = material.map, normal = material.normalMap;
+    surfaces.setHigh(true);
+    surfaces.outfit(material, geometry);
+    await flush();
+    expect(material.map).toBe(base);
+    expect(material.normalMap).toBe(normal);
+    expect(released).toHaveBeenCalledTimes(2);
+    surfaces.dispose();
+  });
+
+  it('首次下载失败后共用一次重试，等待期间新增的同套装备也能升级', async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const load = vi.fn(async (url: string) => {
+      if (fail && url.endsWith('_ORM.webp')) throw new Error('模拟临时故障');
+      return new THREE.Texture();
+    });
+    const surfaces = new SurfaceDetails(8, load);
+    const a = knight(), b = knight(), originalA = a.map, originalB = b.map;
+    surfaces.setHigh(true);
+    surfaces.outfit(a, geometry);
+    await vi.advanceTimersByTimeAsync(500);
+    fail = false;
+    surfaces.outfit(b, geometry);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(a.map).toBe(originalA);
+    expect(b.map).toBe(originalB);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(load).toHaveBeenCalledTimes(6);
+    expect(a.map).not.toBe(originalA);
+    expect(b.map).toBe(a.map);
+    expect(b.aoMap).toBe(a.metalnessMap);
+    expect(vi.getTimerCount()).toBe(0);
+    surfaces.dispose();
+  });
+
+  it('持续失败时只自动重试三次，重试耗尽后新穿戴能再次发起请求', async () => {
+    vi.useFakeTimers();
+    let offline = true;
+    const load = vi.fn(async () => {
+      if (offline) throw new Error('断网');
+      return new THREE.Texture();
+    });
+    const surfaces = new SurfaceDetails(8, load);
+    const a = knight(), base = a.map;
+    surfaces.setHigh(true);
+    surfaces.outfit(a, geometry);
+    for (const [ms, calls] of [[1000, 6], [4000, 9], [15000, 12], [60000, 12]]) {
+      await vi.advanceTimersByTimeAsync(ms);
+      expect(load).toHaveBeenCalledTimes(calls);
+      expect(a.map).toBe(base);
+    }
+    expect(vi.getTimerCount()).toBe(0);
+    offline = false;
+    const b = knight();
+    surfaces.outfit(b, geometry);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load).toHaveBeenCalledTimes(15);
+    expect(a.map).not.toBe(base);
+    expect(b.map).toBe(a.map);
+    surfaces.dispose();
+  });
+
+  it.each(['降档', '最后一件卸下', '关闭预览'])('%s会撤销等待中的贴图重试', async action => {
+    vi.useFakeTimers();
+    const load = vi.fn(async () => { throw new Error('模拟网络失败'); });
+    const surfaces = new SurfaceDetails(8, load);
+    const a = knight(), b = knight();
+    surfaces.setHigh(true);
+    surfaces.outfit(a, geometry);
+    surfaces.outfit(b, geometry);
+    await vi.advanceTimersByTimeAsync(100);
+    a.dispose();
+    expect(vi.getTimerCount()).toBe(1);
+    if (action === '降档') surfaces.setHigh(false);
+    else if (action === '最后一件卸下') b.dispose();
+    else surfaces.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(load).toHaveBeenCalledTimes(3);
+    surfaces.dispose();
+  });
+});

@@ -2303,7 +2303,11 @@ export class Game {
   setCombatFeedback(enabled: boolean): void { this.combatFeedback.setEnabled(enabled); }
 
   setQuality(mode: QualityMode): void {
-    if (this.quality.setMode(mode)) this.applyQuality();
+    const wasReduced = this.quality.lowDetail;
+    if (!this.quality.setMode(mode)) return;
+    if (wasReduced !== this.quality.lowDetail) this.applyQuality();
+    // 触屏自动与精细的分辨率相同，单独改变贴图预算即可。
+    else this.world.reflections.surfaces.setHigh(this.quality.detailedSurfaces());
   }
 
   private applyQuality(): void {
@@ -2311,6 +2315,7 @@ export class Game {
     const dpr = window.devicePixelRatio;
     this.renderer.setPixelRatio(reduced ? Math.min(dpr, 1.25) * 0.76 : Math.min(dpr, 2));
     this.world.setReducedDetail(reduced);
+    this.world.reflections.surfaces.setHigh(this.quality.detailedSurfaces());
     this.selfView?.setReducedDetail(reduced);
     for (const remote of this.remotes.values()) remote.view.setReducedDetail(reduced);
   }

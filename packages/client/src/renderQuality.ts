@@ -20,14 +20,18 @@ export class RenderQuality {
     return this.reduced;
   }
 
-  /** 切回自动时从完整画质重新采样。返回值表示是否需要重设渲染资源。 */
+  /** 触屏自动档先控制贴图显存；仍然可以在设置中主动选择精细。 */
+  detailedSurfaces(touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches): boolean {
+    return !this.reduced && (!touch || this.mode === 'high');
+  }
+
+  /** 仅切换模式时重置采样。自动和精细可能只需要切换贴图。 */
   setMode(mode: QualityMode): boolean {
     if (this.mode === mode) return false;
     this.mode = mode;
     this.last = -Infinity;
-    const previous = this.reduced;
     this.reduced = mode === 'low';
-    return previous !== this.reduced;
+    return true;
   }
 
   /** 只在需要重新分配缓冲区的一帧返回 true。刷新页面后会重新评估。 */

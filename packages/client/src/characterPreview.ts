@@ -3,7 +3,7 @@ import type { Appearance, Equipment } from '@mmo/shared';
 import { EntityView } from './entities';
 import type { CharacterAssets } from './entities';
 import type { ItemAssets } from './drops';
-import { WorldReflections } from './daylight';
+import { PreviewStudio } from './previewStudio';
 import { createGameRenderer } from './renderer';
 import { uiIcon } from './ui';
 
@@ -11,12 +11,12 @@ import { uiIcon } from './ui';
 export class CharacterPreview {
   readonly surface = document.createElement('div');
   private readonly status = document.createElement('span');
-  private readonly stage = new THREE.Group();
+  private readonly stage = new THREE.Scene();
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
   private readonly resize = new ResizeObserver(() => this.fit());
   private renderer: THREE.WebGLRenderer | null = null;
-  private reflections: WorldReflections | null = null;
+  private studio: PreviewStudio | null = null;
   private view: EntityView | null = null;
   private viewName = '';
   private request = 0;
@@ -44,12 +44,6 @@ export class CharacterPreview {
       };
       this.surface.append(button);
     }
-    const key = new THREE.DirectionalLight(0xffe4bd, 2.8);
-    key.position.set(3, 4, 4);
-    const rim = new THREE.DirectionalLight(0x9edee3, 2.8);
-    rim.position.set(-3, 2, -2);
-    this.scene.add(this.stage, key, rim, new THREE.HemisphereLight(0xe1ebf8, 0x685141, 1.35));
-    this.scene.environmentIntensity = 0.95;
     const base = new THREE.Group();
     for (const [top, bottom, height, y, color] of [
       [0.62, 0.7, 0.09, -0.07, 0x424641],
@@ -61,9 +55,10 @@ export class CharacterPreview {
         new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0.2 }),
       );
       disc.position.y = y;
+      disc.receiveShadow = true;
       base.add(disc);
     }
-    this.scene.add(base);
+    this.scene.add(this.stage, base);
   }
 
   show(name: string, appearance: Appearance, assets: CharacterAssets, items: ItemAssets): void {
@@ -71,10 +66,6 @@ export class CharacterPreview {
       try {
         const renderer = createGameRenderer(true);
         this.renderer = renderer;
-        this.reflections = new WorldReflections(renderer.extensions);
-        this.scene.environment = this.reflections.texture;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
         const canvas = renderer.domElement;
         canvas.setAttribute('aria-label', '角色造型预览，拖动旋转');
         this.bindRotation(canvas);
@@ -105,13 +96,14 @@ export class CharacterPreview {
         return;
       }
       this.view?.dispose();
+      this.studio ??= new PreviewStudio(this.renderer, this.scene);
       this.viewName = name;
       this.view = new EntityView(
         { id: 0, kind: 'player', name, hp: 1, maxHp: 1, appearance },
         true,
         assets,
         items,
-        this.reflections ?? undefined,
+        this.studio.reflections,
       );
       this.view.setEquipment(this.gear);
       this.stage.add(this.view.root);
@@ -130,9 +122,8 @@ export class CharacterPreview {
     this.view = null;
     if (!this.renderer) return;
     this.renderer.setAnimationLoop(null);
-    this.scene.environment = null;
-    this.reflections?.dispose();
-    this.reflections = null;
+    this.studio?.dispose();
+    this.studio = null;
     this.renderer.domElement.remove();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -171,6 +162,7 @@ export class CharacterPreview {
     this.stage.rotation.y = this.yaw;
     this.view?.update(THREE.MathUtils.clamp((now - this.last) / 1000, 0, 0.06));
     this.last = now;
+    this.studio?.update(this.stage, now);
     this.renderer?.render(this.scene, this.camera);
   };
 }

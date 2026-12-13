@@ -735,6 +735,7 @@ export class EntityView {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material)) return;
       mesh.castShadow = true;
+      mesh.receiveShadow = true;
       let copy = copies.get(mesh.material);
       if (!copy) {
         copy = (mesh.material as THREE.MeshStandardMaterial).clone();
@@ -750,6 +751,8 @@ export class EntityView {
         const color = this.look.colors[tint as TintSlot];
         if (color !== undefined) copy.color.setHex(color);
         if (this.look.plainSkin && (copy.name === 'Skin' || copy.name === 'Hands')) copy.map = null;
+        if (bareSkin || (this.npc && copy.name === 'Skin'))
+          this.reflections?.surfaces.skin(copy, this.appearance, mesh.geometry);
         if (this.look.eyeGlow !== undefined && copy.name === 'Eyes') copy.emissive.setHex(this.look.eyeGlow);
         copies.set(mesh.material, copy);
         this.ownedMaterials.push({ material: copy, color: copy.color.clone(), emissive: copy.emissive.clone() });
@@ -1275,6 +1278,7 @@ export class EntityView {
       const materials = sourceMaterials.map(entry => {
         const material = (entry as THREE.MeshStandardMaterial).clone();
         tintOutfitMaterial(material, item, this.look.colors.Skin ?? 0xffffff);
+        this.reflections?.surfaces.outfit(material, original.geometry);
         this.reflections?.light(material);
         material.userData.entityOutfit = true;
         material.userData.entityEquipment = !!item;

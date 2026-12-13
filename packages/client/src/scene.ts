@@ -25,7 +25,7 @@ export class WorldScene {
 
   constructor(map: GameMap, textures: LandscapeTextures, renderer: THREE.WebGLRenderer, nature: NatureAssets | null = null,
     prepared?: TerrainLayerData) {
-    this.reflections = new WorldReflections(renderer.extensions);
+    this.reflections = new WorldReflections(renderer.extensions, renderer.capabilities.getMaxAnisotropy());
     const scene = this.scene;
     scene.background = new THREE.Color(SKY_COLOR);
     scene.fog = this.fog;
@@ -47,7 +47,7 @@ export class WorldScene {
     scene.add(sun, sun.target);
     this.sun = sun;
 
-    this.landscape = createLandscape(map, textures, nature, prepared);
+    this.landscape = createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
     scene.add(this.landscape.group, createSurroundings(map.size));
     for (const village of villagePositions(map.size)) {
       scene.add(createSafeZoneRing(village), createMerchantRug(merchantPosition(map.size, village.faction)));

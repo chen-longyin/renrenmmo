@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { generateMap } from '@mmo/shared';
+import { WorldReflections } from '../src/daylight';
 import { InteractionView } from '../src/interactionView';
 import type { Decoration } from '../src/propBatches';
 
@@ -39,7 +40,7 @@ function setup(failOnce?: string) {
   // 核心交互物有独立骨架和 512 像素贴图，不参与三个静态包的合批。
   Object.assign(view, {
     map, scene: new THREE.Scene(), targets: map.sites!.objects.map(object => ({ object })),
-    loaded: new Set(['core']), resources: [], retry, reflections: { lightItem() {} }, decorations, batches,
+    loaded: new Set(['core']), resources: [], retry, reflections: new WorldReflections({ has: () => true }), decorations, batches,
   });
   const load = () => Reflect.apply(Reflect.get(view, 'load'), view, []);
   const clear = () => Reflect.apply(Reflect.get(view, 'clearBatches'), view, []);
@@ -80,6 +81,11 @@ describe('真实场景道具合批', () => {
     });
     expect(sizes.sort()).toEqual([...Array(28).fill(2), 4, 4]);
     const material = trims[0].material as THREE.MeshStandardMaterial;
+    expect(material.aoMap).toBeNull();
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <aomap_fragment>' };
+    Reflect.apply(material.onBeforeCompile, material, [shader]);
+    expect(shader.fragmentShader).toContain('mix(1.0, propORM.r, 0.75)');
+    expect(Object.keys(shader.uniforms).length).toBeLessThanOrEqual(9);
     const disposeMaterial = vi.spyOn(material, 'dispose');
     const disposeTexture = vi.spyOn(material.map!, 'dispose');
     clear();

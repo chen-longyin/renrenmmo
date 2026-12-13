@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { Game } from '../src/game';
 import { RenderQuality } from '../src/renderQuality';
 
 function play(quality: RenderQuality, start: number, duration: number, step: number): number {
@@ -8,6 +9,46 @@ function play(quality: RenderQuality, start: number, duration: number, step: num
 }
 
 describe('RenderQuality', () => {
+  it('重复应用设置不重设画布，触屏自动与精细互切只调整贴图', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const quality = new RenderQuality(), setPixelRatio = vi.fn(), setHigh = vi.fn(), setReducedDetail = vi.fn();
+    const game: Game = Object.assign(Object.create(Game.prototype), {
+      quality, renderer: { setPixelRatio }, remotes: new Map(),
+      world: { setReducedDetail, reflections: { surfaces: { setHigh } } },
+    });
+    game.setQuality('auto');
+    expect(setHigh).not.toHaveBeenCalled();
+    game.setQuality('high');
+    game.setQuality('high');
+    game.setQuality('auto');
+    expect(setHigh.mock.calls).toEqual([[true], [false]]);
+    expect(setPixelRatio).not.toHaveBeenCalled();
+    expect(setReducedDetail).not.toHaveBeenCalled();
+    game.setQuality('low');
+    game.setQuality('low');
+    expect(setPixelRatio).toHaveBeenCalledOnce();
+    expect(setReducedDetail).toHaveBeenCalledWith(true);
+    game.setQuality('auto');
+    expect(setPixelRatio).toHaveBeenCalledTimes(2);
+    expect(setReducedDetail).toHaveBeenLastCalledWith(false);
+    expect(setHigh).toHaveBeenLastCalledWith(false);
+  });
+
+  it('触摸设备自动档节省贴图显存，手动精细可开启，自动慢帧降档会关闭', () => {
+    const quality = new RenderQuality();
+    expect(quality.detailedSurfaces(true)).toBe(false);
+    expect(quality.detailedSurfaces(false)).toBe(true);
+    quality.setMode('high');
+    expect(quality.detailedSurfaces(true)).toBe(true);
+    quality.setMode('low');
+    expect(quality.detailedSurfaces(false)).toBe(false);
+    quality.setMode('auto');
+    play(quality, 0, 12000, 65);
+    expect(quality.detailedSurfaces(false)).toBe(false);
+  });
+
   it('稳定帧率下保持全画质', () => {
     expect(play(new RenderQuality(), 0, 12000, 16)).toBe(0);
   });
