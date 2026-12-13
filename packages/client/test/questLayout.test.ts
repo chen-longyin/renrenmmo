@@ -44,21 +44,22 @@ it('目标栏和首领提示占用上方时从中间空位排布，不挤到目�
   expectClear(questPlacement(bounds, 145, 140, { left: 511, top: 140.15 }, obstacles), bounds, obstacles);
 });
 
-it('键盘出现后按可视高度与聊天实际边界避让，不保留已隐藏的换弹栏占位', () => {
+it.each([[145, 140], [128, 114]])('横屏 %i×%i 的日志在键盘出现后避让聊天，不保留已隐藏的换弹栏占位', (width, height) => {
   const bounds = rect(11, 11, 822, 141);
   const obstacles = [rect(11, 11, 196, 73), rect(732, 11, 101, 101), rect(297, 4, 250, 36), rect(11, 105, 650, 50)];
-  const layout = questPlacement(bounds, 145, 140, { left: 688, top: 125 }, [...obstacles, rect(0, 0, 0, 0)]);
+  const layout = questPlacement(bounds, width, height, { left: bounds.right - width, top: 125 }, [...obstacles, rect(0, 0, 0, 0)]);
   expectClear(layout, bounds, obstacles);
   expect(layout!.bottom).toBeLessThanOrEqual(97);
 });
 
-it('聊天记录变高后缩短日志，收起后恢复原有位置和高度', () => {
+it.each([[140, 240], [124, 192]])('竖屏 %i×%i 的日志随聊天记录变高而缩短，收起后恢复原有位置和高度', (width, height) => {
   const bounds = rect(10, 10, 370, 580);
   const map = rect(263.4, 10, 116.6, 116.6);
-  const layout = questPlacement(bounds, 140, 240, { left: 240, top: 139.6 }, [map, rect(10, 225.34, 370, 123.34)]);
+  const preferred = { left: bounds.right - width, top: 139.6 };
+  const layout = questPlacement(bounds, width, height, preferred, [map, rect(10, 225.34, 370, 123.34)]);
   expectClear(layout, bounds, [map, rect(10, 225.34, 370, 123.34)]);
   expect(layout!.bottom).toBeCloseTo(217.34);
-  expect(questPlacement(bounds, 140, 240, { left: 240, top: 139.6 }, [map])).toEqual(rect(240, 139.6, 140, 240));
+  expect(questPlacement(bounds, width, height, preferred, [map])).toEqual(rect(preferred.left, preferred.top, width, height));
 });
 
 it('边缘可用位置不随传入障碍的顺序改变', () => {

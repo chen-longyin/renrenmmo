@@ -3196,6 +3196,29 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .relic-journal summary { color: #e0bc77; cursor: pointer; }
 .relic-journal p { margin: 5px 0; line-height: 1.5; }
 .relic-journal progress { width: 100%; height: 8px; accent-color: #dcc077; }
+
+/* 手机日志只缩小自身，不改变聊天栏预留的宽度。正文保留 9px，操作行至少 24px。 */
+@media (pointer: coarse) and (max-width: 690px), (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .quest-tracker { --quest-width: 124px; --quest-max-height: 192px; padding: 2px 4px; }
+  .quest-tracker strong { font-size: 10px; }
+  .quest-tracker :is(button, summary) { min-height: 24px; }
+  .quest-tracker summary { padding-block: 5px; line-height: 1.35; }
+  .quest-tracker :is(.quest-story, .quest-active, .quest-offers, details) { margin-block: 2px 0; }
+  .quest-tracker .quest-story-actions { gap: 2px 3px; margin: 2px 0; }
+  .quest-tracker :is(.quest-story-actions, .quest-row) button { padding: 1px 3px; }
+  /* 主线最多三个按钮，文字可分两行。物资操作数量更多，仍按需换行。 */
+  .quest-content > .quest-story-actions { flex-wrap: nowrap; }
+  .quest-content > .quest-story-actions button { min-width: 24px; padding-block: 0; line-height: 1.2; text-wrap: balance; }
+  .quest-tracker .relic-journal { padding-top: 2px; }
+  .quest-tracker .quest-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .quest-tracker .quest-row button { min-width: 30px; justify-self: end; }
+  .quest-tracker .quest-row.active > span { grid-column: 1 / -1; }
+  .quest-tracker .quest-row.weekly { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .quest-tracker { --quest-width: 128px; --quest-max-height: 114px; }
+}
+
 .armory-honor { color: #d3b279; font-size: .85em; }
 .game-panel.story-dialog.village-panel { width: min(46rem, calc(100vw - 24px)); max-height: min(86dvh, 44rem); gap: 8px; overflow: visible; }
 .village-panel .panel-header { flex: none; display: flex; justify-content: space-between; align-items: center; }
