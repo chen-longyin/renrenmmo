@@ -1,4 +1,4 @@
-import { isMageSpell, SKILLS, SKILL_DESCRIPTIONS, SKILL_IDS, skillForClass } from '@mmo/shared';
+import { CLASS_NAMES, isMageSpell, SKILLS, SKILL_DESCRIPTIONS, SKILL_IDS, skillForClass } from '@mmo/shared';
 import type { CharacterClass, SkillId } from '@mmo/shared';
 import type { ActionAvailability } from './actionBar';
 import { actionIcons } from './actionBar';
@@ -22,18 +22,38 @@ export function readMouseAction(value: unknown): MouseAction | null {
   return null;
 }
 
-export function readMouseActions(value: unknown, classId: CharacterClass): [MouseAction, MouseAction] {
+// 恢复旧绑定和编辑新绑定共用规则，冷却、法力与徽记只影响释放。
+function canBind(action: MouseAction, classId: CharacterClass, level: number): boolean {
+  return action.kind === 'attack' || (skillForClass(classId, action.id) && level >= SKILLS[action.id].level);
+}
+
+export function readMouseActions(value: unknown, classId: CharacterClass, level: number): [MouseAction, MouseAction] {
   if (!Array.isArray(value) || value.length !== 2) return [...DEFAULT_MOUSE_ACTIONS];
   const first = readMouseAction(value[0]);
   const second = readMouseAction(value[1]);
-  if (!first || !second) return [...DEFAULT_MOUSE_ACTIONS];
-  if (first.kind === 'skill' && !skillForClass(classId, first.id) ||
-    second.kind === 'skill' && !skillForClass(classId, second.id)) return [...DEFAULT_MOUSE_ACTIONS];
+  if (!first || !second || !canBind(first, classId, level) || !canBind(second, classId, level)) return [...DEFAULT_MOUSE_ACTIONS];
   return [first, second];
 }
 
 const label = (action: MouseAction) => action.kind === 'attack' ? '普通攻击' : SKILLS[action.id].name;
 const icon = (action: MouseAction) => uiIcon(actionIcons[action.kind === 'attack' ? 'attack' : action.id]);
+const sameAction = (a: MouseAction, b: MouseAction) =>
+  a.kind === 'attack' ? b.kind === 'attack' : b.kind === 'skill' && a.id === b.id;
+
+function actionStats(action: MouseAction, detail = false): string {
+  if (action.kind === 'attack') return '不消耗法力或徽记';
+  const skill = SKILLS[action.id];
+  const cooldown = `${skill.cooldownMs / 1000} 秒冷却`;
+  // 法师的完整技能说明已经包含法力消耗。
+  if (detail && skill.manaCost) return cooldown;
+  const cost = skill.manaCost ? `${skill.manaCost} 法力` : skill.cost ? `${skill.cost} 枚战技徽记` : '无消耗';
+  return `${cooldown} · ${cost}`;
+}
+
+function actionDescription(action: MouseAction): string {
+  if (action.kind === 'attack') return '按当前武器的冷却时间出手，手枪射击消耗子弹。点中商人、掉落物或场景交互点时优先交互。';
+  return SKILL_DESCRIPTIONS[action.id];
+}
 
 /** 模式二的两个鼠标技能槽。绑定和快捷键一样只保存意图，实际释放仍由 Game 处理。 */
 export class MouseSkillBar {
@@ -46,9 +66,8 @@ export class MouseSkillBar {
   private storageKey = '';
   private classId: CharacterClass = 'adventurer';
   private mode: 'mouse' | 'wasd' = 'wasd';
-  private level = 1;
   private state: ActionAvailability = { hp: 0, maxHp: 1, level: 1, items: {}, cooldowns: {}, potionReadyAt: 0 };
-  private selected: MouseSlot = 0;
+  private refreshUnlocks?: (bindingsChanged: boolean) => void;
 
   constructor() {
     this.element.className = 'mouse-skills';
@@ -68,25 +87,35 @@ export class MouseSkillBar {
     this.edit.className = 'hud-button mouse-edit';
     this.edit.append(uiIcon('settings'), uiText('hud-action-label', '鼠标键'));
     this.edit.title = '设置鼠标左右键技能';
-    this.edit.onclick = () => this.openEditor(this.selected);
+    this.edit.onclick = () => this.openEditor();
     this.element.append(this.edit);
     this.editor.className = 'action-editor game-panel mouse-editor';
     this.editor.setAttribute('aria-label', '设置鼠标技能');
-    this.editor.addEventListener('close', () => { this.selected = 0; });
     this.editor.addEventListener('click', event => { if (event.target === this.editor) this.editor.close(); });
     this.render();
   }
 
-  setCharacter(name: string, classId: CharacterClass = 'adventurer'): void {
-    const key = MOUSE_STORAGE_PREFIX + name.normalize('NFKC').toLowerCase();
-    if (this.storageKey === key && this.classId === classId) return;
-    this.storageKey = key;
+  /** 只在本人入场时读取，必须使用同一角色的服务器职业和等级。 */
+  setCharacter(name: string, classId: CharacterClass, level: number): void {
+    if (this.editor.open) this.editor.close();
+    this.storageKey = MOUSE_STORAGE_PREFIX + name.normalize('NFKC').toLowerCase();
     this.classId = classId;
+    this.state = { ...this.state, level };
+    let saved: string | null = null;
     try {
-      this.actions = readMouseActions(JSON.parse(localStorage.getItem(key) ?? 'null'), classId);
+      saved = localStorage.getItem(this.storageKey);
+      this.actions = readMouseActions(JSON.parse(saved ?? 'null'), classId, level);
     } catch {
       this.actions = [...DEFAULT_MOUSE_ACTIONS];
     }
+    if (saved !== null && saved !== JSON.stringify(this.actions)) this.save();
+    this.render();
+  }
+
+  clearCharacter(): void {
+    if (this.editor.open) this.editor.close();
+    this.storageKey = '';
+    this.actions = [...DEFAULT_MOUSE_ACTIONS];
     this.render();
   }
 
@@ -101,8 +130,17 @@ export class MouseSkillBar {
   actionAt(slot: MouseSlot): MouseAction { return this.actions[slot]; }
 
   update(state: ActionAvailability, now: number): void {
+    const levelChanged = state.level !== this.state.level;
     this.state = state;
-    this.level = state.level;
+    if (levelChanged) {
+      const reset = this.actions.some(action => !canBind(action, this.classId, state.level));
+      if (reset) {
+        this.actions = [...DEFAULT_MOUSE_ACTIONS];
+        this.save();
+        this.renderSlots();
+      }
+      if (this.editor.open) this.refreshUnlocks?.(reset);
+    }
     this.buttons.forEach(({ button, seconds }, index) => {
       const action = this.actions[index as MouseSlot];
       const reason = this.unavailable(action, now);
@@ -147,13 +185,17 @@ export class MouseSkillBar {
   }
 
   private render(): void {
+    this.renderSlots();
+    this.update(this.state, performance.now());
+  }
+
+  private renderSlots(): void {
     this.buttons.forEach(({ button, seconds }, index) => {
       const action = this.actions[index as MouseSlot];
       button.replaceChildren(icon(action), uiText('hud-key', slotNames[index]), seconds,
         uiText('hud-action-label', label(action)));
       button.setAttribute('aria-keyshortcuts', index === 0 ? 'MouseLeft' : 'MouseRight');
     });
-    this.update(this.state, performance.now());
   }
 
   private save(): void {
@@ -162,57 +204,79 @@ export class MouseSkillBar {
     catch { /* 隐私模式仍保留本次会话的设置。 */ }
   }
 
-  private openEditor(slot: MouseSlot = 0): void {
-    if (this.mode !== 'wasd') return;
-    this.selected = slot;
-    this.renderEditor();
-    if (!this.editor.open) this.editor.showModal();
-  }
-
-  private renderEditor(): void {
+  private openEditor(selected: MouseSlot = 0): void {
+    if (!this.storageKey || this.mode !== 'wasd' || this.editor.open) return;
     const body = document.createElement('div'); body.className = 'action-editor-body';
     const close = document.createElement('button'); close.type = 'button'; close.textContent = '完成';
     close.onclick = () => this.editor.close();
     const header = document.createElement('div'); header.className = 'action-editor-header';
-    header.append(uiText('panel-title', '设置鼠标技能'), close);
+    const level = uiText('mouse-editor-level', '');
+    header.append(uiText('panel-title', '设置鼠标技能'), level, close);
 
     const slots = document.createElement('div'); slots.className = 'action-editor-slots';
-    this.buttons.forEach((_, index) => {
+    const slotButtons = slotNames.map((_, index) => {
       const choice = document.createElement('button'); choice.type = 'button'; choice.className = 'action-editor-slot';
-      const action = this.actions[index as MouseSlot];
-      choice.append(icon(action), uiText('action-editor-slot-label', `${slotNames[index]} · ${label(action)}`));
-      choice.setAttribute('aria-pressed', String(index === this.selected));
-      choice.onclick = () => { this.selected = index as MouseSlot; this.renderEditor(); };
+      choice.onclick = () => { selected = index as MouseSlot; refreshBindings(); };
       slots.append(choice);
+      return choice;
     });
 
+    const description = document.createElement('div'); description.className = 'action-binding-description';
+    const describe = (action: MouseAction) => {
+      description.replaceChildren(uiText('mouse-detail-name', label(action)), uiText('mouse-detail-stats', actionStats(action, true)),
+        uiText('mouse-detail-text', actionDescription(action)));
+    };
     const choices = document.createElement('div'); choices.className = 'action-editor-choices';
     const options: MouseAction[] = [
       MOUSE_ACTION_ATTACK,
-      ...SKILL_IDS.filter(id => skillForClass(this.classId, id) && this.level >= SKILLS[id].level)
+      ...SKILL_IDS.filter(id => skillForClass(this.classId, id))
+        .sort((a, b) => SKILLS[a].level - SKILLS[b].level)
         .map(id => ({ kind: 'skill' as const, id })),
     ];
-    for (const action of options) {
+    const entries = options.map(action => {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'action-editor-choice';
       const text = uiText('action-editor-choice-text', '');
-      text.append(uiText('action-editor-choice-name', label(action)));
-      if (action.kind === 'skill') text.append(uiText('action-choice-level', `${SKILLS[action.id].level} 级 · ${SKILLS[action.id].cooldownMs / 1000} 秒冷却`));
-      else text.append(uiText('action-choice-level', '不消耗法力或战技徽记'));
+      const name = uiText('action-editor-choice-name', label(action));
+      const bound = uiText('mouse-bound', '');
+      const status = uiText('action-choice-level', '');
+      text.append(name, bound, status);
       button.append(icon(action), text);
+      button.onpointerenter = button.onfocus = () => describe(action);
+      button.onpointerleave = button.onblur = () => describe(this.actions[selected]);
       button.onclick = () => {
-        this.actions[this.selected] = action;
-        this.save(); this.render(); this.renderEditor();
+        if (!this.editor.open || !canBind(action, this.classId, this.state.level)) return;
+        this.actions[selected] = action;
+        this.save(); this.render(); refreshBindings();
       };
       choices.append(button);
-    }
+      return { action, button, bound, status };
+    });
 
-    const current = this.actions[this.selected];
-    const description = current.kind === 'attack'
-      ? '普通攻击：按当前武器冷却出手；手枪射击消耗弹匣，其他武器不消耗法力或战技徽记。'
-      : `${SKILLS[current.id].name}：${SKILL_DESCRIPTIONS[current.id]} ${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : ''}`;
-    body.append(header,
-      uiText('action-editor-help', '鼠标左键和右键各自保存一个动作，默认都是普通攻击。点中商人、掉落物或场景交互点时优先交互。'),
-      slots, uiText('action-binding-description', `当前：${slotNames[this.selected]}。${description}`), choices);
+    const refreshBindings = () => {
+      slotButtons.forEach((button, i) => {
+        const action = this.actions[i];
+        button.setAttribute('aria-pressed', String(i === selected));
+        button.replaceChildren(icon(action), uiText('action-editor-slot-label', `${slotNames[i]} · ${label(action)}`));
+      });
+      for (const { action, bound } of entries) {
+        bound.textContent = slotNames.filter((_, i) => sameAction(this.actions[i], action)).join(' · ');
+      }
+      describe(this.actions[selected]);
+    };
+    // 升级只更新解锁状态，保留当前槽位、预览、焦点和滚动位置。
+    this.refreshUnlocks = bindingsChanged => {
+      level.textContent = `${CLASS_NAMES[this.classId]} · ${this.state.level} 级`;
+      for (const { action, button, status } of entries) {
+        button.disabled = !canBind(action, this.classId, this.state.level);
+        if (button.disabled && action.kind === 'skill') {
+          status.replaceChildren(uiIcon('lock'), uiText('', `${SKILLS[action.id].level} 级解锁`));
+        } else status.replaceChildren(uiText('', actionStats(action)));
+      }
+      if (bindingsChanged) refreshBindings();
+    };
+    this.refreshUnlocks(true);
+    body.append(header, uiText('action-editor-help', '先选择左键或右键，再点击下方技能进行绑定。'), slots, choices, description);
     this.editor.replaceChildren(body);
+    this.editor.showModal();
   }
 }

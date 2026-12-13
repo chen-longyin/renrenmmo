@@ -1,5 +1,5 @@
 import type { ThreatMeter } from './threatMeter';
-import type { CharacterClass, MageCast } from '@mmo/shared';
+import type { CharacterClass, CharacterInfo, MageCast } from '@mmo/shared';
 import { isMageSpell } from '@mmo/shared';
 import { ActionBar } from './actionBar';
 import { MouseSkillBar } from './mouseSkills';
@@ -473,6 +473,8 @@ export class Hud {
   }
 
   hide(): void {
+    // 下一次登录的等级可能先于本人入场到达，不能用来校验本次的绑定。
+    this.mouseSkills.clearCharacter();
     this.classId = 'adventurer';
     this.spellReadyAt = 0;
     this.setCast(null);
@@ -480,7 +482,6 @@ export class Hud {
     this.duel.reset();
     this.party.reset();
     this.actionBar.editor.close();
-    this.mouseSkills.editor.close();
     this.targetMenu.close();
     this.itemTooltip.hide();
     this.setStatus.reset();
@@ -513,10 +514,16 @@ export class Hud {
     this.minimap.setTreasureHint({ x, z }, until);
   }
 
+  enterPlayer(info: Pick<CharacterInfo, 'name' | 'classId' | 'level'>, portrait: AvatarModel): void {
+    this.classId = info.classId ?? 'adventurer';
+    this.setLevel(info.level);
+    this.setPlayer(info.name, portrait);
+    this.mouseSkills.setCharacter(info.name, this.classId, info.level);
+  }
+
   setPlayer(name: string, portrait: AvatarModel): void {
     this.selfName = name;
     this.actionBar.setCharacter(name, this.classId);
-    this.mouseSkills.setCharacter(name, this.classId);
     this.player.name.textContent = name;
     this.player.portrait.dataset.portrait = portrait;
   }
@@ -536,7 +543,7 @@ export class Hud {
     this.player.setHp(hp, maxHp);
   }
 
-  setProgression(level: number, xp: number): void {
+  private setLevel(level: number): void {
     const changed = this.level !== level;
     this.level = level;
     this.itemTooltip.setLevel(level);
@@ -545,6 +552,10 @@ export class Hud {
       this.updateIdleWeapon();
       this.syncPanels();
     }
+  }
+
+  setProgression(level: number, xp: number): void {
+    this.setLevel(level);
     const base = totalXpForLevel(level);
     const needed = xpForNextLevel(level);
     const current = Math.max(0, xp - base);
@@ -614,7 +625,6 @@ export class Hud {
     this.classId = profile.classId ?? 'adventurer';
     if (this.classId !== 'mage') this.setMana(0, 0);
     this.actionBar.setCharacter(name, this.classId);
-    this.mouseSkills.setCharacter(name, this.classId);
     this.bag.setCharacter(name, profile, assets, items);
     this.menu.setCharacter(name, profile);
   }

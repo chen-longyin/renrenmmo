@@ -946,7 +946,7 @@ export class Game {
         this.selfView = new EntityView(info, true, this.assets, this.itemAssets, this.world.reflections);
         this.selfView.setReducedDetail(this.quality.lowDetail);
         this.world.scene.add(this.selfView.root);
-        this.hud.setPlayer(info.name, this.selfView.portrait);
+        this.hud.enterPlayer(info, this.selfView.portrait);
         if (info.faction && info.appearance) {
           this.hud.setCharacter(info.name, { faction: info.faction, appearance: info.appearance, classId: info.classId }, this.assets, this.itemAssets);
           this.quest = new QuestView(this.map, info.faction, this.hud, this.world.scene,
