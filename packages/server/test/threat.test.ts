@@ -149,6 +149,21 @@ describe('仇恨产生', () => {
 });
 
 describe('目标选择', () => {
+  it.each(['嘲讽', '主动索敌'])('%s重新开战也会在首次回复前中断计时', reason => {
+    const { world, sim, monster, players: [a, b] } = setup();
+    hit(world, a, monster, 100, sim.now);
+    world.leave(a.id);
+    sim.tick();
+    expect(monster.ai).toBe('idle');
+    sim.runMs(2000);
+    if (reason === '嘲讽') {
+      world.setTarget(b.id, monster.id, 1, false, true);
+      expect(world.useSkill(b.id, 'taunt', sim.now)).toBe(true);
+    } else b.x = monster.x + 4;
+    sim.runMs(2000);
+    expect(monster).toMatchObject({ ai: 'chase', targetId: b.id, hp: monster.maxHp - 100 });
+  });
+
   it('候选要达到「当前 × 1.1 + 5」并间隔 1.5 秒才换目标，换目标时广播 monsterTarget', () => {
     const { world, sim, monster, players, messages } = setup(2);
     const [a, b] = players;
@@ -166,7 +181,7 @@ describe('目标选择', () => {
     expect(world.stats.threatSwitches).toBe(1);
   });
 
-  it('当前目标失效时直接换：死亡、离场、断线和进安全区都会删掉条目，没有有效条目就脱战回满血', () => {
+  it('当前目标失效时直接换，死亡、离场、断线和进安全区都会删掉条目，无有效条目就带伤返家', () => {
     const { world, sim, monster, players } = setup(3);
     const [a, b, c] = players;
     hit(world, a, monster, 10, sim.now);
@@ -183,7 +198,7 @@ describe('目标选择', () => {
     world.leave(a.id);
     expect(monster.threat.size).toBe(0);
     expect(sim.runUntil(() => monster.ai === 'return', 1000)).toBe(true);
-    expect(monster.hp).toBe(monster.maxHp);
+    expect(monster.hp).toBe(monster.maxHp - 30);
     expect(monster.targetId).toBe(0);
   });
 

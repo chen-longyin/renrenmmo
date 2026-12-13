@@ -475,6 +475,7 @@ export class World {
       inSafeZone: (x, z) => this.inSafeZone(x, z),
       canRespawn: (m, point) => this.canRespawnMonster(m, point),
       dealDamage: (attacker, target, amount, now) => this.dealDamage(attacker, target, amount, now),
+      healed: (m, amount) => this.broadcastNear(m.id, { t: 'heal', id: m.id, amount }),
       moved: (m) => this.afterMove(m),
       hide: (m) => {
         this.removeFromView(m, false);
@@ -2192,6 +2193,8 @@ export class World {
       combatRadius: definition.combatRadius,
       separationRadius: definition.separationRadius,
       habitat: relicGuard ? null : habitat ?? (this.habitatPlanner ??= new MonsterHabitatPlanner(this.map)).local({ x, z }),
+      // 提前声明，避免首次交战或死亡后给部分怪物动态加字段，拖慢整批 AI 更新。
+      recovery: undefined,
       contributions: new Map(),
       threat: new Map(), lastAttacked: new Map(), threatSwitchAt: 0, tauntUntil: 0, tauntBy: null,
       bossCast: null,
@@ -3476,13 +3479,17 @@ export class World {
   private rewardRegularMonster(monster: Monster, now: number): void {
     let killer: Player | undefined, killerDamage = 0;
     const credited = new Set<number>();
+    // 途中恢复的血量可能被再次打掉。按全场实际伤害分摊同一份经验，保留超时者的分母份额。
+    let totalDamage = 0;
+    for (const contribution of monster.contributions.values()) totalDamage += contribution.damage;
+    const xpBasis = Math.max(monster.maxHp, totalDamage);
     for (const [id, contribution] of monster.contributions) {
       if (now - contribution.lastAt > MONSTER_CONTRIBUTION_WINDOW_MS) continue;
       const p = this.players.get(id);
       if (!p) continue;
       if (contribution.damage > killerDamage) { killerDamage = contribution.damage; killer = p; }
       const milli = monsterXpMilli(monster.level, !!monster.elite, p.level,
-        contribution.damage / monster.maxHp, this.partyXpBonus(p));
+        contribution.damage / xpBasis, this.partyXpBonus(p));
       if (milli > 0 && p.xp < MAX_TOTAL_XP) {
         this.growth.xp(p, monster.elite ? 'elite' : 'monster',
           Math.min(milli, (MAX_TOTAL_XP - p.xp) * XP_SCALE - p.quests.xpRemainder));

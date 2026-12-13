@@ -12,6 +12,7 @@ import {
   MONSTER_MAX_HP,
   MONSTER_RESPAWN_MIN_MS,
   MONSTER_RESPAWN_MAX_MS,
+  monsterXpMilli,
   PLAYER_ATTACK_DAMAGE,
   PLAYER_ATTACK_INTERVAL_MS,
   PLAYER_MAX_HP,
@@ -21,6 +22,7 @@ import {
   SPAWN_RADIUS,
   STATE_DEAD,
   TICK_MS,
+  XP_SCALE,
 } from '@mmo/shared';
 import type { EntityInfo, ServerMsg, SnapEntity } from '@mmo/shared';
 import { World } from '../src/world';
@@ -156,11 +158,12 @@ describe('玩家攻击', () => {
     expect(world.getMonster(monsterId)!.hp).toBe(hp);
     world.setTarget(playerId, monsterId, 3, false, true);
     world.attackInput(playerId, true, sim.now);
+    const hpBeforeDisconnect = world.getMonster(monsterId)!.hp;
     world.disconnect(playerId);
     world.attackInput(playerId, true, sim.now);
     sim.runMs(PLAYER_ATTACK_INTERVAL_MS);
-    // 断线的玩家从仇恨表里删掉，怪物没有别的目标就脱战回满血。
-    expect(world.getMonster(monsterId)!.hp).toBe(MONSTER_MAX_HP);
+    // 断线清除仇恨与按键状态，脱战缓冲内不再受伤也不回血。
+    expect(world.getMonster(monsterId)!.hp).toBe(hpBeforeDisconnect);
   });
 
   it('没有选中目标时不会攻击', () => {
@@ -287,6 +290,174 @@ describe('玩家攻击', () => {
   });
 });
 
+describe('怪物脱战回复', () => {
+  function disengage(damage: number, elite = false) {
+    const world = new World(emptyMap(256), () => 0.5);
+    const sim = new Sim(world);
+    const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 1, undefined, elite))!;
+    const conn = new FakeConn();
+    const a = world['players'].get(world.join('甲', conn, 0, { x: 101.5, z: m.z }))!;
+    world['dealDamage'](a, m, damage, sim.now);
+    // 模拟攻击者离开追击圈，怪物在驻点上立即结束返家，仍能观察到它的回复。
+    a.x = m.x - 18;
+    sim.tick();
+    expect(m).toMatchObject({ ai: 'idle', targetId: 0, hp: m.maxHp - damage });
+    expect(m.threat.size).toBe(0);
+    const heals = () => conn.messages.flatMap(msg => msg.t === 'heal' && msg.id === m.id ? [msg.amount] : []);
+    return { world, sim, m, a, heals };
+  }
+
+  it('普通怪从脱战满 3 秒起每秒回 10%，末次只显示实际回复量，回满后停止', () => {
+    const { sim, m, heals } = disengage(14);
+    sim.runMs(3000 - TICK_MS);
+    expect(m.hp).toBe(46);
+    expect(heals()).toEqual([]);
+    sim.tick();
+    expect(m.hp).toBe(52);
+    sim.runMs(1000 - TICK_MS);
+    expect(heals()).toEqual([6]);
+    sim.tick();
+    expect(m.hp).toBe(58);
+    expect(m.contributions.size).toBe(1);
+    sim.runMs(3000);
+    expect(m.hp).toBe(60);
+    expect(heals()).toEqual([6, 6, 2]);
+    expect(m.contributions.size).toBe(0);
+  });
+
+  it('精锐满 5 秒起每秒回 5%，零头累计取整，回满时才清除掉落贡献', () => {
+    const { sim, m, heals } = disengage(47, true);
+    expect(m.maxHp).toBe(81);
+    sim.runMs(5000 - TICK_MS);
+    expect(m.hp).toBe(34);
+    sim.tick();
+    expect(heals()).toEqual([4]);
+    sim.runMs(9000);
+    expect(m.hp).toBe(34 + Math.round(81 * 0.5));
+    expect(m.rewards!.freeze(m.maxHp, sim.now).total).toBe(47);
+    sim.runMs(2000);
+    expect(m.hp).toBe(81);
+    expect(heals().reduce((sum, amount) => sum + amount, 0)).toBe(47);
+    expect(m.rewards!.freeze(m.maxHp, sim.now).total).toBe(0);
+  });
+
+  it('回复中再次受击会停下回血，双方按全场伤害分享一份经验，死亡后也不再回血', () => {
+    const { world, sim, m, a, heals } = disengage(33);
+    sim.runMs(3000);
+    expect(m.hp).toBe(33);
+    const b = world['players'].get(world.join('乙', new FakeConn(), sim.now, { x: m.x + 1, z: m.z }))!;
+    world['dealDamage'](b, m, 1, sim.now);
+    sim.runMs(2000);
+    expect(m.hp).toBe(32);
+    world['dealDamage'](b, m, m.hp, sim.now);
+    expect(m.dead).toBe(true);
+    const half = monsterXpMilli(1, false, 1, 0.5);
+    for (const p of [a, b]) expect(p.xp * XP_SCALE + p.quests.xpRemainder).toBe(half);
+    sim.runMs(5000);
+    expect(m.hp).toBe(0);
+    expect(heals()).toEqual([6]);
+  });
+
+  it('无人观察也会继续恢复，跨过多次回复时间后不会重复计算', () => {
+    const { world, sim, m, a } = disengage(30);
+    world.leave(a.id);
+    world.tick(sim.now + 5150);
+    expect(m.hp).toBe(48);
+    world.tick(sim.now + 5200);
+    expect(m.hp).toBe(48);
+    world.tick(sim.now + 6000);
+    expect(m.hp).toBe(54);
+  });
+
+  it('标准地图的精锐游荡幽魂身旁有隔山玩家，仍按原计时回血，不反复锁定', () => {
+    const world = new World(generateMap(20261127), () => .9);
+    const sim = new Sim(world);
+    // 东北精锐区的实际重生候选点。玩家距幽魂不足 8 米，但要绕出 24 米活动圈才能到达。
+    const id = world.spawnMonster(926.5, 185.5, 'ghost', 21, undefined, true);
+    const monster = world['monstersById'].get(id)!;
+    const observer = new FakeConn();
+    world.join('山后玩家', observer, 0, { x: 921.5, z: 179.5 });
+    const a = world.join('攻击者', new FakeConn(), 0, { x: monster.x, z: monster.z });
+    world['dealDamage'](world['players'].get(a)!, monster, 12, sim.now);
+    world.leave(a);
+    sim.tick();
+    observer.take();
+    sim.runMs(5000 - TICK_MS);
+    expect(monster.hp).toBe(monster.maxHp - 12);
+    expect(monster.contributions.size).toBe(1);
+    sim.tick();
+    expect(monster.hp).toBe(monster.maxHp);
+    expect(monster.contributions.size).toBe(0);
+    expect(monster.rewards!.freeze(monster.maxHp, sim.now).total).toBe(0);
+    sim.runMs(25_000);
+    expect(observer.messages.filter(msg => msg.t === 'heal' && msg.id === id))
+      .toEqual([{ t: 'heal', id, amount: 12 }]);
+    expect(observer.messages.some(msg => msg.t === 'monsterTarget' && msg.id === id)).toBe(false);
+    expect(monster.threat.size).toBe(0);
+  });
+});
+
+describe('怪物隔墙索敌', () => {
+  function atWall(halfLength: number) {
+    const map = emptyMap(256, 42);
+    for (let z = 70 - halfLength; z <= 70 + halfLength; z++) map.blocked[z * map.size + 72] = 1;
+    const world = new World(map, () => .9);
+    const sim = new Sim(world);
+    const monster = world['monstersById'].get(world.spawnMonster(70.5, 70.5))!;
+    const player = world.join('墙后玩家', new FakeConn(), 0, { x: 74.5, z: 70.5 });
+    return { world, sim, monster, player };
+  }
+
+  it.each([25, 40])('墙半长 %i 米，绕出活动圈或找不到路时暂缓 2 秒再试', halfLength => {
+    const { world, sim, monster } = atWall(halfLength);
+    sim.tick();
+    expect(world.monsterPathfinds).toBe(1);
+    sim.runMs(2000 - TICK_MS);
+    expect(world.monsterPathfinds).toBe(1);
+    expect(monster.targetId).toBe(0);
+    expect(monster.threat.size).toBe(0);
+    sim.runMs(400);
+    expect(world.monsterPathfinds).toBe(2);
+    expect(monster.targetId).toBe(0);
+  });
+
+  it('只有寻路失败的玩家暂缓重试，同侧其他玩家仍可被发现', () => {
+    const { world, sim, monster, player } = atWall(40);
+    const near = world.join('同侧玩家', new FakeConn(), 0, { x: monster.x - 6, z: monster.z });
+    sim.runMs(400);
+    expect(monster).toMatchObject({ ai: 'chase', targetId: near });
+    expect(monster.threat.has(player)).toBe(false);
+  });
+
+  it('玩家进入可直达的位置，下一次索敌就能重新追击', () => {
+    const { world, sim, monster, player } = atWall(40);
+    sim.tick();
+    expect(monster.targetId).toBe(0);
+    world['players'].get(player)!.x = monster.x - 4;
+    sim.runMs(400);
+    expect(monster).toMatchObject({ ai: 'chase', targetId: player, moving: true });
+  });
+
+  it('之前寻路失败的玩家绕过障碍后主动命中，立即触发追击，不等下一次索敌', () => {
+    const { world, sim, monster, player } = atWall(40);
+    sim.tick();
+    expect(monster.targetId).toBe(0);
+    world['players'].get(player)!.x = monster.x - 1;
+    world.setTarget(player, monster.id, 1, false, true);
+    world.attackInput(player, true, sim.now);
+    expect(monster).toMatchObject({ ai: 'chase', targetId: player });
+    expect(monster.threat.get(player)?.threat).toBe(monster.maxHp - monster.hp);
+  });
+
+  it('可以在活动圈内绕过的短墙不阻止追击，首次索敌的路线直接用于移动', () => {
+    const { world, sim, monster, player } = atWall(1);
+    sim.tick();
+    expect(monster).toMatchObject({ ai: 'chase', targetId: player, moving: true });
+    expect(world.monsterPathfinds).toBe(1);
+    expect(sim.runUntil(() => world.getPlayer(player)!.hp < PLAYER_MAX_HP, 5000)).toBe(true);
+  });
+});
+
 describe('怪物 AI', () => {
   it('玩家靠近时追上来攻击', () => {
     const world = new World(emptyMap(256), undefined, undefined, undefined, Math.random, () => 0, () => 1);
@@ -320,7 +491,7 @@ describe('怪物 AI', () => {
     expect(world.monsterPathfinds).toBe(0);
   });
 
-  it('脱战回满血，活动边界内的返家怪受击后重新追击，再次脱战仍重置血量', () => {
+  it('返家途中受击保留伤势和双方贡献，再次脱战从头计时，回满才清贡献', () => {
     const world = new World(emptyMap(256), undefined, undefined, undefined, Math.random, () => 0, () => 1);
     const sim = new Sim(world);
     const monsterId = world.spawnMonster(100.5, 100.5);
@@ -335,24 +506,31 @@ describe('怪物 AI', () => {
 
     expect(sim.runUntil(() => world.getMonster(monsterId)!.ai === 'return', 15000)).toBe(true);
     const leftHome = world.getMonster(monsterId)!;
-    expect(leftHome.hp).toBe(MONSTER_MAX_HP);
+    expect(leftHome.hp).toBe(MONSTER_MAX_HP - PLAYER_ATTACK_DAMAGE);
     expect(leftHome.x).toBeGreaterThan(105);
     expect(Math.hypot(leftHome.x - leftHome.homeX, leftHome.z - leftHome.homeZ)).toBeLessThanOrEqual(MONSTER_LEASH_RADIUS);
-    const mob = (world as unknown as { monstersById: Map<number, { contributions: Map<number, unknown> }> }).monstersById.get(monsterId)!;
-    expect(mob.contributions.size).toBe(0);
+    const mob = world['monstersById'].get(monsterId)!;
+    expect(mob.contributions.has(playerId)).toBe(true);
 
     const challenger = new FakeConn();
     const challengerId = world.join('b', challenger, sim.now, { x: leftHome.x + 1, z: leftHome.z });
     expect(world.setTarget(challengerId, monsterId, 1)).toBe(true);
     world.attackInput(challengerId, true, sim.now);
     expect(challenger.hits()).toContainEqual({ t: 'hit', from: challengerId, to: monsterId, damage: PLAYER_ATTACK_DAMAGE });
-    expect(world.getMonster(monsterId)).toMatchObject({ ai: 'chase', hp: MONSTER_MAX_HP - PLAYER_ATTACK_DAMAGE });
-    expect(mob.contributions.has(challengerId)).toBe(true);
+    expect(world.getMonster(monsterId)).toMatchObject({ ai: 'chase', hp: MONSTER_MAX_HP - PLAYER_ATTACK_DAMAGE * 2 });
+    expect([...mob.contributions.keys()]).toEqual([playerId, challengerId]);
     world.attackInput(challengerId, false, sim.now);
     world.setTarget(challengerId, 0);
     world.moveTo(challengerId, 141.5, 100.5);
     expect(sim.runUntil(() => world.getMonster(monsterId)!.ai === 'return', 15000)).toBe(true);
+    sim.runMs(3000 - TICK_MS);
+    expect(mob.hp).toBe(MONSTER_MAX_HP - PLAYER_ATTACK_DAMAGE * 2);
+    sim.tick();
+    expect(mob.hp).toBe(MONSTER_MAX_HP - PLAYER_ATTACK_DAMAGE * 2 + 6);
+    expect(mob.contributions.size).toBe(2);
+    sim.runMs(3000);
     expect(world.getMonster(monsterId)!.hp).toBe(MONSTER_MAX_HP);
+    expect(mob.contributions.size).toBe(0);
   });
 
   it('越过硬边界的返家怪可选中但拒绝攻击并返回原因', () => {
@@ -454,6 +632,12 @@ describe('怪物 AI', () => {
 
     sim.tick();
     expect(world.monsterPathfinds).toBe(MAX_MONSTER_PATHFINDS_PER_TICK);
+    // 等待下个 tick 寻路的怪物还没有确认路线，不能先写仇恨或锁定目标。
+    for (const id of ids.slice(MAX_MONSTER_PATHFINDS_PER_TICK)) {
+      const m = world['monstersById'].get(id)!;
+      expect(m.targetId).toBe(0);
+      expect(m.threat.size).toBe(0);
+    }
     sim.tick();
     expect(world.monsterPathfinds).toBe(MAX_MONSTER_PATHFINDS_PER_TICK * 2);
     sim.tick(2);

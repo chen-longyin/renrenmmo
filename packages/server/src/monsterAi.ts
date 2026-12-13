@@ -7,6 +7,7 @@ import {
   MONSTER_CORPSE_MS,
   MONSTER_LEASH_RADIUS,
   MONSTER_LOSE_RADIUS,
+  MONSTER_RECOVERY,
   MONSTER_THINK_MS,
   setPath,
   stepMover,
@@ -25,6 +26,8 @@ const REPATH_MS = 300;
 const REPATH_DISTANCE = 1;
 /** 追击寻路的展开上限。目标都在附近，用不着搜很远。 */
 const CHASE_PATH_EXPANSIONS = 1500;
+/** 同一对怪物和玩家之间没有可用追击路线时，暂缓重复搜索。 */
+const UNREACHABLE_RETRY_MS = 2000;
 /** 回到离出生位置这么近就算到家。 */
 const HOME_DISTANCE = 0.6;
 const DT = 1 / TICK_RATE;
@@ -38,6 +41,7 @@ export interface AiHost {
   findPlayer(id: number): Player | undefined;
   inSafeZone(x: number, z: number): boolean;
   dealDamage(attacker: Character, target: Character, amount: number, now: number): void;
+  healed(m: Monster, amount: number): void;
   /** 怪物的位置变了，更新 AOI 并通知视野变化。 */
   moved(m: Monster): void;
   /** 把怪物移出 AOI，周围的玩家收到 leave。 */
@@ -60,6 +64,7 @@ export class MonsterAi {
   private pathBudget = 0;
   private readonly separation = new MonsterSeparation();
   private readonly respawns: MonsterRespawns;
+  private readonly unreachableUntil = new WeakMap<Monster, WeakMap<Player, number>>();
 
   private readonly ambient = new WeakMap<Monster, { random: () => number; next: number; started: number; points: Point[]; index: number }>();
   private cursor = 0;
@@ -96,7 +101,7 @@ export class MonsterAi {
       const state = this.activity(m, now), config = MONSTER_AMBIENT[m.monsterKind];
       if (now < state.next) continue;
       if (budget <= 0) { this.cursor = i; return; }
-      // 沿用日常路线的速度、寻路额度和可受击状态，避免引入脱战返回的立即回满血。
+      // 日常归位不触发脱战，也不改变已有的回复计时。
       let target: Point | undefined = observed ? undefined : { x: m.homeX, z: m.homeZ };
       if (observed && config.mode === 'patrol' && state.points.length >= 2 && !(state.points.length === 2 && state.index % 2 === 0)) target = state.points[state.index % state.points.length];
       for (let attempt = 0; !target && attempt < AMBIENT_CANDIDATES; attempt++) {
@@ -155,12 +160,13 @@ export class MonsterAi {
         const scale = ambient ? MONSTER_AMBIENT[m.monsterKind].speed : 1;
         m.moving = stepMover(m, m.moveSpeed * scale * frostSpeedFactor(false, m.frostUntil, now) * DT);
         this.host.moved(m);
-        if (m.ai === 'chase' && this.host.inSafeZone(m.x, m.z)) this.startReturn(m);
+        if (m.ai === 'chase' && this.host.inSafeZone(m.x, m.z)) this.startReturn(m, now);
       } else {
         m.moving = false;
       }
       if ((m.ai === 'wander' || m.ai === 'patrol') && (!m.path || now - this.activity(m, now).started >= AMBIENT_PATH_TIMEOUT)) this.rest(m, now);
-      if (m.ai === 'return' && !m.path && distance(m.x, m.z, m.homeX, m.homeZ) < HOME_DISTANCE) this.arriveHome(m, now);
+      if (m.ai === 'return' && !m.path && distance(m.x, m.z, m.homeX, m.homeZ) < HOME_DISTANCE) this.rest(m, now);
+      if (m.recovery && now >= m.recovery.nextAt) this.recover(m, now);
     }
     this.respawns.update(monsters, now, (m, point) => this.host.canRespawn(m, point),
       (m, point, at) => this.respawn(m, point, at));
@@ -174,14 +180,14 @@ export class MonsterAi {
     if (m.dead || (m.ai !== 'idle' && m.ai !== 'wander' && m.ai !== 'patrol' && m.ai !== 'return') ||
       (m.ai === 'return' && distance(m.x, m.z, m.homeX, m.homeZ) > MONSTER_LEASH_RADIUS)) return;
     // 表里没有有效目标时（闲逛、巡逻、返家）才直接咬住攻击者；已经在追击时换不换由仇恨表决定。
-    m.path = null; m.moving = false; m.nextPathAt = 0;
-    m.ai = 'chase';
-    this.setTarget(m, attacker.id, now);
+    this.startChase(m, attacker, now);
     m.nextThinkAt = 0;
   }
 
   onDeath(m: Monster, now: number): void {
     this.ambient.delete(m);
+    this.unreachableUntil.delete(m);
+    m.recovery = undefined;
     m.ai = 'idle';
     if (m.targetId) { const previous = m.targetId; m.targetId = 0; this.host.targetChanged(m, previous); }
     m.path = null;
@@ -189,6 +195,17 @@ export class MonsterAi {
     m.hideAt = now + MONSTER_CORPSE_MS;
     clearThreat(m);
     this.respawns.onDeath(m, now);
+  }
+
+  /** 受击、主动索敌和嘲讽都能中断脱战回复。 */
+  private startChase(m: Monster, target: Player, now: number): void {
+    this.unreachableUntil.get(m)?.delete(target);
+    m.recovery = undefined;
+    m.ai = 'chase';
+    m.path = null; m.moving = false; m.nextPathAt = 0;
+    this.setTarget(m, target.id, now);
+    // 受击和嘲讽已经记过仇恨，只有主动索敌才补初始值。
+    if (!m.threat.has(target.id)) addThreat(m.threat, target.id, THREAT_INITIAL, now);
   }
 
   /** 换目标：通知视野内的玩家，并让下一次追击重新寻路。 */
@@ -203,28 +220,31 @@ export class MonsterAi {
   }
 
   private think(m: Monster, now: number): void {
-    // 嘲讽能把还在返家的怪拉回来；其余时候只有停留、闲逛和巡逻状态才索敌。
+    // 成功嘲讽能把还在返家的怪拉回来，不受主动索敌的重试时间影响。
     const taunt = this.tauntTarget(m, now);
-    if ((taunt && m.ai !== 'chase') || m.ai === 'idle' || m.ai === 'wander' || m.ai === 'patrol') {
-      const target = taunt ?? this.findTarget(m);
+    if (taunt && m.ai !== 'chase') this.startChase(m, taunt, now);
+    if (m.ai === 'chase') {
+      this.thinkChase(m, now);
+    } else if (m.ai === 'return') {
+      if (!m.path) this.pathHome(m);
+    } else {
+      const target = this.findTarget(m, now);
       if (!target) return;
-      m.ai = 'chase';
-      m.path = null; m.moving = false; m.nextPathAt = 0;
-      this.setTarget(m, target.id, now);
-      // 索敌命中时写入初始仇恨；嘲讽拉过来的目标已经有仇恨，不能再叠加。
-      if (!m.threat.has(target.id)) addThreat(m.threat, target.id, THREAT_INITIAL, now);
+      if (this.closeEnough(m, target)) this.startChase(m, target, now);
+      else this.pathToTarget(m, target, now);
     }
-    if (m.ai === 'chase') this.thinkChase(m, now);
-    else if (m.ai === 'return' && !m.path) this.pathHome(m);
   }
 
-  private findTarget(m: Monster): Player | null {
+  private findTarget(m: Monster, now: number): Player | null {
     let best: Player | null = null;
     let bestDistance = Infinity;
+    const retries = this.unreachableUntil.get(m);
     for (const p of this.host.playersNear(m)) {
       if (p.disconnectedUntil !== null) continue;
       const d = distance(m.x, m.z, p.x, p.z);
       if (d <= bestDistance && d <= m.aggroRadius && !this.host.inSafeZone(p.x, p.z)) {
+        // 一方绕出障碍，已经可以直达时不用等满重试间隔。
+        if ((retries?.get(p) ?? 0) > now && !this.host.pathfinder.lineOfSight(m.x, m.z, p.x, p.z)) continue;
         best = p;
         bestDistance = d;
       }
@@ -234,17 +254,22 @@ export class MonsterAi {
 
   private thinkChase(m: Monster, now: number): void {
     if (distance(m.x, m.z, m.homeX, m.homeZ) > MONSTER_LEASH_RADIUS) {
-      this.startReturn(m);
+      this.startReturn(m, now);
       return;
     }
     const target = THREAT_ENABLED ? this.threatTarget(m, now) : this.heldTarget(m);
     if (!target) {
-      this.startReturn(m);
+      this.startReturn(m, now);
       return;
     }
     if (this.closeEnough(m, target)) return;
     const needPath = !m.path || distance(target.x, target.z, m.chaseX, m.chaseZ) > REPATH_DISTANCE;
     if (!needPath || now < m.nextPathAt) return;
+    this.pathToTarget(m, target, now);
+  }
+
+  /** 主动索敌先确认有路可走，再锁定目标并停止回血。已交战的怪物失去路线时返家。 */
+  private pathToTarget(m: Monster, target: Player, now: number): void {
     if (this.pathBudget === 0) {
       // 这个 tick 的寻路次数用完了：下个 tick 马上再试，不用等到下一次决策。
       m.nextThinkAt = now;
@@ -252,13 +277,21 @@ export class MonsterAi {
     }
     this.pathBudget--;
     this.pathfinds++;
-    m.nextPathAt = now + REPATH_MS;
     const path = this.host.pathfinder.findPath(m.x, m.z, target.x, target.z, CHASE_PATH_EXPANSIONS);
-    if (!path) {
-      // 走不到目标那里（比如绕路太远），放弃。
-      this.startReturn(m);
+    const acquiring = m.ai !== 'chase';
+    // 绕出活动圈才能到达的路线会在途中触发返家，不能用来发起战斗。
+    if (!path || (acquiring && path.some(p => distance(p.x, p.z, m.homeX, m.homeZ) > MONSTER_LEASH_RADIUS))) {
+      let retries = this.unreachableUntil.get(m);
+      if (!retries) {
+        retries = new WeakMap();
+        this.unreachableUntil.set(m, retries);
+      }
+      retries.set(target, now + UNREACHABLE_RETRY_MS);
+      if (!acquiring) this.startReturn(m, now);
       return;
     }
+    if (acquiring) this.startChase(m, target, now);
+    m.nextPathAt = now + REPATH_MS;
     setPath(m, path);
     m.chaseX = target.x;
     m.chaseZ = target.z;
@@ -316,17 +349,39 @@ export class MonsterAi {
     );
   }
 
-  /** 放弃追击时回满血，清除旧战斗贡献和仇恨；边界内返家时可重新交战。 */
-  private startReturn(m: Monster): void {
+  /** 脱战立刻清仇恨，血量回满后才结束本场贡献。 */
+  private startReturn(m: Monster, now: number): void {
     m.ai = 'return';
     if (m.targetId) { const previous = m.targetId; m.targetId = 0; this.host.targetChanged(m, previous); }
-    m.hp = m.maxHp;
-    // 重新拉入战斗算新的一轮；上一轮的伤害不能跨回血继续领取击杀奖励。
-    m.contributions.clear();
-    m.rewards?.clear();
     clearThreat(m);
+    if (m.hp < m.maxHp) {
+      const rule = m.elite ? MONSTER_RECOVERY.elite : MONSTER_RECOVERY.regular;
+      m.recovery = { nextAt: now + rule.delayMs, ticks: 0 };
+    } else this.finishRecovery(m);
     m.path = null;
     this.pathHome(m);
+  }
+
+  private recover(m: Monster, now: number): void {
+    const recovery = m.recovery!;
+    const rule = m.elite ? MONSTER_RECOVERY.elite : MONSTER_RECOVERY.regular;
+    // 按累计值取整，避免每秒丢失小数。服务器错过多个时间点时合并为一次飘字。
+    const steps = 1 + Math.floor((now - recovery.nextAt) / 1000);
+    const total = (ticks: number) => Math.round(m.maxHp * rule.percent * ticks / 100);
+    const amount = Math.min(m.maxHp - m.hp, total(recovery.ticks + steps) - total(recovery.ticks));
+    recovery.ticks += steps;
+    recovery.nextAt += steps * 1000;
+    if (amount > 0) {
+      m.hp += amount;
+      this.host.healed(m, amount);
+    }
+    if (m.hp === m.maxHp) this.finishRecovery(m);
+  }
+
+  private finishRecovery(m: Monster): void {
+    m.recovery = undefined;
+    m.contributions.clear();
+    m.rewards?.clear();
   }
 
   private pathHome(m: Monster): void {
@@ -350,13 +405,6 @@ export class MonsterAi {
     this.host.show(m);
   }
 
-  private arriveHome(m: Monster, now: number): void {
-    this.rest(m, now);
-    m.ai = 'idle';
-    m.hp = m.maxHp;
-    m.moving = false;
-  }
-
   private updateDead(m: Monster, now: number): void {
     if (m.inWorld && now >= m.hideAt) this.host.hide(m);
   }
@@ -378,8 +426,7 @@ export class MonsterAi {
     m.nextAttackAt = 0;
     m.chaseX = point.x;
     m.chaseZ = point.z;
-    m.contributions.clear();
-    m.rewards?.clear();
+    this.finishRecovery(m);
     clearThreat(m);
     this.host.show(m);
   }

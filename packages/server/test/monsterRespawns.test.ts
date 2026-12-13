@@ -27,7 +27,7 @@ function monster(id = 1, points: readonly Point[] = [{ x: 80.5, z: 40.5 }]): Mon
 function host(): AiHost {
   return {
     pathfinder: new Pathfinder(emptyMap(256)), playersNear: () => [], findPlayer: () => undefined,
-    inSafeZone: () => false, dealDamage() {}, moved() {},
+    inSafeZone: () => false, dealDamage() {}, healed() {}, moved() {},
     hide: vi.fn(m => { m.inWorld = false; }), show: vi.fn(m => { m.inWorld = true; }),
     canRespawn: vi.fn(() => true), targetChanged() {},
   };

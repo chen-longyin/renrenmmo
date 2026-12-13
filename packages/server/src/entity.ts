@@ -193,7 +193,7 @@ export interface Player extends EntityBase {
  * - idle：停留并等待下次日常活动，同时索敌；
  * - wander / patrol：在驻点附近闲逛或沿短路线巡逻，无人时沿日常路线归位；
  * - chase：追击并攻击 targetId 指向的玩家；
- * - return：放弃追击并回满血；返回途中仍在活动边界内时可以受击。
+ * - return：放弃追击并返回驻点，仍在活动边界内时可以受击。
  */
 export type MonsterAiState = 'idle' | 'wander' | 'patrol' | 'chase' | 'return';
 
@@ -216,6 +216,8 @@ export interface Monster extends EntityBase {
   readonly stopDistance: number;
   readonly combatRadius: number;
   readonly separationRadius: number;
+  /** 脱战回复独立于返家路线，到达驻点后继续，重新交战即取消。 */
+  recovery?: { nextAt: number; ticks: number };
   /** 普通怪按场内实体累计伤害。巨龙另按永久角色编号结算。 */
   readonly contributions: Map<number, { damage: number; lastAt: number }>;
   /** 精锐和巨龙按永久角色编号独立结算掉落，普通怪不分配此表。 */

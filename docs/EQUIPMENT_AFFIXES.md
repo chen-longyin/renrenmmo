@@ -48,7 +48,7 @@
 - **镶嵌与拆卸**：免费、随时可换，规则在 `socketProblem` / `unsocketProblem` / `socketRune` / `unsocketRune`；目标可以是背包格或已穿戴部位（`RuneTarget`）。结果随已确认的 `inv` 与 `equipment` 一起发布。
 - **符文袋**：`RunePouch` 按「种类_档位」计数，不占背包格子，随角色物品事务一起落库（`characters.runes`）。
 - **五种符文**：锋锐、裂伤、汲血、棘甲、威慑。候选池从 4 种变成 5 种后，每次仍抽三个种类互不相同的候选，所以指定某一种出现的单次概率从 3/4 降到 3/5。
-- **威慑（仇恨）符文**：数值在 `shared/src/threat.ts` 的 `THREAT_RUNE_VALUES`，汇总用 `threatRuneBonus(affixes)` 并夹到 `THREAT_RUNE_CAP`；威慑放大伤害仇恨和已参战怪物的有效治疗仇恨。不会提高嘲讽的固定增量、承伤分或掉落权重，也不进入 `combatStats`。
+- **威慑（仇恨）符文**：数值在 `shared/src/threat.ts` 的 `THREAT_RUNE_VALUES`，汇总用 `threatRuneBonus(affixes)` 并夹到 `THREAT_RUNE_CAP`；威慑放大伤害仇恨和已参战怪物的有效治疗仇恨。怪物主动索敌时要先确认可以追到目标，威慑不改变寻路判定、重试间隔和初始仇恨。不会提高嘲讽的固定增量、承伤分或掉落权重，也不进入 `combatStats`。
 
 ## 代码地图
 
