@@ -3,8 +3,25 @@ import type { GameMap } from '@mmo/shared';
 import { terrainLayers } from './terrain';
 import type { TerrainLayerData } from './terrain';
 
-export interface PreparedMap { map: GameMap; atlas: HTMLCanvasElement | null; terrainData: TerrainLayerData }
+export interface MapAtlases { mini: HTMLCanvasElement | null; world: HTMLCanvasElement | null }
+export interface PreparedMap { map: GameMap; atlases: MapAtlases; terrainData: TerrainLayerData }
 let cached: { seed: number; promise: Promise<PreparedMap> } | null = null;
+
+function copyAtlas(bitmap: ImageBitmap | ImageData): HTMLCanvasElement | null {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    if (bitmap instanceof ImageData) ctx.putImageData(bitmap, 0, 0);
+    else ctx.drawImage(bitmap, 0, 0);
+    return canvas;
+  } catch {
+    return null; // 两张图可以分别回退到主线程绘制。
+  } finally {
+    if ('close' in bitmap) bitmap.close();
+  }
+}
 
 export function prepareMap(seed: number): Promise<PreparedMap> {
   if (cached?.seed === seed) return cached.promise;
@@ -14,7 +31,7 @@ export function prepareMap(seed: number): Promise<PreparedMap> {
     const fallback = () => {
       if (finished) return;
       const map = generateMap(seed);
-      finish({ map, atlas: null, terrainData: terrainLayers(map) });
+      finish({ map, atlases: { mini: null, world: null }, terrainData: terrainLayers(map) });
     };
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
       fallback(); return;
@@ -22,17 +39,10 @@ export function prepareMap(seed: number): Promise<PreparedMap> {
     let worker: Worker | null = null;
     try {
       worker = new Worker(new URL('./mapWorker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (event: MessageEvent<{ map: GameMap; bitmap: ImageBitmap; terrainData: TerrainLayerData }>) => {
+      worker.onmessage = (event: MessageEvent<{ map: GameMap; mini: ImageBitmap; world: ImageData; terrainData: TerrainLayerData }>) => {
+        const { map, mini, world, terrainData } = event.data;
+        finish({ map, atlases: { mini: copyAtlas(mini), world: copyAtlas(world) }, terrainData });
         worker?.terminate();
-        const { map, bitmap, terrainData } = event.data;
-        const atlas = document.createElement('canvas');
-        atlas.width = bitmap.width; atlas.height = bitmap.height;
-        const ctx = atlas.getContext('2d');
-        let copied = false;
-        try { if (ctx) { ctx.drawImage(bitmap, 0, 0); copied = true; } }
-        catch { /* 无法复制时由小地图回退到本机绘制。 */ }
-        finally { bitmap.close(); }
-        finish({ map, atlas: copied ? atlas : null, terrainData });
       };
       worker.onerror = worker.onmessageerror = () => {
         worker?.terminate(); fallback();

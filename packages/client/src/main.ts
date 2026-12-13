@@ -226,7 +226,7 @@ function enterWorld(): void {
       if (connection !== net) return;
       try {
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,
-          msg.selfId, msg.seed, settings.quality, prepared.map, prepared.atlas, prepared.terrainData);
+          msg.selfId, msg.seed, settings.quality, prepared.map, prepared.atlases, prepared.terrainData);
         game.setAutoAttack(settings.autoAttack);
         game.setCombatFeedback(settings.combatFeedback);
         game.setSpaceAction(settings.spaceAction);

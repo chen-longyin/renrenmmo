@@ -499,9 +499,9 @@ export class Hud {
   private readonly targetHonor = uiText('target-faction', '');
   setCarrierMarkers(markers: import('@mmo/shared').CarrierMarker[]): void { this.minimap.setCarriers(markers); }
 
-  setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
-    this.minimap.setMap(map, atlas);
-    this.worldMap.setMap(map, this.minimap.atlas);
+  setMap(map: GameMap, atlases?: import('./prepareMap').MapAtlases): void {
+    this.minimap.setMap(map, atlases?.mini);
+    this.worldMap.setMap(map, atlases?.world ?? null);
   }
 
   setQuestMarkers(markers: readonly QuestMarker[]): void {

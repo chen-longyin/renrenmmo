@@ -1,4 +1,5 @@
 import { paintAtlas } from './atlas';
+import { tintTerrain } from './parchmentAtlas';
 import { generateMap } from '@mmo/shared';
 import { terrainLayers } from './terrain';
 
@@ -11,7 +12,10 @@ self.addEventListener('message', (event: MessageEvent<number>) => {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('无法绘制世界地图');
   paintAtlas(ctx, map);
-  const bitmap = canvas.transferToImageBitmap();
-  worker.postMessage({ map, bitmap, terrainData }, [map.blocked.buffer, map.terrain.buffer,
-    map.expansion!.riverCenters.buffer, map.expansion!.elevation.buffer, map.expansion!.biomes.buffer, terrainData.layers.buffer, terrainData.tint.buffer, bitmap]);
+  const mini = canvas.transferToImageBitmap();
+  // 直接转移透明水彩层的像素，不复用刚移交给小地图的离屏画布。
+  const world = ctx.createImageData(map.size, map.size);
+  tintTerrain(map, world.data);
+  worker.postMessage({ map, mini, world, terrainData }, [map.blocked.buffer, map.terrain.buffer,
+    map.expansion!.riverCenters.buffer, map.expansion!.elevation.buffer, map.expansion!.biomes.buffer, terrainData.layers.buffer, terrainData.tint.buffer, mini, world.data.buffer]);
 });

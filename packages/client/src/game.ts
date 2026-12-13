@@ -95,6 +95,7 @@ import type { SoundId } from './synth';
 import { Targeting } from './targeting';
 import { AutoAttack } from './autoAttack';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
+import type { MapAtlases } from './prepareMap';
 import type { NatureAssets } from './natureAssets';
 
 /** 视野里除自己以外的一个实体（其他玩家或怪物）。 */
@@ -319,7 +320,7 @@ export class Game {
     seed: number,
     qualityMode: QualityMode,
     preparedMap?: GameMap,
-    mapAtlas?: HTMLCanvasElement | null,
+    atlases?: MapAtlases,
     terrainData?: TerrainLayerData,
   ) {
     // 用服务器下发的种子生成和服务端完全相同的地图。
@@ -444,7 +445,7 @@ export class Game {
 
     // 刚进入世界时，服务器那边药水先走一轮冷却。
     this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
-    this.hud.setMap(map, mapAtlas);
+    this.hud.setMap(map, atlases);
     this.hud.setPotionCooldown(this.potionReadyAt);
     this.hud.onUsePotion = (item = 'potion', index) => this.usePotion(item, index);
     this.hud.onSkill = skill => this.useSkill(skill);

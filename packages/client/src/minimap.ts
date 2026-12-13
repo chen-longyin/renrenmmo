@@ -56,8 +56,6 @@ export class Minimap {
     this.lastPaint = this.lastX = this.lastZ = this.lastYaw = -Infinity;
   }
 
-  get atlas(): HTMLCanvasElement | ImageBitmap | null { return this.terrain; }
-
   setQuestMarkers(markers: readonly QuestMarker[]): void {
     this.questMarkers = markers;
     this.lastX = -Infinity;
