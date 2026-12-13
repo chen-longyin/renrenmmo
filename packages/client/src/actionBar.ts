@@ -6,8 +6,12 @@ import { itemIcon, uiIcon, uiText } from './ui';
 
 const keyFor = (i: number) => String((i + 1) % 10);
 const label = (binding: ActionBinding) => binding.kind === 'skill' ? SKILLS[binding.id].name : ITEMS[binding.id].name;
-export const skillIcons = { fireBolt: 'flame', frostBolt: 'frost-spell', arcaneShield: 'arcane-shield', arcaneBurst: 'arcane-burst', chargedStrike: 'sword', guard: 'offHand', battleFury: 'flame', dodge: 'dodge', armorBreak: 'armor-break', repel: 'fist', taunt: 'target', jump: 'jump' } as const;
-const bindingIcon = (binding: ActionBinding) => binding.kind === 'item' ? itemIcon(binding.id) : uiIcon(skillIcons[binding.id]);
+export const actionIcons = {
+  attack: 'sword', chargedStrike: 'charged-strike', guard: 'guard', battleFury: 'battle-fury',
+  dodge: 'dodge', armorBreak: 'armor-break', repel: 'repel', taunt: 'target', jump: 'jump',
+  fireBolt: 'fire-bolt', frostBolt: 'frost-spell', arcaneShield: 'arcane-shield', arcaneBurst: 'arcane-burst',
+} as const;
+const bindingIcon = (binding: ActionBinding) => binding.kind === 'item' ? itemIcon(binding.id) : uiIcon(actionIcons[binding.id]);
 export interface ActionAvailability {
   classId?: CharacterClass; mana?: number; maxMana?: number; spellReadyAt?: number; casting?: boolean;
   hp: number; maxHp: number; level: number; items: Inventory;

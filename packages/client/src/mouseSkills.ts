@@ -1,7 +1,7 @@
 import { isMageSpell, SKILLS, SKILL_DESCRIPTIONS, SKILL_IDS, skillForClass } from '@mmo/shared';
 import type { CharacterClass, SkillId } from '@mmo/shared';
 import type { ActionAvailability } from './actionBar';
-import { skillIcons } from './actionBar';
+import { actionIcons } from './actionBar';
 import { uiIcon, uiText } from './ui';
 
 export type MouseSlot = 0 | 1;
@@ -33,7 +33,7 @@ export function readMouseActions(value: unknown, classId: CharacterClass): [Mous
 }
 
 const label = (action: MouseAction) => action.kind === 'attack' ? '普通攻击' : SKILLS[action.id].name;
-const icon = (action: MouseAction) => action.kind === 'attack' ? uiIcon('sword') : uiIcon(skillIcons[action.id]);
+const icon = (action: MouseAction) => uiIcon(actionIcons[action.kind === 'attack' ? 'attack' : action.id]);
 
 /** 模式二的两个鼠标技能槽。绑定和快捷键一样只保存意图，实际释放仍由 Game 处理。 */
 export class MouseSkillBar {

@@ -62,6 +62,18 @@
     <path d="m9.2 14.9 8.2 8.3-2.6 2.6-8.3-8.2z" fill="url(#coin)" stroke="#674820" stroke-width="1.3"/>
     <path d="m8.4 20.7 3 3-5.5 5.6-3.2.2.1-3.2z" fill="#9b6440" stroke="#4c3021" stroke-width="1.35"/>
   </symbol>
+  <symbol id="charged-strike" viewBox="0 0 32 32">
+    <linearGradient id="strike-gold" x2="0" y2="1">
+      <stop stop-color="#d77a23"/><stop offset=".56" stop-color="#ffbf36"/><stop offset="1" stop-color="#fff5af"/>
+    </linearGradient>
+    <path d="M16 26 4 30l5-5-8-3 9-1-7-10 11 9h4l11-9-7 10 9 1-8 3 5 5z" fill="#f28423" stroke="#753619" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M12 8h8v10l-4 7-4-7z" fill="url(#strike-gold)" stroke="#ffdc75" stroke-width="1.4"/>
+    <path d="M16 9v15l-3-7V9z" fill="#fff8c8"/>
+    <path d="M14 2h4v5l6-2-1 4-7 2-7-2-1-4 6 2z" fill="#ffc14b" stroke="#6a3519" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="m16 5 2 3-2 2-2-2z" fill="#fff7bd"/>
+    <path d="m16 16 2 6 6-5-3 6 10-1-12 4-3 5-3-5-12-4 10 1-3-6 6 5z" fill="#ffe36b"/>
+    <path d="m16 19 1.6 4.2L24 24l-6.4 1.2L16 30l-1.6-4.8L8 24l6.4-.8z" fill="#fffdeb"/>
+  </symbol>
   <symbol id="armor-break" viewBox="0 0 32 32">
     <path d="m9 3 7 5 7-5 4 4 3 7-5 3-2 12H9L7 17l-5-3 3-7z" fill="#352c28" stroke="#e1af72" stroke-width="1.5" stroke-linejoin="round"/>
     <path d="m9.5 5.5 5.3 4-1.6 5.4 3 3.1-3 3.7 1.1 5H10L8.4 15.4 4.8 13l2-5z" fill="#d9b77f" stroke="#604333" stroke-width="1.1" stroke-linejoin="round"/>
@@ -73,9 +85,48 @@
     <path d="m10 27-5-9a4 4 0 0 1 2-5l3-1V6a2.5 2.5 0 0 1 5 0v4-5a2.5 2.5 0 0 1 5 0v5-3a2.5 2.5 0 0 1 5 0v5-1a2.5 2.5 0 0 1 5 0v8l-5 8z" fill="#bb9471" stroke="#432d26" stroke-width="1.7"/>
     <path d="M9.5 19 15 12h4M15 10h10M10 25h15v4H10z" fill="none" stroke="#624334" stroke-width="2" stroke-linecap="round"/>
   </symbol>
-  <symbol id="flame" viewBox="0 0 32 32">
-    <path d="M17 2c1 5-4 8-3 13-2-2-3-4-3-6C7 13 4 17 4 22c0 5 5 9 12 9s12-4 12-10c0-5-3-9-7-12 0 4-1 6-3 8 1-6-1-9-1-15Z" fill="#ee8134" stroke="#713b28" stroke-width="1.4" stroke-linejoin="round"/>
-    <path d="M17 16c-.5 3-5 5-5 9a4 4 0 0 0 8 0c0-2-1-4-3-6 .1 2-.5 3-1 4-.8-2-.3-4 1-7Z" fill="#ffe4a0"/>
+  <symbol id="battle-fury" viewBox="0 0 32 32">
+    <linearGradient id="fury-fire" x2="0" y2="1">
+      <stop stop-color="#ffaf34"/><stop offset=".45" stop-color="#ff4822"/><stop offset="1" stop-color="#a01018"/>
+    </linearGradient>
+    <path d="M16 30C6 29 0 21 3 12l5 5C6 11 14 8 15 1q6 4 5 11l4-5q3 5 1 10l5-5c1 10-4 16-14 18Z" fill="url(#fury-fire)" stroke="#ff663b" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M16 28q-9-2-9-11l5 3q-1-6 5-12l2 11 6-4q-1 9-9 13Z" fill="#ffbd40"/>
+    <g stroke="#612318" stroke-width="1.5" stroke-linejoin="round">
+      <path d="m20 24-16-15-2-7 7 2 15 16z" fill="#ffdf9d"/>
+      <path d="M12 24 28 9l2-7-7 2L8 20z" fill="#fff1d2"/>
+      <path d="m16 23 7-7 2 2-2 3 6 5-3 3-5-6-3 2zM16 23l-7-7-2 2 2 3-6 5 3 3 5-6 3 2z" fill="#ffac36"/>
+    </g>
+    <path d="m4 4 8 9 1-2zm24 0L9 20l2 2z" fill="#fff"/>
+  </symbol>
+  <symbol id="fire-bolt" viewBox="0 0 32 32">
+    <radialGradient id="bolt-core" cx=".6" cy=".4" r=".6">
+      <stop offset=".22" stop-color="#fffee0"/><stop offset=".58" stop-color="#ffe35d"/><stop offset="1" stop-color="#ff7722"/>
+    </radialGradient>
+    <path d="M30 11c0 10-10 10-17 17l2-5-13 7 7-13-5 2C11 11 11 2 21 2a9 9 0 0 1 9 9Z" fill="#ec431b" stroke="#8e3119" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M26 17 12 25l5-7-12 9 9-13-6 3L16 6z" fill="#ff9d22"/>
+    <path d="M21 14 8 24l10-14z" fill="#ffe768"/>
+    <circle cx="21" cy="11" r="7.4" fill="url(#bolt-core)" stroke="#ffbb42" stroke-width="1.4"/>
+    <path d="m7 10 4-7 1 3zm14 15 8-5-3 4z" fill="#ffb735"/>
+  </symbol>
+  <symbol id="guard" viewBox="0 0 32 32">
+    <linearGradient id="guard-enamel" x2="0" y2="1">
+      <stop stop-color="#328fdb"/><stop offset="1" stop-color="#102f69"/>
+    </linearGradient>
+    <path d="M16 2q6 5 13 4l-2 12Q25 25 16 30 7 25 5 18L3 6q7 1 13-4Z" fill="#173c64" stroke="#8bdcff" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M16 5q5 4 10 4l-2 9q-2 5-8 9-6-4-8-9L6 9q5 0 10-4Z" fill="url(#guard-enamel)" stroke="#50bafb" stroke-width="1.3"/>
+    <path d="M16 6v20q-6-4-8-9L7 10q5-1 9-4Z" fill="#55ceff" opacity=".38"/>
+    <path d="M16 7.5 18 11l-1 4 5-5-.6 4.5-4 3.4L16 24l-1.4-6.1-4-3.4L10 10l5 5-1-4Z" fill="#efffff"/>
+  </symbol>
+  <symbol id="repel" viewBox="0 0 32 32">
+    <path d="M24 2q13 14 0 28 7-14 0-28Z" fill="#ffbd56"/>
+    <path d="M20 5q11 11 0 22 5-11 0-22Z" fill="#fff0b5"/>
+    <g stroke="#573820" stroke-width="1.6" stroke-linejoin="round">
+      <path d="m2 16 6-6 5-2h5q2 0 2 2l1 8-3 6H9l-7-3z" fill="#e9bc80"/>
+      <path d="m5 13 5-6 7-1 1 4-6 2-3 4" fill="#ffe2a8"/>
+      <path d="m12 12 8-1m-8 5 9-1m-9 5 8-1" fill="none" stroke-linecap="round"/>
+      <path d="m2 13 5-1 1 12-5 1z" fill="#b46037"/>
+    </g>
+    <path d="m13 8 3-.5m1 6 2-.3m-2 4.3 2-.3" stroke="#fff3d0" stroke-width="1.5" stroke-linecap="round"/>
   </symbol>
   <symbol id="sound" viewBox="0 0 32 32">
     <path fill="currentColor" d="M4 12h6l8-6v20l-8-6H4z"/>

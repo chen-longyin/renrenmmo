@@ -1,7 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { SKILL_IDS } from '@mmo/shared';
 import { describe, expect, it } from 'vitest';
+import { actionIcons } from '../src/actionBar';
 import { readMouseAction, readMouseActions } from '../src/mouseSkills';
 
 describe('鼠标技能槽绑定', () => {
+  it('普通攻击和所有技能各有独立图标，不复用空手或副手空槽', () => {
+    const sprite = readFileSync(new URL('../public/ui/icons.svg', import.meta.url), 'utf8');
+    const icons = [actionIcons.attack, ...SKILL_IDS.map(id => actionIcons[id])];
+    expect(new Set(icons).size).toBe(icons.length);
+    expect(icons).not.toContain('fist');
+    expect(icons).not.toContain('offHand');
+    for (const name of icons) {
+      expect(sprite).toContain(`<symbol id="${name}"`);
+    }
+  });
+
   it('默认两个槽都是普通攻击，也能读回合法技能', () => {
     expect(readMouseActions(null, 'adventurer')).toEqual([{ kind: 'attack' }, { kind: 'attack' }]);
     expect(readMouseAction({ kind: 'attack' })).toEqual({ kind: 'attack' });
