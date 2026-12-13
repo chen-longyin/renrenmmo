@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { Box3, Mesh, Vector3 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { AVATAR_MODELS, ITEMS, ITEM_IDS } from '@mmo/shared';
 import { BASE_BODY_LAYERS, itemModelRef, npcOutfitRef, outfitTargetBoneName, wornModelRef } from '../src/equipmentModels';
@@ -52,7 +54,7 @@ describe('道具发布素材', () => {
     }
   });
 
-  it('三种盾牌分别标注背面握把，资源清单与生成脚本保持一致', () => {
+  it('五款盾牌分别对准真实握把截面，资源清单与生成脚本保持一致', async () => {
     const positions: number[][] = [];
     const modelDir = path.join(publicDir, 'models');
     const manifest = JSON.parse(fs.readFileSync(path.join(modelDir, 'weapons-manifest.json'), 'utf8'));
@@ -66,9 +68,27 @@ describe('道具发布素材', () => {
       expect(grip.position[2]).toBeLessThan(0);
       expect(grip.rotation).toEqual([0, 0, 0, 1]);
       expect(manifest.assets.find((asset: { id: string }) => asset.id === `shield_${tier}`).bytes).toBe(fs.statSync(file).size);
+      // 从发布 GLB 回读量化后的握带顶点，实际截面必须在握点高度包围手心。
+      const bytes = fs.readFileSync(file);
+      const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+      const palm = new Vector3().fromArray(grip.position);
+      const corners = new Map<string, Vector3>();
+      scene.updateMatrixWorld(true);
+      scene.traverse(mesh => {
+        if (!(mesh instanceof Mesh)) return;
+        const attr = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < attr.count; i++) {
+          const v = new Vector3().fromBufferAttribute(attr, i).applyMatrix4(mesh.matrixWorld);
+          if (Math.abs(v.y - palm.y) < 0.0001 && v.distanceTo(palm) < 0.04)
+            corners.set(v.toArray().join(), v);
+        }
+      });
+      expect(corners.size, file).toBe(4);
+      const section = new Box3().setFromPoints([...corners.values()]);
+      expect(section.getCenter(new Vector3()).distanceTo(palm), file).toBeLessThan(0.0001);
       positions.push(grip.position);
     }
-    expect(new Set(positions.map(p => JSON.stringify(p))).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(positions.map(p => JSON.stringify(p))).size).toBe(5);
   });
 
   it('男女角色的每件护甲都有对应的真实蒙皮部件', () => {

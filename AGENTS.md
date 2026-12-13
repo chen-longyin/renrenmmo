@@ -15,7 +15,13 @@
 - 原始素材统一以 `/root/workspace/renrenmmo-3dview/material-store` 为准。选用、盘点、新增和替换素材都查这个目录，按分类相对路径区分同名模型。通过 `.manifest.json` 的 `entries[].input` 和 `output` 追溯来源，缺项明确说明。
 - 公开仓库保留 `packages/client/combat-manifest.json` 和构建工具。专用动作默认导出到已忽略的 `local-assets/combat/`。不要把这些 GLB 放进 `public/`。Vite、单测和部署共用清单校验，开发或部署可设 `RENRENMMO_COMBAT_DIR` 为动作包绝对路径或 `off`。未安装时沿用基础动作，不请求专用文件。安装不完整或摘要不符时停止构建。
 - 通用人物动作见 `动作/UAL1.glb`。双手持物和法师施法另查查看器项目 `/root/workspace/renrenmmo-3dview` 下 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/` 的 `manifest.json` 及对应 GLB。
-- 素材库只读。接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
+- 原始素材目录 `material-store/` 只读。接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
+
+### 素材变更必须同步到两个仓库
+
+- 因游戏需求新增、替换、修改或移除模型、骨骼、动作、材质、贴图、装备挂点或握姿时，必须在同一任务中同步 `renrenmmo-3dview`。素材库先改动了游戏所用的资源时，也必须同步游戏。即使只改了脚本或代码中的参数，只要改变了上述素材效果，也适用本约定。仅调整玩法、数值或界面且不影响素材时免同步。
+- 在素材库维护可复用的源数据、制作规则和预览，保留原件与可重建的游戏版本。游戏负责运行时适配、压缩和加载。先在游戏修正的内容也要回写素材库，再从维护源重新生成并核对。现有工具未覆盖的类型，须补齐相应的生成或导入方式及验证，禁止只改游戏发布文件或在两边手填同一套参数。
+- 提交前按 [素材同步与验收](README.md#素材同步与验收) 核对两边的来源、产物和实际表现。交付时列出两仓变更、生成与验证结果、未完成项。缺少任一仓库、文件不一致或关键检查未执行时，明确标为待同步或待验证，不能判定该素材改动已完成或可发布。
 
 ## 命令
 
@@ -138,9 +144,9 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 攻击、间隔、护甲和脱战回复使用 `shared/src/items.ts` 的 `combatStats`。行尸和 PvP 对玩家的伤害共用 `armoredDamage`。
 - 倒地期间无法换装。怪物击杀保留全部物品；PvP 死亡由 `server/src/pvpLoss.ts` 在背包副本中扣除最多 100 金币和一种最多 2 个的普通补给，穿戴与背包装备、钥匙、材料和高级补给保留。PvP 事务同时保存剩余背包、原装备与地面战利品。老档 `weapon` 按主手读取，新存档同时维护该列。
 - `shared/src/items.ts` 中的 `isTwoHandedMelee` 覆盖 3 阶及以上斧、2 阶及以上锤（含传奇）。两类装备和手枪、法杖通过 `isTwoHanded` 与副手互斥。试穿和正式换装共用 `equipmentWithItem`，`prepareEquipFromBag` 原子归还装备、符文和强化。读取旧档保留已穿的斧盾、锤盾，换其他护甲不能触发互斥，仍带盾时用单手动作。
-- `tools/models/build-combat.mjs` 只读查看器动作和原素材，默认输出六体型的 `local-assets/combat/staff/` 和 `local-assets/combat/two-hand/`，同步更新仓库清单。传入自定义输出目录时只写该目录。保留右手局部挂点、左手引导点和动作命中时间。客户端 `WeaponMotions` 复用角色混合器，跑动时使用上身轨道，按体型和装备请求序号拒绝过期资源。只改变手持副本，不能改变地面物件尺寸或附加伤害。
+- `tools/models/build-combat.mjs` 只读查看器发布的两套六体型动作清单和 GLB。缺少体型应在查看器内重新生成，禁止在游戏中重算持械姿势。脚本默认输出六体型的 `local-assets/combat/staff/` 和 `local-assets/combat/two-hand/`，同步更新仓库清单。传入自定义输出目录时只写该目录。保留右手局部挂点、左手引导点和动作命中时间。客户端 `WeaponMotions` 复用角色混合器，跑动时使用上身轨道，按体型和装备请求序号拒绝过期资源。只改变手持副本，不能改变地面物件尺寸或附加伤害。
 - `windExtra`、`spellEcho`、`riftEcho`、`thorns` 的独立 `hit` 保留伤害飘字，不能再次触发攻击、接触特效或攻击音效。伏击和格挡属于原攻击。仅在实际播放 `Drink` 时暂时收起主手，武器挂载、动作切换和中断都要刷新可见性。
-- 人形面板、自己和其他玩家共用 `EntityView`。基础右手挂点为 `Weapon_R`（握点为原点、武器朝 +Y），专用动作使用 `StaffSocket`、`AxeSocket`，两种模式都要保留 `StaffTip`。盾牌将源场景 `shieldGrip` 对准左手的 `Shield_L`，保留源节点变换和量化缩放。握把来自三种真实盾牌的独立标定，不能恢复成共用的手腕偏移。`shieldGripPose` 只覆盖左手手指，所有混合器推进都通过 `updateAnimation` 先恢复原动画姿态再叠加，避免静止轨道累积变形。其余穿戴部件按绑定姿势挂在同名骨骼；试穿使用面板的装备副本，确认后由服务器广播。
+- 人形面板、自己和其他玩家共用 `EntityView`。基础右手挂点为 `Weapon_R`（握点为原点、武器朝 +Y），专用动作使用 `StaffSocket`、`AxeSocket`，两种模式都要保留 `StaffTip`。盾牌将源场景 `shieldGrip` 对准左手的 `Shield_L`，保留源节点变换和量化缩放。五个盾牌模型分别按真实握把截面标定，共用同一模型的传奇盾沿用该模型的握点。修改后用 `node tools/models/build-weapons.mjs --shield-grips` 校准已发布模型，不能恢复成共用的手腕偏移。`shieldGripPose` 只覆盖左手手指，所有混合器推进都通过 `updateAnimation` 先恢复原动画姿态再叠加，避免静止轨道累积变形。其余穿戴部件按绑定姿势挂在同名骨骼；试穿使用面板的装备副本，确认后由服务器广播。
 - 基础身体的 `Shirt`、`UpperSleeves`、`LowerSleeves`、`Hands` 独立显示；无袖胸甲只遮躯干，手套模块覆盖衣袖和双手。覆盖范围在 `equipmentModels.ts` 声明，必须等整件装备的全部子网格与骨骼绑定成功才隐藏对应基础部件，不能按物品槽是否有值直接隐藏。异步换装同时检查体型加载版本与部位请求序号，避免换回同一物品时旧请求再次挂载。
 - 新角色出生、选角预览和玩家未装备部位使用 Universal Base Characters 原始身体，保留素材自带内衣／短裤，不再自动加载农夫服。身体保留旧分区名称供装备遮盖；各分区在构建时保留同一套 UV，玩家材质副本复用 `Skin` 贴图并标记 `entitySkin`，肤色更新必须覆盖所有露肤与暂时被装备隐藏的身体分区。各部位只在实际装备绑定完整后隐藏身体，卸装或加载失败恢复皮肤，不能套用旧纯色衣物与护甲衬层染色。NPC 单独按 `npcOutfitRef` 加载农夫套装，四个部位完整绑定后才遮盖身体；农夫服保留原材质，仅用于外观，不进入玩家装备或背包。NPC 加载失败保留原完整外观，迟到请求仍须检查体型版本与销毁状态。视野内的玩家使用本人的完整造型。入场和换体型时分帧创建骨架，近处和交战目标优先。远近切换保留骨架和穿戴件，按优先级调整动画采样、头顶信息和装饰特效。身体与发型独立加载，换发型保留当前骨架。装备订阅按显示中的身体和部位校验，远端装备命中缓存时也要等待每帧的挂载额度。卸装、换骨架和离场时撤销过期订阅和待挂载的部位。Source 套装部件与染色共用 `client/src/outfitCatalog.json`，胸甲与肩甲必须整组校验；`outfitMaterials.ts` 保留原颜色、法线和 ORM 分区，不能重新把板甲整件金属化。
 - 增强贴图用 `tools/models/build-surfaces.mjs` 生成到 `models/surfaces-v1/`。保持内嵌 512 服装贴图可独立使用。每个渲染器的 `SurfaceDetails` 只替换角色材质副本，按套装或体型共享请求和有限次数的重试。降档、卸下最后一件、关闭预览时释放贴图并取消重试。迟到的请求不能覆盖新材质或清除新请求。仅复用明确命名为 ORM、线性且有对应 UV 的遮蔽通道，合批道具从同层的 ORM 取红色，不能新增采样器。

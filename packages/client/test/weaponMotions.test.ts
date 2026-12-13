@@ -25,6 +25,19 @@ async function skeleton(body: string) {
 }
 
 describe('持械动作包', () => {
+  it('六种体型各自使用素材库发布的双手和法杖动作', () => {
+    expect(manifest.assets).toHaveLength(12);
+    for (const type of ['Regular', 'Teen', 'Superhero']) for (const sex of ['Male', 'Female']) {
+      const body = sex.toLowerCase() + (type === 'Superhero' ? '' : '_' + type.toLowerCase());
+      for (const [source, directory] of [['Staff', 'staff'], ['TwoHandAxe', 'two-hand']]) {
+        const asset = manifest.assets.find(a => a.source === source + '/' + type + '_' + sex);
+        expect(asset).toMatchObject({
+          file: directory + '/human_' + body + '.glb', retargeted: false, sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+      }
+    }
+  });
+
   it('未安装时不请求专用文件，基础动画仍可使用', async () => {
     expect(readCombatPack('off').size).toBe(0);
     vi.stubEnv('HAS_COMBAT_PACK', '');

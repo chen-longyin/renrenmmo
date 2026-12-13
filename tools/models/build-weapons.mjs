@@ -1,6 +1,7 @@
 // 把 Quaternius 的 LowPoly Medieval Weapons 免费包转换成游戏武器和图标。
 //
 // 用法：node build-weapons.mjs <素材总目录> [输出目录]
+// 单独校准现有游戏模型：node build-weapons.mjs --shield-grips [含模型和清单的目录]
 // 源包只有 OBJ/FBX/Blend；这里直接读取 OBJ 和 MTL，不创建或替换任何网格。
 
 import { createHash } from 'node:crypto';
@@ -11,12 +12,14 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { KHRMeshQuantization } from '@gltf-transform/extensions';
 import { dedup, prune, quantize } from '@gltf-transform/functions';
 import sharp from 'sharp';
+import { materialOutput, materialRoot } from './material-store.mjs';
 import { weaponIcon } from './weapon-icons.mjs';
 import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const sourceRoot = process.argv[2];
+const gripsOnly = process.argv[2] === '--shield-grips';
+const sourceRoot = gripsOnly ? materialRoot() : process.argv[2];
 const outDir = process.argv[3] ?? path.join(here, '../../packages/client/public/models');
 if (!sourceRoot) {
   console.error('用法：node build-weapons.mjs <素材总目录> [输出目录]');
@@ -25,7 +28,7 @@ if (!sourceRoot) {
 
 const packName = 'Medieval Weapons Pack by Quaternius';
 const candidates = [sourceRoot, path.join(sourceRoot, packName)];
-const packDir = candidates.find((entry) => fs.existsSync(path.join(entry, 'OBJ/Sword.obj')));
+const packDir = gripsOnly ? sourceRoot : candidates.find((entry) => fs.existsSync(path.join(entry, 'OBJ/Sword.obj')));
 if (!packDir) throw new Error(`找不到 ${packName} 的 OBJ 目录`);
 const modelDir = path.join(packDir, 'OBJ');
 const sourcePage = 'https://quaternius.itch.io/lowpoly-medieval-weapons';
@@ -65,15 +68,60 @@ const specs = [
 
 const TARGET_SIZE = { blade: 1.38, axe: 1.18, hammer: 1.18, shield: 0.78 };
 const GRIP_RATIO = { blade: 0.12, axe: 0.28, hammer: 0.28 };
-// 原 OBJ 正 X 一侧握把中段的截面中心，另一条握带朝向前臂。
-// 盾面朝 +Z、握把沿 +Y。保留网格中心，避免改变掉落和旧客户端的摆放。
-const SHIELD_GRIPS = {
-  Shield_Round: [(.30805 + .482763) / 2, -.08341, (-.37244 - .301311) / 2],
-  Shield_Heater_2: [(.31664 + .491353) / 2, 0, (-.150709 - .079579) / 2],
-  Shield_Celtic_Golden: [(.310689 + .485403) / 2, -.124085, (-.189889 - .11876) / 2],
-  Shield_Round_2: [(.30805 + .482763) / 2, -.08341, (-.37244 - .301311) / 2],
-  Shield_Heater: [(.31664 + .491353) / 2, 0, (-.150709 - .079579) / 2],
-};
+// 在量化后的场景空间标定五款盾的握把。正 X 握带中段最靠后，
+// 取同一高度下内外两面的四个角点，不能将相似外形的原点视为相同。
+function shieldGrip(doc, name) {
+  const points = new Map();
+  for (const node of doc.getRoot().listNodes()) {
+    const world = new THREE.Matrix4().fromArray(node.getWorldMatrix());
+    for (const part of node.getMesh()?.listPrimitives() ?? []) {
+      const positions = part.getAttribute('POSITION');
+      for (let i = 0; i < positions.getCount(); i++) {
+        const p = new THREE.Vector3().fromArray(positions.getElement(i, [])).applyMatrix4(world);
+        points.set(p.toArray().join(), p);
+      }
+    }
+  }
+  const vertices = [...points.values()];
+  const width = new THREE.Box3().setFromPoints(vertices).getSize(new THREE.Vector3()).x;
+  const band = vertices.filter(p => p.x > width / 8 && p.x < width / 4 && Math.abs(p.y) < width * 0.3 && p.z < 0);
+  const back = band.sort((a, b) => a.z - b.z)[0];
+  const slice = band.filter(p => Math.abs(p.y - back.y) < 0.0001);
+  if (slice.length !== 4) throw Error(name + ' 的握把截面异常，请核对模型');
+  const position = new THREE.Box3().setFromPoints(slice).getCenter(new THREE.Vector3()).toArray();
+  return { position, rotation: [0, 0, 0, 1] };
+}
+
+async function updateGrips() {
+  const output = materialOutput(sourceRoot, outDir);
+  const manifest = JSON.parse(fs.readFileSync(output.file('weapons-manifest.json'), 'utf8'));
+  const changed = new Map();
+  for (const spec of specs.filter(s => s.kind === 'shield')) {
+    const file = 'item_' + spec.id + '.glb';
+    const entry = manifest.assets.find(a => a.id === spec.id);
+    if (entry?.output !== file) throw Error('模型清单缺少 ' + file);
+    const doc = await io.read(output.file(file));
+    const scene = doc.getRoot().getDefaultScene();
+    const grip = shieldGrip(doc, spec.source);
+    const old = scene.getExtras().shieldGrip;
+    // 保留量化前标定且误差在 0.1 毫米内的原始记录。
+    if (old && new THREE.Vector3(...old.position).distanceTo(new THREE.Vector3(...grip.position)) < 0.0001 &&
+        old.rotation.every((v, i) => v === grip.rotation[i])) continue;
+    scene.setExtras({ ...scene.getExtras(), shieldGrip: grip });
+    const data = await io.writeBinary(doc);
+    entry.bytes = data.length;
+    changed.set(file, data);
+  }
+  for (const [name, data] of changed) output.write(name, data);
+  manifest.builderSha256 = sha256(fileURLToPath(import.meta.url));
+  output.write('weapons-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+  console.log('已校验五款盾牌，更新', changed.size, '个握点');
+}
+
+if (gripsOnly) {
+  await updateGrips();
+  process.exit(0);
+}
 
 function sha256(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -167,14 +215,6 @@ function convert(spec) {
   const buffer = doc.createBuffer();
   const scene = doc.createScene(spec.id);
   if (cuttingEdge) scene.setExtras({ cuttingEdge });
-  if (spec.kind === 'shield') {
-    const grip = SHIELD_GRIPS[spec.source];
-    if (!grip) throw new Error(`${spec.source} 缺少真实握把标定`);
-    scene.setExtras({ shieldGrip: {
-      position: [(grip[0] - sourceCenter.x) * scale, (grip[1] - sourceCenter.y) * scale, (grip[2] - sourceCenter.z) * scale],
-      rotation: [0, 0, 0, 1],
-    } });
-  }
   doc.getRoot().setDefaultScene(scene);
   const materials = new Map();
   let triangles = 0;
@@ -239,6 +279,9 @@ async function build(spec) {
     quantize({ quantizePosition: 14, quantizeNormal: 10 }),
     prune(),
   );
+  if (spec.kind === 'shield') {
+    converted.doc.getRoot().getDefaultScene().setExtras({ shieldGrip: shieldGrip(converted.doc, spec.source) });
+  }
   const bytes = await io.writeBinary(converted.doc);
   fs.mkdirSync(outDir, { recursive: true });
   const output = `item_${spec.id}.glb`;

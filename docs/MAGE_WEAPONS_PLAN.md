@@ -3,7 +3,7 @@
 > **v0.25.0** 下表攻击与持续伤害已按新规则更新。Ⅱ至Ⅶ阶魔铳、法杖达到相应等级后，还可向导师兑换，每件分别消耗 15、25、35、50、60、75 功勋。 详细规则见[升级与装备成长](GROWTH_BALANCE.md)。
 
 规划版本：v0.23.0
-文档状态为已集成。v0.28.1 使用协议 37，魔铳统一 8 发，七阶法杖共用可选的专用持杖动作。
+文档状态为已集成。v0.28.2 使用协议 37，魔铳统一 8 发，七阶法杖共用可选的专用持杖动作。
 关联文档：[法师阶级套装](MAGE_EQUIPMENT_SETS_PLAN.md)、[玩家图鉴](PLAYER_CATALOG.md)、[电脑战斗操作](COMBAT_CONTROLS.md)、[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md)
 
 > 一句话结论：法师有两条 1–30 级武器线。**七阶魔铳** 靠普通射击积攒「星火」，满 3 层后下一发伤害法术触发「过载」；**七阶法杖** 没有弹匣和换弹，普通攻击是 12 米星辉弹，站定 1.5 秒获得「星穹共鸣」。铁匠不再打造任何装备或武器，两条线都靠法师专属掉落获取，再回铁匠处强化到 +10。
@@ -744,7 +744,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 
 - 法杖杆身沿 +Y，源模型导出高度 1.9 米。持握副本在 `StaffSocket` 下按体型缩放，`StaffTip` 位于环形杖头中心。
 - 源模型把 100 倍缩放挂在 `Cylinder` 节点上，构建脚本先烘平该变换，再把本地顶点缩到 1.9 米，避免顶点缩放后又被节点放大 100 倍。
-- `build-combat.mjs` 为六个体型分别导出持杖动作。仓库只保存[动作清单](../packages/client/combat-manifest.json)和工具，GLB 存放在本机的 `local-assets/combat/`，构建与部署选项见[持械动作包](../README.md#持械动作包)。专用动作只改变手持副本，不改变图标或地面掉落。来源和许可见[持械动作说明](../THIRD_PARTY_NOTICES.md#人人大陆持械动作)。
+- `build-combat.mjs` 从查看器发布的六份持杖动作直接读取各体型的轨道与挂点，游戏端只编排施法片段并压缩。仓库只保存[动作清单](../packages/client/combat-manifest.json)和工具，GLB 存放在本机的 `local-assets/combat/`，构建与部署选项见[持械动作包](../README.md#持械动作包)。专用动作只改变手持副本，不改变图标或地面掉落。来源和许可见[持械动作说明](../THIRD_PARTY_NOTICES.md#人人大陆持械动作)。
 - 源模型使用 Poly Pizza 的 Quaternius `Staff`（CC0，`https://poly.pizza/m/PnGRvO4Lwd`），源文件 `tools/models/staff-source.glb`，来源和授权登记在 README 素材表。
 - 七把法杖输出七个 GLB，共享同一套圆柱网格；差异来自七阶材质染色，不做程序化几何拼替代物。
 - 地面掉落、背包图标和人物持握共用同一套 GLB；图标由构建脚本从同一模型渲染，不另画一套。
@@ -752,7 +752,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 
 协议与兼容：
 
-- v0.28.1 使用游戏协议 37。无需新增数据库迁移，地图、宝箱和快照版本保持不变。
+- v0.28.2 使用游戏协议 37。无需新增数据库迁移，地图、宝箱和快照版本保持不变。
 - 星辉弹的 `shot.staff` 由服务器根据已确认的装备填写，其他远程普攻省略该字段。客户端和服务端须配套发布。
 - 不新增客户端消息；装备仍走 `equip`，强化走 `enhance`，结果由可靠 `enhanceResult` 通知，校验失败由 `enhanceError` 通知；原地打造 `forge` 删除。
 - 法师武器本身不需要数据库迁移；强化等级按[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md)新增 `equipment_enhance`，旧档默认 +0。

@@ -2,7 +2,6 @@
 // 只读取查看器已有的动作和骨架约束，输出游戏实际播放的纯动画包。
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { NodeIO } from '@gltf-transform/core';
@@ -23,31 +22,11 @@ function writer(directory) {
 }
 const write = writer(target);
 const library = path.join(viewer, 'generated/animations');
-const source = name => import(pathToFileURL(path.join(viewer, 'scripts', name)).href);
 const io = new NodeIO();
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const assets = [];
 
-// 查看器暂未发布健壮体型，按同一组关键帧对它自己的骨长和掌心重求姿势。
-async function superhero(kind, id, manifest) {
-  const { bake, encode, sampleCurve } = await source('animation.mjs');
-  const family = kind === 'Staff' ? 'staff' : 'axe';
-  const factory = await source(family + '/rig.mjs');
-  const { motions, samplePose } = await source(family + '/poses.mjs');
-  const bytes = fs.readFileSync(path.join(root, '人物/体型', id + '_FullBody.glb'));
-  const skeleton = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
-  const rig = (factory.createStaffRig ?? factory.createRig)(skeleton);
-  // 沿用查看器施法时躯干先行、手指稍后收势的节奏。
-  function staffPose(motion, frame) {
-    const edge = Math.min(1, frame / 2, (motion.keys.at(-1)[0] - frame) / 2);
-    const lead = sampleCurve(motion, frame + 0.68 * edge);
-    const lag = sampleCurve(motion, frame - 0.45 * edge);
-    return sampleCurve(motion, frame).map((v, i) => i >= 12 && i < 19
-      ? 0.36 * v + 0.64 * lead[i] : 0.8 * v + 0.2 * lag[i]);
-  }
-  const doc = bake(rig, kind, motions, manifest, samplePose ?? staffPose);
-  return { bytes: await encode(doc, id + '.glb'), rig };
-}
+const output = new Map();
 
 // 查看器把双手挂点放在骨架根下。改成右手局部轨道，才能与跑步下半身、转身和跳跃混合。
 function reparentSocket(doc, rig, manifest) {
@@ -136,9 +115,11 @@ for (const kind of ['Staff', 'TwoHandAxe']) {
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json')));
   for (const type of ['Regular', 'Teen', 'Superhero']) for (const sex of ['Male', 'Female']) {
     const id = type + '_' + sex;
-    const entry = manifest.rigs[id];
-    const { bytes, rig } = entry ? { bytes: fs.readFileSync(path.join(dir, entry.file)), rig: entry }
-      : await superhero(kind, id, manifest);
+    const rig = manifest.rigs[id];
+    const sourcePath = path.join(dir, id + '.glb');
+    if (rig?.file !== id + '.glb' || !fs.existsSync(sourcePath))
+      throw Error('素材库缺少 ' + kind + '/' + id + '，请在查看器中运行 npm run generate:' + (kind === 'Staff' ? 'staff' : 'axe'));
+    const bytes = fs.readFileSync(sourcePath);
     const doc = await io.readBinary(bytes);
     if (kind === 'Staff') staffClips(doc, manifest, rig);
     else {
@@ -156,13 +137,15 @@ for (const kind of ['Staff', 'TwoHandAxe']) {
     const file = (kind === 'Staff' ? 'staff' : 'two-hand') + '/human_' + sex.toLowerCase() +
       (type === 'Superhero' ? '' : '_' + type.toLowerCase()) + '.glb';
     if (binary.byteLength > 384 * 1024) throw Error(file + ' 超出动画体积预算');
-    write(file, binary);
-    assets.push({ file, bytes: binary.byteLength, source: kind + '/' + id, retargeted: !entry,
+    output.set(file, binary);
+    assets.push({ file, bytes: binary.byteLength, source: kind + '/' + id, retargeted: false,
       sourceSha256: hash(bytes), sha256: hash(binary), clips: doc.getRoot().listAnimations().map(a => a.getName()) });
     console.log(file, binary.byteLength);
   }
 }
 const index = JSON.stringify({ source: 'renrenmmo-3dview', generatedBy: 'tools/models/build-combat.mjs', assets }, null, 2) + '\n';
+// 所有体型处理成功后再发布，旧版四体型库不能写出半套动作。
+for (const [file, binary] of output) write(file, binary);
 write('manifest.json', index);
 // 公开仓库只收录版本清单。临时导出不更新项目内的清单。
 if (!process.argv[3]) writer(new URL('../../packages/client/', import.meta.url))('combat-manifest.json', index);

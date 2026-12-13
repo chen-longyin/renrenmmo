@@ -66,7 +66,7 @@
       "file": "staff/human_male.glb",
       "bytes": 255636,
       "source": "Staff/Superhero_Male",
-      "retargeted": true,
+      "retargeted": false,
       "sourceSha256": "ac89ea1f348ce4fcf6482046d6f42acfda772f201b7cc91faf460782c84f4afb",
       "sha256": "ad3a8fb68309aac21b70224db2157768470ed36de733fdab0c49f30e75bc6958",
       "clips": [
@@ -81,7 +81,7 @@
       "file": "staff/human_female.glb",
       "bytes": 253264,
       "source": "Staff/Superhero_Female",
-      "retargeted": true,
+      "retargeted": false,
       "sourceSha256": "57b64dcfea6c413c3a7b6c1400515e9f820466d9577eb4c6431d23d33bedc241",
       "sha256": "4aaba6d8beb28724828f693378f62daa8c2867be00cec9470dddd2f3944ebc56",
       "clips": [
@@ -152,7 +152,7 @@
       "file": "two-hand/human_male.glb",
       "bytes": 249148,
       "source": "TwoHandAxe/Superhero_Male",
-      "retargeted": true,
+      "retargeted": false,
       "sourceSha256": "d1852d42a53046d03ce5273d404568c4be542edbc37f9b56d957dd61a1300253",
       "sha256": "327ccc1f04adf99b5dfbfb8f0b21a24d5cf1339a361e2ff467400e898f69a56e",
       "clips": [
@@ -166,7 +166,7 @@
       "file": "two-hand/human_female.glb",
       "bytes": 248900,
       "source": "TwoHandAxe/Superhero_Female",
-      "retargeted": true,
+      "retargeted": false,
       "sourceSha256": "e97805a4ccc0d404a628ba892e0ecb8b4d2f8a6f33382fb601ed593610b9304d",
       "sha256": "37678bac3286773117dac55d153c79e99912f65e4e306367fd7da1b7099b1f1d",
       "clips": [
