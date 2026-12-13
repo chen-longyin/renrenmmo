@@ -269,7 +269,22 @@ describe('法师的权威战斗与资源', () => {
       { characterId: 9, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male') });
     expect(s.world.equip(staff, 'mage_staff_1')).toBe(true);
   });
-  it('法杖普通攻击不消耗弹药，移动时伤害八折，站定共鸣提高法术伤害', () => {    const s = setup(30);
+  it('空放星辉弹带法杖标识，消耗本次冷却，不消耗弹药或造成伤害', () => {
+    const s = setup(30);
+    s.p.equipment = { mainHand: 'mage_staff_7' };
+    s.p.publishedEquipment = { ...s.p.equipment };
+    s.p.stats = combatStats(s.p.equipment);
+    const rounds = s.p.firearm.rounds;
+    s.world['playerMissAttack'](s.p, 0);
+    s.world['playerMissAttack'](s.p, 1);
+    expect(s.messages.filter(m => m.t === 'attackMiss').map(m => m.shot))
+      .toEqual([{ staff: true, interval: s.p.stats.interval }]);
+    expect(s.p.firearm.rounds).toBe(rounds);
+    expect(s.messages.some(m => m.t === 'hit')).toBe(false);
+  });
+
+  it('法杖普通攻击不消耗弹药，移动时伤害八折，站定共鸣提高法术伤害', () => {
+    const s = setup(30);
     Object.assign(s.p.equipment, { mainHand: 'mage_staff_7' });
     Object.assign(s.p.publishedEquipment, { mainHand: 'mage_staff_7' });
     s.p.stats = combatStats(s.p.equipment);
@@ -278,7 +293,7 @@ describe('法师的权威战斗与资源', () => {
     s.m.hp = s.m.maxHp;
     s.world['playerAttack'](s.p, 0);
     const staffHit = s.messages.filter(m => m.t === 'hit').at(-1);
-    expect(staffHit).toBeDefined();
+    expect(staffHit?.shot).toMatchObject({ staff: true, interval: s.p.stats.interval });
     expect(staffHit?.damage).toBeGreaterThan(0);
     expect(s.m.hp).toBeLessThan(s.m.maxHp);
     expect(s.p.firearm.rounds).toBe(0);

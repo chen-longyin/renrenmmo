@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { defaultAppearance, JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, SKILLS } from '@mmo/shared';
 import { CharacterAssets, EntityView } from '../src/entities';
 import { KeyboardMovement } from '../src/keyboardMovement';
+import manifest from '../combat-manifest.json';
 
 class ElementStub {
   style = {}; classList = { toggle() {} }; parentNode = null;
@@ -16,10 +17,19 @@ afterEach(() => {
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-function fixture(creature = false) {
+function fixture(creature = false, skeleton?: THREE.Object3D) {
   const scene = new THREE.Group(), spine = new THREE.Bone(), arm = new THREE.Bone(), leg = new THREE.Bone();
   spine.name = 'spine_01'; arm.name = 'arm'; leg.name = 'leg';
-  spine.add(arm); scene.add(spine, leg);
+  if (skeleton) {
+    const body = skeleton.clone();
+    for (const name of ['StaffSocket', 'MagicHand_L', 'AxeSocket']) body.getObjectByName(name)?.removeFromParent();
+    body.getObjectByName('spine_01')!.add(arm);
+    body.getObjectByName('hand_r')!.add(Object.assign(new THREE.Group(), { name: 'Weapon_R' }));
+    scene.add(body, leg);
+  } else {
+    spine.add(arm);
+    scene.add(spine, leg);
+  }
   // 绑定姿势为 0，站姿为 1，单次动作为 2；若混入绑定姿势，实际骨骼角度会掉到 1 以下。
   const poses: Record<string, number> = creature ? { Idle: 1, Move: 1.5, Walk: 1.5, Attack: 2, Hit: 2, Cast: 2, Death: .25 } : {
     Idle_Loop: 1, Jog_Fwd_Loop: 1.5, Jog_Fwd_LeanL_Loop: 1.5, Jog_Fwd_LeanR_Loop: 1.5,
@@ -49,7 +59,7 @@ function fixture(creature = false) {
   const view = new EntityView({
     id: 7, kind: creature ? 'monster' : 'player', name: '动作衔接验证', hp: 100, maxHp: 100,
     appearance: defaultAppearance('male'), ...(creature ? { monsterKind: 'slime' as const } : {}),
-  }, !creature, assets, { sword: item, pistol_1: item });
+  }, !creature, assets, { sword: item, pistol_1: item, mage_staff_1: item, axe_3: item, shield_1: item, potion: item });
   views.push(view);
   const bone = view.root.getObjectByName('arm')!;
   const shownLeg = view.root.getObjectByName('leg')!;
@@ -63,7 +73,7 @@ function fixture(creature = false) {
     }
     return seen;
   }
-  return { view, bone, leg: shownLeg, current, advance };
+  return { view, assets, bone, leg: shownLeg, current, advance };
 }
 
 describe('角色单次动作衔接', () => {
@@ -461,5 +471,148 @@ describe('怪物单次动作衔接', () => {
       expect(f.current()).toBe('Idle');
       expect(f.bone.rotation.z).toBeCloseTo(1);
     }
+  });
+});
+
+// 动作切换测试只依赖挂点与片段名称。真实骨架贴合度由 weaponMotions.test.ts 单独验证。
+function heldFixture(style: 'staff' | 'two-hand') {
+  const node = (name: string) => Object.assign(new THREE.Group(), { name });
+  const scene = node('spine_01'), left = node('hand_l'), right = node('hand_r');
+  scene.add(left, right);
+  const socket = node(style === 'staff' ? 'StaffSocket' : 'AxeSocket');
+  socket.userData = { scale: 1, impacts: { Axe_2H_Chop: .4, Axe_2H_Swing: .56, Axe_2H_Heavy: .86 } };
+  right.add(socket);
+  if (style === 'staff') left.add(node('MagicHand_L'));
+  const { clips } = manifest.assets.find(a => a.file === style + '/human_male_regular.glb')!;
+  const animations = clips.map(name => new THREE.AnimationClip(name, 1, [
+    new THREE.NumberKeyframeTrack('hand_r.rotation[z]', [0, 1], [0, .3]),
+  ]));
+  const f = fixture(false, scene);
+  const load = vi.spyOn(f.assets, 'loadWeaponMotions').mockResolvedValue({ scene, animations, height: 1.8 });
+  const action = () => (f.view['overlay'] ?? f.view['current'])!;
+  return { ...f, load, action };
+}
+
+describe('持械时的全身与上身衔接', () => {
+  it('法杖星辉弹、冰火弹和护盾有独立动作，进入读条中途对齐进度，取消不收势', async () => {
+    const { view, current, action } = heldFixture('staff');
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
+    view.setEquipment({ mainHand: 'mage_staff_1' });
+    await Promise.resolve();
+    expect(current()).toBe('Staff_Idle');
+    expect(view.staffTip(new THREE.Vector3())).toBe(true);
+    expect(view.root.getObjectByName('StaffTip')?.position.y).toBeCloseTo(1.08);
+    expect(view.staffGuide(new THREE.Vector3())).toBe(true);
+    view.shoot(0, 5, 1, 1250);
+    expect(current()).toBe('Staff_Fireball_Release');
+    view.setPose(0, 1, true);
+    expect(current()).toMatch(/^Jog_.*_lower$/);
+    for (const spell of ['fireBolt', 'frostBolt'] as const) {
+      view.releaseSpell(spell, 0, 5);
+      expect(action().getClip().name).toBe('Staff_Fireball_Release_upper');
+    }
+    view.setPose(0, 1, false);
+    view.releaseSpell('arcaneShield', 0, 1);
+    expect(current()).toBe('Staff_Shield');
+    const cast = { id: 1, skill: 'arcaneBurst' as const, start: 100, until: 1300, center: { x: 0, z: 5 } };
+    view.setMageCast(cast, 700);
+    expect(current()).toBe('Staff_Burst');
+    expect(action().time).toBeCloseTo(action().getClip().duration / 2);
+    view.setMageCast(null, 900);
+    expect(current()).toBe('Staff_Idle');
+    view.releaseSpell('arcaneBurst', 0, 5);
+    expect(current()).toBe('Staff_Recover');
+    view.setDead(true);
+    expect(current()).toMatch(/^Death/);
+    view.setDead(false);
+    expect(current()).toBe('Staff_Idle');
+  });
+
+  it('双手普攻交替出招，起跑不重播，重击与破甲用重斩，已带盾的旧档使用单手', async () => {
+    const { view, current, action, load } = heldFixture('two-hand');
+    view.setEquipment({ mainHand: 'axe_3', offHand: 'shield_1' });
+    expect(load).not.toHaveBeenCalled();
+    view.setEquipment({ mainHand: 'axe_3' });
+    await Promise.resolve();
+    expect(current()).toBe('Axe_2H_Idle');
+    for (const [name, fx] of [['Chop', undefined], ['Swing', undefined], ['Heavy', { chargedStrike: true }], ['Heavy', { armorBreak: true }]] as const) {
+      view.attack(0, 4, fx);
+      expect(current()).toBe('Axe_2H_' + name);
+      expect(view.meleeContactTime).toBe(name === 'Heavy' ? .34 : .25);
+      view.update(.1);
+      const time = action().time;
+      view.setPose(0, 1, true);
+      expect(action().getClip().name).toBe('Axe_2H_' + name + '_upper');
+      expect(action().time).toBeCloseTo(time);
+      view.setPose(0, 1, false);
+      expect(action().time).toBeCloseTo(time);
+      for (let i = 0; i < 60; i++) view.update(1 / 60);
+      expect(current()).toBe('Axe_2H_Idle');
+    }
+    view.setEquipment({ mainHand: 'axe_3', offHand: 'shield_1' });
+    expect(view.root.getObjectByName('item_axe_3')?.parent?.name).toBe('Weapon_R');
+  });
+
+  it('切回原武器时忽略迟到的法杖资源，加载失败保留基础动作', async () => {
+    const { view, load, current } = heldFixture('staff');
+    view.setEquipment({ mainHand: 'mage_staff_1' });
+    view.setEquipment({ mainHand: 'sword' });
+    await Promise.resolve();
+    expect(view.root.getObjectByName('StaffSocket')).toBeUndefined();
+    load.mockResolvedValueOnce(null);
+    view.setEquipment({ mainHand: 'mage_staff_1' });
+    await Promise.resolve();
+    expect(current()).toBe('Idle_Loop');
+    expect(view.root.getObjectByName('item_mage_staff_1')?.parent?.name).toBe('Weapon_R');
+    expect(view.staffTip(new THREE.Vector3())).toBe(true);
+    expect(view.staffGuide(new THREE.Vector3())).toBe(false);
+  });
+
+  it.each(['mage_staff_1', 'axe_3'] as const)('%s 只在喝药时隐藏，喝完、起跑和倒地都恢复', async mainHand => {
+    const { view, current } = heldFixture(mainHand === 'axe_3' ? 'two-hand' : 'staff');
+    view.setEquipment({ mainHand });
+    view.drink();
+    await Promise.resolve();
+    const item = view.root.getObjectByName('item_' + mainHand)!;
+    const bottle = view.root.getObjectByName('DrinkBottle')!;
+    expect(current()).toBe('Drink');
+    expect(item.visible).toBe(false);
+    expect(bottle.visible).toBe(true);
+    expect(bottle.parent?.name).toBe('Weapon_R');
+    expect(view['itemAssets'].potion!.object.scale.y).toBe(1);
+    for (let i = 0; i < 70; i++) view.update(1 / 60);
+    expect(current()).toMatch(/_Idle$/);
+    expect(item.visible).toBe(true);
+    expect(bottle.visible).toBe(false);
+    view.drink();
+    expect(item.visible).toBe(false);
+    expect(bottle.visible).toBe(true);
+    view.setPose(1, 0, true);
+    view.drink();
+    expect(item.visible).toBe(true);
+    expect(bottle.visible).toBe(false);
+    view.setPose(1, 0, false);
+    view.drink();
+    expect(item.visible).toBe(false);
+    view.setDead(true);
+    expect(item.visible).toBe(true);
+    expect(bottle.visible).toBe(false);
+  });
+
+  it('喝药中换装和模型迟到仍隐藏新武器，出手打断后立即恢复', () => {
+    const { view, current } = heldFixture('staff');
+    view.setEquipment({ mainHand: 'mage_staff_1' });
+    view.drink();
+    view.setEquipment({ mainHand: 'sword' });
+    const first = view.root.getObjectByName('item_sword')!;
+    expect(first.visible).toBe(false);
+    view['mountWeapon']('sword', 1);
+    const replacement = view.root.getObjectByName('item_sword')!;
+    expect(replacement).not.toBe(first);
+    expect(replacement.visible).toBe(false);
+    view.attack(1, 0);
+    expect(current()).toBe('Sword_Attack');
+    expect(replacement.visible).toBe(true);
+    expect(view.root.getObjectByName('DrinkBottle')?.visible).toBe(false);
   });
 });

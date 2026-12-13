@@ -183,10 +183,10 @@ export class HitSparks {
 
   constructor(private readonly scene: THREE.Scene, private readonly now: () => number = () => performance.now()) {}
 
-  hit({ from, swing, ...contact }: Contact & { from?: THREE.Vector3; swing: boolean }): void {
+  hit({ from, swing, contactTime, ...contact }: Contact & { from?: THREE.Vector3; swing: boolean; contactTime?: number }): void {
     const { position } = contact.target;
     const yaw = from ? Math.atan2(from.x - position.x, from.z - position.z) : 0;
-    const delay = swing ? CONTACT_TIME : 0;
+    const delay = contactTime ?? (swing ? CONTACT_TIME : 0);
     this.pending.push({ ...contact, yaw, delay, expiresAt: this.now() + (delay + BURST_LIFETIME) * 1000 });
   }
 

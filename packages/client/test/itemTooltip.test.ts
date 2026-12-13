@@ -25,6 +25,11 @@ describe('物品属性提示数据', () => {
       .toEqual({ item: 'blade_6', equipped: false, affixes: runes, enhance: 4 });
     const preview = equipmentPreview(gear, affixes, enhances, { item: 'pistol_6' });
     expect(preview).toEqual({ equipment: { mainHand: 'pistol_6' }, affixes: {}, enhances: {}, slot: 'mainHand' });
+    const axe = equipmentPreview(gear, affixes, enhances, { item: 'axe_3', enhance: 4, affixes: runes });
+    expect(axe).toEqual({ equipment: { mainHand: 'axe_3' }, affixes: { mainHand: runes }, enhances: { mainHand: 4 }, slot: 'mainHand' });
+    expect(buildItemTooltip({ item: 'axe_2' }, gear).stats).toContainEqual({ label: '单手', value: '可搭配盾牌' });
+    expect(buildItemTooltip({ item: 'axe_3', equipped: true }, { mainHand: 'axe_3', offHand: 'shield_3' }).stats)
+      .toContainEqual({ label: '双手', value: '原有盾牌保留，换装后不可再搭配' });
     expect(gear.offHand).toBe('shield_3');
     expect(enhances).toEqual({ mainHand: 8, offHand: 7 });
     expect(affixes.offHand).toHaveLength(1);
@@ -70,6 +75,7 @@ describe('物品属性提示数据', () => {
     expect(model.stats).toEqual([
       { label: '攻击力', value: '+21' },
       { label: '攻击间隔', value: '1.1 秒' },
+      { label: '双手', value: '占用主手，装备时清空副手' },
       { label: '需求等级', value: '5 级' },
     ]);
     expect(model.comparisons.find(row => row.label === '攻击力')).toMatchObject({ tone: 'good' });

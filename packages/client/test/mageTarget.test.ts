@@ -46,3 +46,25 @@ describe('地面施法期间的目标离场', () => {
     expect(s.send).toHaveBeenCalledWith({ t: 'target', id: 0, seq: 4, stopMove: undefined });
   });
 });
+
+describe('远程普攻表现', () => {
+  it.each([true, false])('根据服务器标识区分星辉弹与枪击，法杖 %s', staff => {
+    const game: Game = Object.create(Game.prototype);
+    const actor = { root: { position: { x: 10, y: 0, z: 10 } }, height: 2,
+      weaponKind: staff ? 'staff' : 'pistol', shoot: vi.fn(), muzzlePosition: vi.fn(), inForeground: true };
+    const release = vi.fn(), playAt = vi.fn();
+    Object.assign(game, { selfId: 1, net: { serverNow: () => 200 }, mageEffects: { release }, playAt,
+      viewOf: (id: number) => id === 1 ? actor : null });
+    const shot = { interval: 1000, ...(staff ? { staff: true as const } : {}) };
+    const origin = { x: 10, z: 10 };
+    game['onHit'](1, 2, 20, { ...shot, origin, target: { x: 10, z: 18 } });
+    game['onAttackMiss'](1, { x: 0, z: 1 }, shot);
+    expect(actor.shoot).toHaveBeenCalledTimes(2);
+    expect(playAt.mock.calls.map(([cue]) => cue)).toEqual(Array(2).fill(staff ? 'spellCast' : 'gunshot'));
+    expect(actor.muzzlePosition).toHaveBeenCalledTimes(staff ? 0 : 2);
+    if (staff) {
+      expect(release).toHaveBeenCalledWith(1, 'star', origin, { x: 10, z: 18 }, 200, true);
+      expect(release).toHaveBeenCalledWith(1, 'star', actor.root.position, { x: 10, z: 22 }, 200, true);
+    } else expect(release).not.toHaveBeenCalled();
+  });
+});

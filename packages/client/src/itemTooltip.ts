@@ -6,6 +6,7 @@ import {
   enhanceName,
   equipmentAffixesWithItem,
   equipmentWithItem,
+  isTwoHanded,
   EQUIP_SLOTS,
   ITEMS,
   PLAYER_ATTACK_DAMAGE,
@@ -168,7 +169,12 @@ export function buildItemTooltip(
     if (def.weapon.range) stats.push({ label: '射程', value: `${def.weapon.range} 米` });
     if (def.weapon.magazineSize) stats.push({ label: '弹匣', value: `${def.weapon.magazineSize} 发 · 无限备用弹药` });
     if (def.weapon.reloadMs) stats.push({ label: '换弹时间', value: `${def.weapon.reloadMs / 1000} 秒` });
-    if (def.weapon.kind === 'staff') stats.push({ label: '双手', value: '占用主手，装备时清空副手' });
+    if (isTwoHanded(def)) {
+      const legacy = request.equipped && equipment.mainHand === item && equipment.offHand;
+      stats.push({ label: '双手', value: legacy ? '原有盾牌保留，换装后不可再搭配' : '占用主手，装备时清空副手' });
+    } else if (def.weapon.kind === 'axe' || def.weapon.kind === 'hammer') {
+      stats.push({ label: '单手', value: '可搭配盾牌' });
+    }
   }
   if (def.armor) stats.push({ label: '护甲', value: `+${Math.round(def.armor * (1 + bonus.armor))}` });
   if (def.regen) stats.push({ label: '脱战回复', value: `+${number(def.regen)}/秒` });

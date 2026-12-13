@@ -1895,7 +1895,11 @@ export class World {
       this.transferLoot(p, { kind: 'inventory' }, now, () => p.conn.send({ t: 'itemEffect', item, until }));
     }
     else this.commitInventory(p);
-    if (healAmount) this.broadcastNear(id, { t: 'heal', id, amount: healAmount });
+    if (healAmount) {
+      // 绷带、食物与治疗药水共用回血逻辑，只有药水需要播放举瓶动作。
+      const potion = item === 'potion' || item === 'greater_potion' || item === 'concentrated_potion';
+      this.broadcastNear(id, { t: 'heal', id, amount: healAmount, ...(potion ? { source: 'potion' as const } : {}) });
+    }
     return true;
   }
 
@@ -2963,6 +2967,7 @@ export class World {
     const hpBefore = target.hp;
     const landed = this.dealDamage(p, target, damage, now, (pistol || staff) ? {
       origin: { x: p.x, z: p.z }, target: { x: target.x, z: target.z }, interval: p.nextAttackAt - now,
+      ...(staff ? { staff: true as const } : {}),
     } : undefined, skillFx, (pistol || staff) ? 'ranged' : 'melee');
     if (!landed) return;
     if (!staff && mageWeaponSpec(p.publishedEquipment) && target.hp < hpBefore) {
@@ -3004,7 +3009,7 @@ export class World {
       this.sendFirearmState(p);
     }
     this.broadcastNear(p.id, { t: 'attackMiss', id: p.id, direction: { ...p.attackDirection },
-      ...(pistol || staff ? { shot: { interval, ...(dry ? { dry: true as const } : {}) } } : {}) });
+      ...(pistol || staff ? { shot: { interval, ...(staff ? { staff: true as const } : {}), ...(dry ? { dry: true as const } : {}) } } : {}) });
   }
 
   private attackTarget(p: Player, targetId: number, now = this.clock): Character | undefined {

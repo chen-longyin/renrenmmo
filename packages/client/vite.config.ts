@@ -1,6 +1,28 @@
 import { defineConfig } from 'vite';
+import { readCombatPack } from './combatPack.ts';
+
+const combat = readCombatPack();
 
 export default defineConfig({
+  define: { 'import.meta.env.HAS_COMBAT_PACK': JSON.stringify(combat.size > 0) },
+  plugins: [{
+    name: 'renrenmmo-combat',
+    configureServer(server) {
+      // 只提供已校验的模型，不挂载整个本地素材目录。
+      server.middlewares.use('/models/combat', (req, res, next) => {
+        const file = req.url?.split('?')[0].slice(1);
+        const bytes = file && combat.get(file);
+        if (!bytes || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+        res.setHeader('Content-Type', 'model/gltf-binary');
+        res.setHeader('Content-Length', bytes.length);
+        res.end(req.method === 'HEAD' ? undefined : bytes);
+      });
+    },
+    generateBundle() {
+      for (const [file, source] of combat)
+        this.emitFile({ type: 'asset', fileName: 'models/combat/' + file, source });
+    },
+  }],
   server: {
     port: 5173,
     // 通过远程预览域名访问开发服务器时需要放行；前导点表示匹配所有子域名。

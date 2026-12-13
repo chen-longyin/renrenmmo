@@ -3,7 +3,7 @@
 > **v0.25.0** 下表攻击与持续伤害已按新规则更新。Ⅱ至Ⅶ阶魔铳、法杖达到相应等级后，还可向导师兑换，每件分别消耗 15、25、35、50、60、75 功勋。 详细规则见[升级与装备成长](GROWTH_BALANCE.md)。
 
 规划版本：v0.23.0
-文档状态：已集成（v0.24.0，协议 33；魔铳统一 8 发）
+文档状态为已集成。v0.28.0 使用协议 37，魔铳统一 8 发，七阶法杖共用可选的专用持杖动作。
 关联文档：[法师阶级套装](MAGE_EQUIPMENT_SETS_PLAN.md)、[玩家图鉴](PLAYER_CATALOG.md)、[电脑战斗操作](COMBAT_CONTROLS.md)、[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md)
 
 > 一句话结论：法师有两条 1–30 级武器线。**七阶魔铳** 靠普通射击积攒「星火」，满 3 层后下一发伤害法术触发「过载」；**七阶法杖** 没有弹匣和换弹，普通攻击是 12 米星辉弹，站定 1.5 秒获得「星穹共鸣」。铁匠不再打造任何装备或武器，两条线都靠法师专属掉落获取，再回铁匠处强化到 +10。
@@ -342,7 +342,7 @@
 | `packages/shared/src/mageWeapons.ts`（建议新增） | `MAGE_PISTOL_IDS`、`MAGE_STAFF_IDS`、`isMagePistolId`、`magePistolSpec`、`staffForLevel`、`staffWeaponSpec`、`mageWeaponDrop`（Ⅱ–Ⅶ 同阶 50% 魔铳/50% 法杖，Ⅰ 只出法杖）、过载与共鸣常量、PvP 系数；纯函数，便于单测 |
 | `packages/shared/src/firearms.ts` | `FirearmState` 增加可选 `charge`、`chargeMax`；法杖不进入该状态 |
 | `packages/shared/src/classes.ts` | `MageCast` 增加 `overcharge?: boolean`；法杖不设置该字段 |
-| `packages/shared/src/protocol.ts` | `spellRelease` 增加 `overcharge?: true`；`hit`、`attackMiss` 增加可选 `staff: { interval: number }` |
+| `packages/shared/src/protocol.ts` | `spellRelease` 携带可选的 `overcharge` 和 `staff` 标记，法杖普攻在 `hit.shot` 和 `attackMiss.shot` 携带 `staff: true` |
 | `packages/shared/src/constants.ts` | `GAME_PROTOCOL_VERSION` 30 → 31；新增 `MAGE_OVERCHARGE_SHOTS = 3`、熄灭时间、`STAFF_RANGE = 12`、`CLIENT_STAFF_RANGE = 11.5`、`CLIENT_STAFF_HOLD_RANGE = 11.8`、`STAFF_STILL_MS = 1500`、`MOVING_STAFF_DAMAGE_MULTIPLIER = .8`、PvP 系数等常量；逐阶共鸣法伤和法术射程放在 `StaffWeaponSpec`，不要写成一个全局常量 |
 | `packages/shared/src/interactions.ts` | **删除全部装备/武器打造配方**，不新增法师配方；铁匠改为强化入口，强化模型和成本见[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md)。法师武器只保留掉落与装备规则 |
 
@@ -410,8 +410,8 @@ readonly staffWeapon?: StaffWeaponSpec;
 | `Player.mageCharge` | 0–3 的整数；只服务魔铳；不落库 |
 | `Player.mageChargeAt` | 最后一次有效命中的服务器时间；8 秒熄灭 |
 | `Player.staffStillSince` | 法杖站定起始时间；移动、寻路、位移、换武器清零；不落库 |
-| `playerAttack` | 魔铳：普通射击 `dealDamage` 返回 true 后积攒；曜龙低血时 +2；封顶 3；发送 `firearmState`。法杖：12 米星辉弹，不扣弹药、不换弹，按 `staff` 远程伤害结算并广播 `hit.staff` |
-| `playerMissAttack` | 法杖空放也进入冷却，广播 `attackMiss.staff`；不消耗弹药，不发送 `firearmState` |
+| `playerAttack` | 魔铳：普通射击 `dealDamage` 返回 true 后积攒；曜龙低血时 +2；封顶 3；发送 `firearmState`。法杖：12 米星辉弹，不扣弹药、不换弹，按远程伤害结算并广播 `hit.shot.staff` |
+| `playerMissAttack` | 法杖空放也进入冷却，广播 `attackMiss.shot.staff`；不消耗弹药，不发送 `firearmState` |
 | `useMageSpell` | 伤害法术准入从 `isPistol` 改为 `isMageFocus`；距离使用 `mageRange(p)`（按该阶 `spellRange` +1 或 +2 米）；奥术护盾不要求武器 |
 | `releaseMageSpell` | 魔铳：伤害法术消耗 3 层，应用过载；法杖：不消耗星火，只应用静态法伤和星穹共鸣 |
 | `tickMage` | 8 秒无命中熄灭；更新 `staffStillSince`；奥术爆破完成时读取 `MageCast.overcharge`，取消时不消耗 |
@@ -438,13 +438,13 @@ readonly staffWeapon?: StaffWeaponSpec;
 | --- | --- |
 | `packages/client/src/hud.ts` | 魔铳：弹匣旁渲染 3 枚星火；法杖：隐藏弹匣、换弹和星火，武器信息显示「法杖 · 无需换弹」；两者都根据 `ITEMS[mainHand]` 判断 |
 | `packages/client/src/game.ts` | 处理 `firearmState.charge`；把 `spellRelease.overcharge` 传给特效；切换武器时清空本地显示；法杖不发送 `reload`，不显示换弹读条；村内点击怪物时把 `isPistol` 判断扩到 `isMageFocus`，法杖也显示不能攻击提示 |
-| `packages/client/src/entities.ts` | 读取魔铳模型的 `ChargeCore` 节点；满层时提高自发光/缩放；法杖挂到 `Weapon_R`，读取 `StaffTip`，静止上半身叠加 `Spell_Double_Idle_Loop`，普通攻击和瞬发法术播放 `Spell_Double_Shoot_Loop`，施法时不要隐藏法杖 |
+| `packages/client/src/entities.ts`、`weaponMotions.ts` | 法杖绑定 `StaffSocket`，从 `StaffTip` 发射星辉弹、火弹和冰弹。左手引导点为 `MagicHand_L`，护盾和爆破使用独立片段 |
 | `packages/client/src/equipmentModels.ts` | `equipmentArt` 映射 `apprentice_pistol`、六把新魔铳和七把 `mage_staff_1..7`；保持 `pistol`/`staff` 各自的攻击档案 |
 | `packages/client/src/enhancePanel.ts` | 已实现为铁匠面板的「强化」页：列出背包里的法师武器/装备，显示 +N、下一级成功率、失败降级概率和金币成本；不再显示打造配方；符文页保留 |
 | `packages/client/src/drops.ts` | 新增 `ITEM_LOOKS` 握点/落地姿态；魔铳和七把法杖使用各自模型，法杖落地时长杆斜放，不能穿地 |
 | `packages/client/src/style.css` | 星火 pips 的桌面/手机样式；法杖隐藏弹匣后不留下空位；`pointer: coarse` 下缩小；不挤压动作栏 |
 | `tools/models/build-firearms.mjs` | 增加 `--mage` 输出，生成 `item_mage_pistol_1..7.glb`；保留 `Pistol_R`、`Muzzle`，新增 `ChargeCore`/`RuneRing` 节点 |
-| `tools/models/build-staff.mjs`（新增） | 读取 Quaternius Low Poly RPG Pack 的 Wooden Staff / Ice Staff OBJ/MTL，输出 `item_mage_staff_1..7.glb`；保留原网格和材质分区，新增 `StaffTip` 节点 |
+| `tools/models/build-staff.mjs`、`build-combat.mjs` | 由 Quaternius 的 `staff-source.glb` 导出七阶木杖。动作由人人大陆素材库单独导出，按六种体型适配 |
 | `tools/models/weapon-icons.mjs` | 增加七把法杖的轮廓/配色图标；不要用程序化几何替代法杖模型 |
 
 模型规则：
@@ -452,15 +452,16 @@ readonly staffWeapon?: StaffWeaponSpec;
 - 不手工改 `packages/client/public/models/` 里的生成文件；全部由 builder 输出。
 - 每把魔铳保留 `Pistol_R` 握点和 `Muzzle` 枪口节点；枪管仍沿 +Z，不能改普通手枪的 `Weapon_R` 坐标。
 - `ChargeCore` 只做自发光和缩放，不新增骨骼、不新增动画；满层表现由客户端根据 `charge` 驱动。
-- 法杖使用 `Weapon_R` 挂点，不使用 `Pistol_R`；杆身沿 +Y 延伸，握点约在杆长下 1/4 处，`StaffTip` 放在水晶中心。按 `Spell_Double_Idle_Loop` 的双手姿势标定杆身，让左手落在杆上；不新增 `Staff_L` 骨骼。
-- 法杖复用现有 `Spell_Double_*` 动作，不新增动画包；普通攻击和瞬发法术播放 `Spell_Double_Shoot_Loop`，奥术爆破继续用 `Spell_Double_Idle_Loop`。
+- 右手执杖、左手引导。法杖沿 +Y 延伸，`StaffTip` 标在环形杖头中心。未安装专用动作包、加载期间或加载失败时使用基础挂点 `Weapon_R` 和通用施法动作，并保留 `StaffTip`。
+- `Staff_Idle` 用于持杖待机。普攻、灼焰弹和寒霜弹使用 `Staff_Fireball_Release`，第 6 帧离杖。护盾使用 `Staff_Shield`，爆破读条使用 `Staff_Burst`，服务器确认释放后才播放 `Staff_Recover`。
+- 套装回响、追击和反甲的额外伤害单独飘字，既不打断当前动作，也不再发起挥击或攻击音效。三种治疗药水共用已有的 `heal.source = potion`，实际播放 `Drink` 时暂时收起主手武器，使用预加载治疗药瓶的手持副本。动作完成或被打断时恢复。其他回血仅飘字。
 - 地面掉落、背包图标和人物持握共用同一套 GLB；不要为图标单独画一套。
 
 ### 9.4 协议与兼容
 
-- `GAME_PROTOCOL_VERSION` 30 → 31；旧页面重连时走现有刷新提示。
+- 法师武器最初随协议 31 上线。持杖表现使用协议 37，旧页面重连时提示刷新。
 - `firearmState` 的新字段是可选的，旧客户端会忽略；但协议版本仍要升，避免旧客户端把魔铳当普通手枪显示。
-- `hit`、`attackMiss` 增加可选 `staff: { interval: number }`；`decodeServerMsg` 校验 `interval` 是有限正数。法杖的星辉弹用这个字段播放弹道，不新增消息。
+- 普攻由服务器标记 `hit.shot.staff` 或 `attackMiss.shot.staff`，原有 `shot.interval` 保留。主动法术仍走 `spellRelease.staff`。
 - 不新增客户端消息；装备仍走 `equip`，强化走 `enhance`，结果由可靠 `enhanceResult` 通知，校验失败由 `enhanceError` 通知；原地打造 `forge` 删除。
 - 法师武器本身不需要数据库迁移；强化等级需要按[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md)新增 `equipment_enhance`，旧档默认 +0。
 
@@ -505,7 +506,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 - 满层时枪口星环可见，过载法术弹道颜色更亮；低画质下减少粒子但保留星火 pips。
 - 装备七把法杖任意一把：弹匣/换弹/3 枚星火全部隐藏，武器信息显示「法杖 · 无需换弹」；七把模型/材质可区分，`StaffTip` 存在。
 - 法杖星辉弹从 12 米外发射，不出现枪口火光和弹壳；地面掉落长杆斜放不穿地。
-- 法杖站定 1.5 秒后杖头水晶出现微光，移动后立即熄灭；施放灼焰弹/寒霜弹时播放 `Spell_Double_Shoot_Loop`，奥术爆破播放 `Spell_Double_Idle_Loop`，双手姿势不穿模。
+- 站定与跑动均检查星辉弹、灼焰弹和寒霜弹的杖头起点，奥术爆破分别检查读条中途进场、取消和完成。
 - 法杖和魔铳来回切换：星火隐藏/恢复正确，法杖不残留弹匣读条，切换后没有旧的 `reloadPose`。
 - 铁匠面板：只有「强化」「符文」两页；强化页显示法师武器 +N、下一级成功率、失败降级概率和金币成本，+10 时禁用；不再出现任何打造配方。
 - 背包/装备栏/仓库的法师武器显示 `+N`；+7/+10 描边可见；强化后属性预览与服务器结算一致。
@@ -543,7 +544,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 - 满层提示音可以后补，不影响机制。
 - 法杖的符文发光可以先只做杖头核心微光，不接 `WeaponEnchantEffect` 的边缘特效；符文属性照常生效。
 - 法杖七阶的独立特技可以后补；首版先用逐阶静态法伤、回蓝、共鸣和射程成长，把七档掉落与强化跑通。
-- 法杖 T5/T7 的额外水晶环、龙鳞护片可以后补；首版用同一源模型的材质分区和 `StaffTip` 尺寸做区分。
+- 各阶沿用原木杖网格和染色。额外水晶环和龙鳞护片属于后续造型设想。
 
 ### 11.3 风险与对策
 
@@ -555,8 +556,8 @@ readonly staffWeapon?: StaffWeaponSpec;
 | HUD 在手机溢出 | 星火只占弹匣旁固定宽度，`pointer: coarse` 缩成 6px 圆点；390/844 验收 |
 | 新模型增加包体 | 复用现有枪械骨架，只加 `ChargeCore`/`RuneRing` 两个小节点；按需加载，不在视野外创建 |
 | 战士强化法师武器 | 铁匠面板按 `canEquipClass` 过滤，服务器再拒绝；法师武器仍可被战士拾取和卖店 |
-| 法杖素材缺失或风格不统一 | 使用 Quaternius Low Poly RPG Pack 的 Ice Staff / Wooden Staff（CC0）作为源模型，保留原网格和材质分区；不程序化拼替代物；新增 README 素材行和授权哈希 |
-| 法杖双手姿势穿模 | 复用 `Spell_Double_*` 动作，按 `Weapon_R` 标定杆身和左手位置；桌面/手机截图验收，必要时只微调模型角度，不改动画 |
+| 法杖素材缺失或风格不统一 | 七阶沿用 Quaternius 的 `Staff`（CC0）原网格，按阶染色 |
+| 持杖时穿模 | 按六个体型分别校准执杖位置、左手引导点和上身动作，在桌面与手机横竖屏复核 |
 | 法杖 12 米射程破坏平衡 | 基础 DPS 约为终焰魔铳的 78%；法术只比魔铳多 2 米；客户端停步 11.5 米，保持客户端小于服务端的回差 |
 | 法师武器掉落砸在战士手里 | 只在击杀贡献里有法师时判定；单独保留给最高伤害法师 10 秒；法师武器可出售，过了保留期战士也能卖店 |
 | 两条法师武器线稀释掉落 | 同一次判定只出一把，Ⅱ–Ⅶ 同阶 50/50 魔铳/法杖、Ⅰ 只出法杖；它是额外掉落，不替换金币、药水、材料、套装和普通手枪 |
@@ -583,7 +584,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 
 两条线都硬绑定法师，但Ⅱ–Ⅶ 魔铳和七把法杖都可出售。这样战士不会因为职业专属掉落砸在手里而无法处理；法师卖掉当前阶也不会永久卡死，因为同阶武器仍可从法师武器掉落里重新获得。初星魔铳是导师起始武器，保持绑定。
 
-**外观总览**：七把法杖共用同一套 `Weapon_R` 双手持握和 `Spell_Double_*` 动作，不做七套动画。外观用两个 Quaternius CC0 源模型（Wooden Staff、Ice Staff）的网格与材质分区做差异，不程序化拼替代物。
+七把法杖共用 Quaternius 木杖网格，以材质染色区分等阶，动作按人物体型复用。下表为后续外观设想，游戏实际模型见本节末尾的模型规则。
 
 | 阶 | 轮廓 | 杖头核心 | 共鸣表现 |
 | --- | --- | --- | --- |
@@ -635,7 +636,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 - 12 米、按上表间隔、按上表武器伤害；实际伤害仍加 `PLAYER_ATTACK_DAMAGE = 12`。
 - 不消耗弹药、不换弹、不发送 `firearmState`；`playerAttack` 走独立的 `staff` 分支，按远程伤害结算。
 - 移动中伤害 ×0.8，和手枪移动射击的惩罚一致；村内不能攻击怪物，PvP 仍按现有阵营和切磋规则。
-- 命中广播 `hit.staff = { interval }`，空放广播 `attackMiss.staff = { interval }`；客户端播放星辉弹和 `Spell_Double_Shoot_Loop`，不播放枪口火光、弹壳或枪声。
+- 命中广播 `hit.shot.staff = true`，空放广播 `attackMiss.shot.staff = true`。客户端播放星辉弹和法术音效，不触发枪口火光、弹壳或枪声。
 - WASD 模式和鼠标走位模式都走现有普通攻击入口；法杖不占快捷栏，不需要换弹键。手机点选目标仍沿用原攻击按钮。
 
 **法术准入与射程**
@@ -658,7 +659,7 @@ readonly staffWeapon?: StaffWeaponSpec;
 - 装备法杖清空副手；装备副手时替换主手法杖。法杖不能和盾牌、其他副手同时存在。
 - HUD 隐藏弹匣、换弹按钮和 3 枚星火；武器信息显示「法杖 · 无需换弹」。
 - 技能栏仍显示四个法术；法杖没有换弹键，按 R 不发送 `reload`。
-- 法杖静止时上半身叠加 `Spell_Double_Idle_Loop`，移动和跳跃回到普通动作；攻击和施法用 `Spell_Double_Shoot_Loop`，奥术爆破用 `Spell_Double_Idle_Loop`。不新增动画；如果上半身叠加和跑步动作冲突，首版退回单手持杖，只保证攻击/施法双手姿势，并在验收记录里注明表现后补。
+- 站定使用全身持杖动作，移动时下半身继续跑动、上半身独立施法。奥术爆破按服务器起止时间恢复进度，取消不触发爆发。跳跃、翻滚、倒地优先。
 - 手机端不新增触摸目标；星辉弹走现有攻击按钮/点选目标，法杖的隐藏弹匣不留下空位。
 
 **套装与符文**
@@ -728,9 +729,9 @@ readonly staffWeapon?: StaffWeaponSpec;
 | shared | `packages/shared/src/items.ts` | `WeaponKind` 增加 `'staff'`；`ITEMS` 加入 `mage_staff_1..7`；增加 `staffWeapon` 字段和 `StaffWeaponSpec`；新增 `isStaff`、`isMageFocus`、`mageWeaponTierForLevel`、`rollMageWeaponDrop`；`attackProfile` 返回法杖档位；`combatStats` 合并法杖静态法伤/回蓝并接受 `enhance`；`canEquipClass` 按 `classOnly` 允许法师、拒绝战士；`equipmentWithItem` 按双手武器清空副手 |
 | shared | `packages/shared/src/constants.ts` | `STAFF_RANGE = 12`、`CLIENT_STAFF_RANGE = 11.5`、`CLIENT_STAFF_HOLD_RANGE = 11.8`、`CLIENT_STAFF_SPELL_MARGIN = .5`、`STAFF_STILL_MS = 1500`、`MOVING_STAFF_DAMAGE_MULTIPLIER = .8`；协议版本 31 |
 | shared | `packages/shared/src/interactions.ts` | **删除全部打造配方**，不新增法师配方；铁匠改为 `enhance` 强化入口，强化模型/成本见[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md) |
-| shared | `packages/shared/src/protocol.ts` | `hit`、`attackMiss` 增加可选 `staff: { interval: number }`；`decodeServerMsg` 校验；`enhance` / `enhanceResult` / `enhanceError` 消息和强化字段见铁匠文档 |
+| shared | `packages/shared/src/protocol.ts` | `hit.shot` 和 `attackMiss.shot` 增加可选 `staff: true`。强化消息沿用原规则 |
 | server | `packages/server/src/world.ts` | `Player.staffStillSince`；`playerAttack` 法杖分支；`playerMissAttack` 法杖空放；`useMageSpell` 改用 `isMageFocus`；新增 `mageRange`；`spellPower` 加法杖共鸣；`tickMage` 更新/清零站定时间；`sendFirearmState` 只服务魔铳；`dropLoot` 追加法师贡献检查、`rollMageWeaponDrop` 和 10 秒保留；`enhance` 支持法师武器强化 |
-| client | `packages/client/src/entities.ts` | 法杖挂到 `Weapon_R`；握点抬到杆身中段，挂载时把杆身转到角色竖直方向；普通攻击和瞬发法术走 `cast()`，施法时保持法杖可见；法杖不显示换弹动作 |
+| client | `packages/client/src/entities.ts`、`weaponMotions.ts`、`mageEffects.ts` | 按体型加载持杖姿势，法术粒子在发射前跟随杖头，发射后固定弹道起点 |
 | client | `packages/client/src/hud.ts` | 法杖隐藏弹匣、换弹和星火；武器信息显示「法杖 · 无需换弹」；共鸣用 `hud-weapon-state` 本地提示，不新增消息 |
 | client | `packages/client/src/equipmentModels.ts` | `equipmentArt` 映射七把法杖到 `item_mage_staff_1..7.glb`；不按 tier 切换材质 |
 | client | `packages/client/src/drops.ts` | `ITEM_LOOKS` 增加七把法杖的握点/落地姿态；长杆落地斜放，持握时握在杆身中段 |
@@ -741,9 +742,9 @@ readonly staffWeapon?: StaffWeaponSpec;
 
 模型规则：
 
-- 法杖使用 `Weapon_R`，不使用 `Pistol_R`；杆身沿 +Y，成品高约 1.9 米，握点在杆身下 60% 处。
+- 法杖杆身沿 +Y，源模型导出高度 1.9 米。持握副本在 `StaffSocket` 下按体型缩放，`StaffTip` 位于环形杖头中心。
 - 源模型把 100 倍缩放挂在 `Cylinder` 节点上，构建脚本先烘平该变换，再把本地顶点缩到 1.9 米，避免顶点缩放后又被节点放大 100 倍。
-- 挂载时客户端把杆身从武器骨骼的剑身方向转到角色竖直方向；普通攻击和法术读条期间保持法杖可见，不新增 `Staff_L` 骨骼或动画。
+- `build-combat.mjs` 为六个体型分别导出持杖动作。仓库只保存[动作清单](../packages/client/combat-manifest.json)和工具，GLB 存放在本机的 `local-assets/combat/`，构建与部署选项见[持械动作包](../README.md#持械动作包)。专用动作只改变手持副本，不改变图标或地面掉落。来源和许可见[持械动作说明](../THIRD_PARTY_NOTICES.md#人人大陆持械动作)。
 - 源模型使用 Poly Pizza 的 Quaternius `Staff`（CC0，`https://poly.pizza/m/PnGRvO4Lwd`），源文件 `tools/models/staff-source.glb`，来源和授权登记在 README 素材表。
 - 七把法杖输出七个 GLB，共享同一套圆柱网格；差异来自七阶材质染色，不做程序化几何拼替代物。
 - 地面掉落、背包图标和人物持握共用同一套 GLB；图标由构建脚本从同一模型渲染，不另画一套。
@@ -751,8 +752,8 @@ readonly staffWeapon?: StaffWeaponSpec;
 
 协议与兼容：
 
-- `GAME_PROTOCOL_VERSION` 30 → 31；法杖和魔铳共用这次升级。
-- `hit`/`attackMiss` 的 `staff` 字段可选；旧客户端会忽略，但协议版本仍要升，避免旧页面把法杖当近战武器显示。
+- v0.28.0 使用游戏协议 37。无需新增数据库迁移，地图、宝箱和快照版本保持不变。
+- 星辉弹的 `shot.staff` 由服务器根据已确认的装备填写，其他远程普攻省略该字段。客户端和服务端须配套发布。
 - 不新增客户端消息；装备仍走 `equip`，强化走 `enhance`，结果由可靠 `enhanceResult` 通知，校验失败由 `enhanceError` 通知；原地打造 `forge` 删除。
 - 法师武器本身不需要数据库迁移；强化等级按[铁匠强化](BLACKSMITH_ENHANCEMENT_PLAN.md)新增 `equipment_enhance`，旧档默认 +0。
 
@@ -814,3 +815,13 @@ readonly staffWeapon?: StaffWeaponSpec;
 - 法杖模型修复：源 GLB 的 `Cylinder` 节点带 100 倍缩放，构建脚本先烘平节点再缩放；成品包围盒恢复到约 1.9 米，持握时杆身竖直、握在杆身中段，不再出现巨大粉色多边形。
 - 截图：`docs/acceptance/v023-mage-staff.png`、`docs/acceptance/v023-enhancement.png`、`docs/acceptance/v023-wasd-dock-1024.png`、`docs/acceptance/v023-mobile-390.png`。
 - 未验证项：法杖普通攻击/读条中的动态截图、真实击杀触发法师专属掉落的浏览器验收（目前由单测覆盖）、844×390 横屏截图、音色人耳确认；`pnpm capacity` 尚无 `--mages` 专项开关，未伪造该数据。
+
+### v0.28.0 持杖动作验收
+
+- 六体型共 12 份持械 GLB 通过格式检查。再次导出后逐文件比对一致。
+- 分别检查完整动作包和无动作包的源码副本。两种构建均通过类型检查。使用独立 PostgreSQL 测试库和 Chromium，完整版本 1,844 项测试通过，基础版本 1,838 项通过、跳过 6 项依赖真实动作文件的校验。
+- 六种体型均复核了举瓶时的握点。桌面及模拟触屏横竖屏下，法术回响不再追加挥击，双手重击不被追击打断，喝药过程中主手武器换成治疗药瓶，动作结束后恢复。无动作包时浏览器请求专用文件 0 次。
+- 在独立源码副本验证发布脚本的动作包选择和构建步骤。默认接入本机动作后，产物中的 12 个 GLB 与清单一致。改动一个文件后构建中止。未切换线上服务。
+- 使用真实角色、装备和特效组件在 Chromium WebGL 场景中检查持杖待机、星辉弹、移动施法、爆破蓄力和收势，覆盖 1120×660 和模拟触屏 390×844、844×390。未做实体手机和人耳听感验证。单测覆盖普攻命中、空放、音效分流、取消读条和迟到资源。
+- 独立开发服 50 人混合职业压测 60 秒，法术完成 92 次、命中 57 次，普通及技能合计命中 622 次，拾取 209 次，未知实体、跳帧和写入失败均为 0。另跑 50 人常规场景 20 秒，命中 324 次、拾取 54 次，未知实体和跳帧均为 0。两轮测试账号均已清理。
+- 调整治疗药水来源标记后，独立测试服再次进行 50 人混合职业压测，持续 60 秒。法术完成 94 次、命中 60 次，总命中 643 次，拾取 203 次。未知实体、跳帧、写入失败均为 0，测试账号已清理。

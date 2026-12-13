@@ -1,0 +1,180 @@
+{
+  "source": "renrenmmo-3dview",
+  "generatedBy": "tools/models/build-combat.mjs",
+  "assets": [
+    {
+      "file": "staff/human_male_regular.glb",
+      "bytes": 252792,
+      "source": "Staff/Regular_Male",
+      "retargeted": false,
+      "sourceSha256": "6bc9f499422bb1b78714b9cf15032cda80c270a1a771a6979f8d918971985049",
+      "sha256": "b7564c423f0d62ea7a7f2f7781e9b6bcdbbdf2aacb9a350dccd4ad85381e592d",
+      "clips": [
+        "Staff_Idle",
+        "Staff_Fireball_Release",
+        "Staff_Burst",
+        "Staff_Recover",
+        "Staff_Shield"
+      ]
+    },
+    {
+      "file": "staff/human_female_regular.glb",
+      "bytes": 253256,
+      "source": "Staff/Regular_Female",
+      "retargeted": false,
+      "sourceSha256": "8729bcefaa23c7ed08942af3f94a2f3a03c8d69437a8040baca14d8c9a5e7959",
+      "sha256": "3bf2eb3afbae1ef8ff1d24bca89128005fe932107f7f59411aadf38197d0c137",
+      "clips": [
+        "Staff_Idle",
+        "Staff_Fireball_Release",
+        "Staff_Burst",
+        "Staff_Recover",
+        "Staff_Shield"
+      ]
+    },
+    {
+      "file": "staff/human_male_teen.glb",
+      "bytes": 252940,
+      "source": "Staff/Teen_Male",
+      "retargeted": false,
+      "sourceSha256": "1de6c850b70ee8ec9e8e8f212f77ee77e6445b2982b0c54e7b0715f7164cbf56",
+      "sha256": "21dd374fcb8933e2193f70093277d75202b3e92a8a70632d46bc16261722810b",
+      "clips": [
+        "Staff_Idle",
+        "Staff_Fireball_Release",
+        "Staff_Burst",
+        "Staff_Recover",
+        "Staff_Shield"
+      ]
+    },
+    {
+      "file": "staff/human_female_teen.glb",
+      "bytes": 252940,
+      "source": "Staff/Teen_Female",
+      "retargeted": false,
+      "sourceSha256": "3dbba508e84c8d7f6be8ae7259b20b955b9665a0beb2ef4c73e51673f450fbd2",
+      "sha256": "a21e4e815edba9daa027330865e7fddc9d355ba3224b486fd4f0e7456b7006ba",
+      "clips": [
+        "Staff_Idle",
+        "Staff_Fireball_Release",
+        "Staff_Burst",
+        "Staff_Recover",
+        "Staff_Shield"
+      ]
+    },
+    {
+      "file": "staff/human_male.glb",
+      "bytes": 255636,
+      "source": "Staff/Superhero_Male",
+      "retargeted": true,
+      "sourceSha256": "ac89ea1f348ce4fcf6482046d6f42acfda772f201b7cc91faf460782c84f4afb",
+      "sha256": "ad3a8fb68309aac21b70224db2157768470ed36de733fdab0c49f30e75bc6958",
+      "clips": [
+        "Staff_Idle",
+        "Staff_Fireball_Release",
+        "Staff_Burst",
+        "Staff_Recover",
+        "Staff_Shield"
+      ]
+    },
+    {
+      "file": "staff/human_female.glb",
+      "bytes": 253264,
+      "source": "Staff/Superhero_Female",
+      "retargeted": true,
+      "sourceSha256": "57b64dcfea6c413c3a7b6c1400515e9f820466d9577eb4c6431d23d33bedc241",
+      "sha256": "4aaba6d8beb28724828f693378f62daa8c2867be00cec9470dddd2f3944ebc56",
+      "clips": [
+        "Staff_Idle",
+        "Staff_Fireball_Release",
+        "Staff_Burst",
+        "Staff_Recover",
+        "Staff_Shield"
+      ]
+    },
+    {
+      "file": "two-hand/human_male_regular.glb",
+      "bytes": 248336,
+      "source": "TwoHandAxe/Regular_Male",
+      "retargeted": false,
+      "sourceSha256": "880842db68c6adb8f84771dc75fbcc2697c8a52b1b4775542f85f11fa703340e",
+      "sha256": "f0af77005e1f1b90d0481893a307bd9437a9a46e6d02594a4aba8c21a1a9c0e3",
+      "clips": [
+        "Axe_2H_Idle",
+        "Axe_2H_Chop",
+        "Axe_2H_Swing",
+        "Axe_2H_Heavy"
+      ]
+    },
+    {
+      "file": "two-hand/human_female_regular.glb",
+      "bytes": 248900,
+      "source": "TwoHandAxe/Regular_Female",
+      "retargeted": false,
+      "sourceSha256": "b4f8eb8ac416ae95cb1435227057df43048dcdfa5159e8af10cfe816e3fa0284",
+      "sha256": "9407a006c56690cf849a06e0214a7ea72d534acae473d96a23ef03e9869322f5",
+      "clips": [
+        "Axe_2H_Idle",
+        "Axe_2H_Chop",
+        "Axe_2H_Swing",
+        "Axe_2H_Heavy"
+      ]
+    },
+    {
+      "file": "two-hand/human_male_teen.glb",
+      "bytes": 249272,
+      "source": "TwoHandAxe/Teen_Male",
+      "retargeted": false,
+      "sourceSha256": "88c5a40bae45de7297411a4f45b834ea65871fac29868f82a17a419e4d9966ee",
+      "sha256": "c6a9b310d2b3780f57507b4bca55cd5e53d6d98a48667fb4c6df858685729564",
+      "clips": [
+        "Axe_2H_Idle",
+        "Axe_2H_Chop",
+        "Axe_2H_Swing",
+        "Axe_2H_Heavy"
+      ]
+    },
+    {
+      "file": "two-hand/human_female_teen.glb",
+      "bytes": 248408,
+      "source": "TwoHandAxe/Teen_Female",
+      "retargeted": false,
+      "sourceSha256": "c4b9d57ad73494461cc12cfc0e8782d7e65178bb52e63fd4a69e406e022bb88a",
+      "sha256": "5e1ca0d834bccb2d3bc7c834282da4aaa930ad922246bc2166594e41895f6c06",
+      "clips": [
+        "Axe_2H_Idle",
+        "Axe_2H_Chop",
+        "Axe_2H_Swing",
+        "Axe_2H_Heavy"
+      ]
+    },
+    {
+      "file": "two-hand/human_male.glb",
+      "bytes": 249148,
+      "source": "TwoHandAxe/Superhero_Male",
+      "retargeted": true,
+      "sourceSha256": "d1852d42a53046d03ce5273d404568c4be542edbc37f9b56d957dd61a1300253",
+      "sha256": "327ccc1f04adf99b5dfbfb8f0b21a24d5cf1339a361e2ff467400e898f69a56e",
+      "clips": [
+        "Axe_2H_Idle",
+        "Axe_2H_Chop",
+        "Axe_2H_Swing",
+        "Axe_2H_Heavy"
+      ]
+    },
+    {
+      "file": "two-hand/human_female.glb",
+      "bytes": 248900,
+      "source": "TwoHandAxe/Superhero_Female",
+      "retargeted": true,
+      "sourceSha256": "e97805a4ccc0d404a628ba892e0ecb8b4d2f8a6f33382fb601ed593610b9304d",
+      "sha256": "37678bac3286773117dac55d153c79e99912f65e4e306367fd7da1b7099b1f1d",
+      "clips": [
+        "Axe_2H_Idle",
+        "Axe_2H_Chop",
+        "Axe_2H_Swing",
+        "Axe_2H_Heavy"
+      ]
+    }
+  ]
+}

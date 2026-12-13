@@ -353,10 +353,10 @@ export type ServerMsg =
   /** 一次命中。只用来播放动作和显示伤害数字，血量以快照为准。 */
   | { t: 'hit'; from: number; to: number; damage: number;
       skillFx?: SkillHitFx;
-      shot?: { origin: Point; target: Point; interval: number } }
+      shot?: { origin: Point; target: Point; interval: number; staff?: true } }
   /** 没有目标时的一次空挥或空射；只驱动表现，不表示命中。 */
-  | { t: 'attackMiss'; id: number; direction: Point; shot?: { interval: number; dry?: true } }
-  /** 一次回血。和 hit 一样只用来显示数字，血量以快照为准。 */
+  | { t: 'attackMiss'; id: number; direction: Point; shot?: { interval: number; dry?: true; staff?: true } }
+  /** 一次回血。仅 potion 触发举瓶，未标来源只飘字。血量以快照为准。 */
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;

@@ -19,6 +19,7 @@ import {
   PLAYER_RESPAWN_MS,
   POTION_COOLDOWN_MS,
   POTION_HEAL,
+  REGEN_DELAY_MS,
   SWORD_DROP_CHANCE,
   TICK_MS,
 } from '@mmo/shared';
@@ -584,7 +585,7 @@ describe('背包和药水', () => {
 
     expect(world.useItem(id, 'potion', sim.now)).toBe(true);
     expect(world.getPlayer(id)).toMatchObject({ hp: 30 + POTION_HEAL, items: { potion: 2 } });
-    const heal: ServerMsg = { t: 'heal', id, amount: POTION_HEAL };
+    const heal: ServerMsg = { t: 'heal', id, amount: POTION_HEAL, source: 'potion' };
     expect(a.take()).toEqual([{ t: 'inv', gold: 0, slots: [{ item: 'potion', count: 2 }], equipment: {} }, heal]);
     expect(b.take()).toEqual([heal]);
 
@@ -600,7 +601,23 @@ describe('背包和药水', () => {
     expect(before).toBeLessThan(PLAYER_MAX_HP);
     expect(world.useItem(id, 'potion', sim.now)).toBe(true);
     expect(world.getPlayer(id)).toMatchObject({ hp: PLAYER_MAX_HP, items: { potion: 1 } });
-    expect(a.take()).toContainEqual({ t: 'heal', id, amount: PLAYER_MAX_HP - before });
+    expect(a.take()).toContainEqual({ t: 'heal', id, amount: PLAYER_MAX_HP - before, source: 'potion' });
+  });
+
+  it.each([
+    ['greater_potion', 'potion'], ['concentrated_potion', 'potion'],
+    ['carrot', undefined], ['bandage', undefined], ['rations', undefined],
+  ] as const)('使用 %s 时只给治疗药水标记喝药动作', (item, source) => {
+    const { world, sim } = setup();
+    const a = new FakeConn();
+    const id = world.join('a', a, 0, { x: 40.5, z: 40.5 }, 30, { [item]: 1 });
+    sim.runMs(Math.max(POTION_COOLDOWN_MS, REGEN_DELAY_MS));
+    a.take();
+    expect(world.useItem(id, item, sim.now)).toBe(true);
+    if (item === 'rations') sim.runMs(1000);
+    const heal = a.take().find(m => m.t === 'heal');
+    expect(heal?.amount).toBeGreaterThan(0);
+    expect(heal?.source).toBe(source);
   });
 
   it('刚上线要先等一轮冷却，不能靠重新登录连着喝', () => {

@@ -1,4 +1,4 @@
-import { ITEMS, ITEM_IDS, attackDamage, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
+import { ITEMS, ITEM_IDS, isTwoHandedMelee, attackDamage, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
 import type { Faction, ItemId } from '@mmo/shared';
 import { equipmentArt } from './equipmentModels';
 import { weaponEnchantment } from './enchantments';
@@ -134,6 +134,7 @@ export function itemNote(item: ItemId, enhance = 0): string {
   const focus = def.staffWeapon ?? def.mageWeapon;
   const enchantment = weaponEnchantment(item);
   return [
+    isTwoHandedMelee(def) ? '双手 · 不能搭配盾牌' : def.weapon?.kind === 'axe' || def.weapon?.kind === 'hammer' ? '单手' : '',
     def.weapon && `攻击力 +${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}`,
     focus && `法伤 +${Number(((focus.spellPower + bonus.spellPower) * 100).toFixed(1))}%`,
     enchantment && `附魔 · ${enchantment.name}`,

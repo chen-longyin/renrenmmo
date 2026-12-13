@@ -13,6 +13,7 @@
 ## 人人大陆素材库
 
 - 原始素材统一以 `/root/workspace/renrenmmo-3dview/material-store` 为准。选用、盘点、新增和替换素材都查这个目录，按分类相对路径区分同名模型。通过 `.manifest.json` 的 `entries[].input` 和 `output` 追溯来源，缺项明确说明。
+- 公开仓库保留 `packages/client/combat-manifest.json` 和构建工具。专用动作默认导出到已忽略的 `local-assets/combat/`。不要把这些 GLB 放进 `public/`。Vite、单测和部署共用清单校验，开发或部署可设 `RENRENMMO_COMBAT_DIR` 为动作包绝对路径或 `off`。未安装时沿用基础动作，不请求专用文件。安装不完整或摘要不符时停止构建。
 - 通用人物动作见 `动作/UAL1.glb`。双手持物和法师施法另查查看器项目 `/root/workspace/renrenmmo-3dview` 下 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/` 的 `manifest.json` 及对应 GLB。
 - 素材库只读。接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
 
@@ -121,7 +122,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 地上的物品（`Drop`）是第三种实体，和玩家、怪物共用 id 空间、AOI、`enter` 和 `leave`，但它不会动，**不出现在快照里**。`EntityInfo` 是 `CharacterInfo | DropInfo`，用到 `name`、`hp`、`state` 之前先按 `kind` 区分。
 - 拾取没有客户端消息：`World.tick` 里每个活着的玩家检查脚边 `PICKUP_RADIUS` 内的物品（`server/src/drops.ts` 的小格子索引），捡到就移出视野。客户端点地上的物品或名称只发普通的 `moveTo`。点选和悬浮共用标签实际显示范围，边缘容错只在未命中其他实体时生效。防具掉落首次加载和命中缓存都要用 `cloneModel` 复制骨骼，离场释放实例骨骼，保留共享几何体和材质。
 - 普通怪掉落谁先走到谁捡，不写任何名单。精锐、试炼场怪物的全部掉落堆和巨龙装备走组队分配模式（见“组队掉落分配”）。同一 tick 多人同时够得着时由 `World.planPickUps` 按距离决定先后、其次按角色编号，不要改回按玩家遍历顺序。
-- 背包只有服务器能改，每次变化都把整个背包用 `inv` 发给玩家自己。客户端拿前后两次的背包比较，得出“捡到了什么”“是不是刚喝了药水”，不要为这些再加消息。`heal` 和 `hit` 一样只用来飘字，积压时会被丢掉。
+- 背包只有服务器能改，每次变化都把整个背包用 `inv` 发给玩家自己。客户端拿前后两次的背包比较，得出“捡到了什么”“是不是刚喝了药水”，不要为这些再加消息。`heal` 和 `hit` 只驱动表现，积压时会被丢掉。治疗药水用现有 `heal.source = potion` 标记，未标来源的口粮、绷带、食物与套装回血只飘字，吸血保留独立飘字。仅实际播放 `Drink` 时显示预加载治疗药水模型的手持副本。
 - 物品定义和价格在 `shared/src/items.ts`。普通道具、武器和蒙皮服装分别由 `tools/models/build-items.mjs`、`build-weapons.mjs`、`build-outfits.mjs` 从 Quaternius 素材生成；运行时映射集中在客户端 `equipmentModels.ts`，不要重新加入程序化替代网格。`drops.ts` 只负责握点、掉落姿态、尺寸和表面校色，有特殊造型时可覆盖 `ITEM_LOOKS`。
 - 地面模型仅在加载时按摆放后的真实顶点测量，`dropSizeLimit` 限制最长边，成对的防具按整组计算。缩放、居中和贴地只作用于掉落副本，不能修改装备或剧情物件复用的 `source`。名称按镜头的 `screenUp` 方向留空。新增物品后用 `drops.test.ts` 检查实际 GLB 的尺寸、骨架与落点。
 - `shared/src/bag.ts` 管理 40 个真实格子。金币单列计数，拾取优先补同种堆栈，装不下的余量留在地上并重新通知观察者。数据库的 `bag_slots` 保存格子顺序和空位，`items` 保留数量汇总与金币。旧档的格子为空值，首次读取时展开，后续随正常存档写回。
@@ -136,7 +137,10 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - `inv` 把格子、金币和全部装备发给本人。`CharacterInfo.equipment` 随进入视野下发，`equipment` 可靠消息覆盖之后的换装。比较拾取与消耗时，使用 `carriedItems` 把所有穿戴件计入前后总数。
 - 攻击、间隔、护甲和脱战回复使用 `shared/src/items.ts` 的 `combatStats`。行尸和 PvP 对玩家的伤害共用 `armoredDamage`。
 - 倒地期间无法换装。怪物击杀保留全部物品；PvP 死亡由 `server/src/pvpLoss.ts` 在背包副本中扣除最多 100 金币和一种最多 2 个的普通补给，穿戴与背包装备、钥匙、材料和高级补给保留。PvP 事务同时保存剩余背包、原装备与地面战利品。老档 `weapon` 按主手读取，新存档同时维护该列。
-- 人形面板、自己和其他玩家共用 `EntityView`。右手使用 `Weapon_R`（握点为原点、武器朝 +Y），盾牌将源场景 `shieldGrip` 对准左手的 `Shield_L`，保留源节点变换和量化缩放。握把来自三种真实盾牌的独立标定，不能恢复成共用的手腕偏移。`shieldGripPose` 只覆盖左手手指，所有混合器推进都通过 `updateAnimation` 先恢复原动画姿态再叠加，避免静止轨道累积变形。其余穿戴部件按绑定姿势挂在同名骨骼；试穿使用面板的装备副本，确认后由服务器广播。
+- `shared/src/items.ts` 中的 `isTwoHandedMelee` 覆盖 3 阶及以上斧、2 阶及以上锤（含传奇）。两类装备和手枪、法杖通过 `isTwoHanded` 与副手互斥。试穿和正式换装共用 `equipmentWithItem`，`prepareEquipFromBag` 原子归还装备、符文和强化。读取旧档保留已穿的斧盾、锤盾，换其他护甲不能触发互斥，仍带盾时用单手动作。
+- `tools/models/build-combat.mjs` 只读查看器动作和原素材，默认输出六体型的 `local-assets/combat/staff/` 和 `local-assets/combat/two-hand/`，同步更新仓库清单。传入自定义输出目录时只写该目录。保留右手局部挂点、左手引导点和动作命中时间。客户端 `WeaponMotions` 复用角色混合器，跑动时使用上身轨道，按体型和装备请求序号拒绝过期资源。只改变手持副本，不能改变地面物件尺寸或附加伤害。
+- `windExtra`、`spellEcho`、`riftEcho`、`thorns` 的独立 `hit` 保留伤害飘字，不能再次触发攻击、接触特效或攻击音效。伏击和格挡属于原攻击。仅在实际播放 `Drink` 时暂时收起主手，武器挂载、动作切换和中断都要刷新可见性。
+- 人形面板、自己和其他玩家共用 `EntityView`。基础右手挂点为 `Weapon_R`（握点为原点、武器朝 +Y），专用动作使用 `StaffSocket`、`AxeSocket`，两种模式都要保留 `StaffTip`。盾牌将源场景 `shieldGrip` 对准左手的 `Shield_L`，保留源节点变换和量化缩放。握把来自三种真实盾牌的独立标定，不能恢复成共用的手腕偏移。`shieldGripPose` 只覆盖左手手指，所有混合器推进都通过 `updateAnimation` 先恢复原动画姿态再叠加，避免静止轨道累积变形。其余穿戴部件按绑定姿势挂在同名骨骼；试穿使用面板的装备副本，确认后由服务器广播。
 - 基础身体的 `Shirt`、`UpperSleeves`、`LowerSleeves`、`Hands` 独立显示；无袖胸甲只遮躯干，手套模块覆盖衣袖和双手。覆盖范围在 `equipmentModels.ts` 声明，必须等整件装备的全部子网格与骨骼绑定成功才隐藏对应基础部件，不能按物品槽是否有值直接隐藏。异步换装同时检查体型加载版本与部位请求序号，避免换回同一物品时旧请求再次挂载。
 - 新角色出生、选角预览和玩家未装备部位使用 Universal Base Characters 原始身体，保留素材自带内衣／短裤，不再自动加载农夫服。身体保留旧分区名称供装备遮盖；各分区在构建时保留同一套 UV，玩家材质副本复用 `Skin` 贴图并标记 `entitySkin`，肤色更新必须覆盖所有露肤与暂时被装备隐藏的身体分区。各部位只在实际装备绑定完整后隐藏身体，卸装或加载失败恢复皮肤，不能套用旧纯色衣物与护甲衬层染色。NPC 单独按 `npcOutfitRef` 加载农夫套装，四个部位完整绑定后才遮盖身体；农夫服保留原材质，仅用于外观，不进入玩家装备或背包。NPC 加载失败保留原完整外观，迟到请求仍须检查体型版本与销毁状态。视野内的玩家使用本人的完整造型。入场和换体型时分帧创建骨架，近处和交战目标优先。远近切换保留骨架和穿戴件，按优先级调整动画采样、头顶信息和装饰特效。身体与发型独立加载，换发型保留当前骨架。装备订阅按显示中的身体和部位校验，远端装备命中缓存时也要等待每帧的挂载额度。卸装、换骨架和离场时撤销过期订阅和待挂载的部位。Source 套装部件与染色共用 `client/src/outfitCatalog.json`，胸甲与肩甲必须整组校验；`outfitMaterials.ts` 保留原颜色、法线和 ORM 分区，不能重新把板甲整件金属化。
 - 新穿戴与功勋兑换都从共享定义读取 `requiredLevel` 并校验职业和等级，不能用 `craftLevel` 推导。旧档已穿戴装备保留，卸下后重新校验。前四阶套装的重复过滤在抽取之后执行，使用独立随机数，不补抽、不占掉落序列。
@@ -168,6 +172,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 法杖星穹共鸣只存在 `Player.staffStillSince`：站定 1.5 秒后按阶加法伤和射程，移动、寻路、翻滚、震退、换武器清零；不写入 `combatStats`、不落库、不发快照字段。法术射程加成为 Ⅰ–Ⅲ +1 米、Ⅳ–Ⅶ +2 米，不改 `MAGE.range = 10`。
 - 法师武器掉落在普通怪 `dropLoot` 末尾单独判定，且只在击杀贡献里有在线、存活法师时执行；不占用战士原有掉落随机序列。Ⅱ–Ⅶ 同阶 50% 魔铳/50% 法杖，Ⅰ 阶只出法杖；普通怪 1.0%→0.08%，精锐 ×5。巨龙另有 2% 概率只出 `mage_staff_7`，结果在场次提交前冻结，并与场次及其他掉落原子落库。最高伤害法师保留 10 秒，不进入队伍随机归属。
 - 全部法师魔铳沿用普通手枪的 8 发弹匣；切换主手、断线与重连清空星火，但换弹保留星火。`firearmState` 必须同步星火及到期时间。
+- 协议 37 中服务端在法杖普攻的 `hit.shot`、`attackMiss.shot` 上携带 `staff: true`，主动法术沿用 `spellRelease.staff`。星辉弹使用法术音效，不触发枪声或枪口火光。杖头粒子发射前跟随挂点，离杖后固定起点。奥术爆破按 `castState` 恢复读条，仅收到 `spellRelease` 才播放收势，客户端动作不结算伤害。
 - 法杖模型由 `tools/models/build-staff.mjs` 从 CC0 `staff-source.glb` 缩放/染色生成，不能改成程序化替代网格。法杖使用施法动作，不进入手枪的瞄准/换弹动画。
 
 **手枪与换弹**
@@ -352,4 +357,4 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 战士 5 级嘲讽需要目标中心距离不超过 12 米且有视线，先校验再扣 1 枚徽记并开始 12 秒冷却。强制目标最多 3 秒，失效时解除。沿用 `skill` 和怪物寻路预算。
 - 巨龙免疫嘲讽。`World.bossTargets` 分开判定维持交战（18 米）、普攻（3.8 米内有效仇恨及换人门槛）与吐息（14 米内最高仇恨，预警开始时锁定朝向）。判定和预警复用 `ANCIENT_DRAGON.breath.range`。没有普攻目标时也能维持交战。
 - 精锐和巨龙的 `BattleContributions` 独立于实时仇恨。按永久角色编号记本场实际伤害和有效定向普攻的减伤前承伤，承伤上限为怪物最大生命的 10%。必须先有伤害或成功嘲讽，躲开的攻击、范围技、治疗与仇恨增益不计分。分母含整场所有记录。脱战、重生和新场次清空，死亡或断线只移除战斗仇恨，结算重试复用已冻结的结果。普通怪经验及任务仍按原伤害规则。`THREAT_ENABLED` 不控制奖励。
-- 协议 36 保留可靠 `monsterTarget` 与进场 `combatTargetId`。每 0.5 秒仅向选中怪物的人发可丢弃的 `threatState`，每只怪每轮只计算一次前三名和换人门槛。客户端用 `you.danger`、`you.warning` 和 `tauntUntil`，不从排名猜测，切目标或超时 1.5 秒清除。巨龙只显示实际普攻目标。
+- 协议 37 保留可靠 `monsterTarget` 与进场 `combatTargetId`。每 0.5 秒仅向选中怪物的人发可丢弃的 `threatState`，每只怪每轮只计算一次前三名和换人门槛。客户端用 `you.danger`、`you.warning` 和 `tauntUntil`，不从排名猜测，切目标或超时 1.5 秒清除。巨龙只显示实际普攻目标。

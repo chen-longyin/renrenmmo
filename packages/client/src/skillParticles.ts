@@ -58,11 +58,11 @@ export class SkillParticles {
     }
   }
 
-  begin(camera: THREE.Camera): void {
+  begin(camera: THREE.Camera, cameraOffset = .32): void {
     camera.updateWorldMatrix(true, false);
     this.right.setFromMatrixColumn(camera.matrixWorld, 0);
     this.up.setFromMatrixColumn(camera.matrixWorld, 1);
-    this.towardCamera.setFromMatrixColumn(camera.matrixWorld, 2).normalize().multiplyScalar(.32);
+    this.towardCamera.setFromMatrixColumn(camera.matrixWorld, 2).normalize().multiplyScalar(cameraOffset);
     for (const batch of this.batches.values()) batch.count = 0;
   }
 

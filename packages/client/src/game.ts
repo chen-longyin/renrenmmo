@@ -1,5 +1,6 @@
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
+import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
 import { frostSpeedFactor } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
 import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE } from '@mmo/shared';
@@ -12,7 +13,7 @@ import { InteractionView } from './interactionView';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
-  ANCIENT_DRAGON, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol,
+  ANCIENT_DRAGON, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
   CLIENT_SHOP_RANGE, CLIENT_WAREHOUSE_RANGE, dragonLegendaryPercent,
   generateMap,
   INTERP_DELAY_MS,
@@ -1143,7 +1144,12 @@ export class Game {
     if (to === this.selfId) { this.attackerId = from; this.attackerUntil = performance.now() + 6000; }
     const attacker = this.viewOf(from);
     const target = this.viewOf(to);
-    if (shot) {
+    if (shot?.staff) {
+      const position = target?.root.position ?? shot.target;
+      if (attacker?.weaponKind === 'staff') attacker.shoot(position.x, position.z, target?.height ?? 1.1, shot.interval);
+      this.mageEffects.release(from, 'star', shot.origin, position, this.net.serverNow(), true);
+      this.playAt('spellCast', shot.origin.x, shot.origin.z, from === this.selfId);
+    } else if (shot) {
       const position = target?.root.position ?? shot.target;
       const height = target ? target.root.position.y + target.height * .6 : 1.8 * .6;
       attacker?.shoot(position.x, position.z, height, shot.interval);
@@ -1158,29 +1164,40 @@ export class Game {
         !target.inForeground && !attacker?.inForeground) return;
     const { x, z } = target.root.position;
     const ownDamage = from === this.selfId && to !== this.selfId;
-    // 本人的实际伤害直接随服务器命中显示，不受近战接触回调过期影响。
-    if (ownDamage && damage > 0) {
-      this.floating.spawn(x, target.headY + 0.3, z, skillFx?.crit ? `暴击 -${damage}` : `-${damage}`,
-        skillFx?.crit ? 'damage-text crit' : 'damage-text');
+    const showDamage = () => {
+      if (damage <= 0) return;
+      const at = target.root.position;
+      const className = skillFx?.thorns ? 'damage-text thorns'
+        : skillFx?.crit ? 'damage-text crit' : to === this.selfId ? 'damage-text taken' : 'damage-text';
+      const prefix = skillFx?.thorns ? '反伤 ' : ownDamage && skillFx?.crit ? '暴击 ' : '';
+      this.floating.spawn(at.x, target.headY + 0.3, at.z, `${prefix}-${damage}`, className);
+    };
+    // 套装追加伤害和反甲各有独立的 hit，但没有第二次出手。伏击和格挡仍属于原攻击。
+    if (skillFx?.thorns || skillFx?.set === 'windExtra' || skillFx?.set === 'spellEcho' || skillFx?.set === 'riftEcho') {
+      showDamage();
+      if (skillFx.thorns) target.flash();
+      return;
     }
+    // 本人的实际伤害直接随服务器命中显示，不受近战接触回调过期影响。
+    if (ownDamage) showDamage();
     const swing = shot || skillFx?.repel || skillFx?.spell ? false : attacker?.attack(x, z, skillFx) ?? false;
+    const staffBolt = shot?.staff || (attacker?.weaponKind === 'staff' &&
+      (skillFx?.spell === 'fireBolt' || skillFx?.spell === 'frostBolt'));
     this.sparks.hit({
       target: target.root, attacker: attacker?.root, height: target.height,
-      from: attacker?.root.position, kind: shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
+      from: attacker?.root.position, kind: shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
+      contactTime: staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : swing ? attacker?.meleeContactTime : undefined,
       onImpact: () => {
+        if (staffBolt && to !== this.selfId) this.playAt('spellImpact', target.root.position.x, target.root.position.z, from === this.selfId);
         if (skillFx) this.skillEffects.impact(from, to, attacker ?? undefined, target, skillFx, this.net.serverNow());
         if (from === this.selfId && (skillFx?.armorBreak || skillFx?.repel)) this.combatFeedback?.trigger(performance.now());
         target.flash();
         target.reactToHit();
-        if (!ownDamage && damage > 0) {
-          const at = target.root.position;
-          const className = skillFx?.thorns ? 'damage-text thorns'
-            : skillFx?.crit ? 'damage-text crit' : to === this.selfId ? 'damage-text taken' : 'damage-text';
-          this.floating.spawn(at.x, target.headY + 0.3, at.z, skillFx?.thorns ? `反伤 -${damage}` : `-${damage}`, className);
-        }
+        if (!ownDamage) showDamage();
       },
     });
 
+    if (staffBolt && to !== this.selfId) return;
     const playerAttack = from === this.selfId || this.remotes.get(from)?.kind === 'player' ||
       this.remotes.get(to)?.kind === 'monster';
     let cue: SoundId;
@@ -1192,12 +1209,17 @@ export class Game {
     this.playAt(cue, x, z, from === this.selfId || to === this.selfId);
   }
 
-  private onAttackMiss(id: number, direction: Point, shot?: { interval: number; dry?: true }): void {
+  private onAttackMiss(id: number, direction: Point, shot?: Extract<ServerMsg, { t: 'attackMiss' }>['shot']): void {
     const view = this.viewOf(id);
     if (!view) return;
     const pos = view.root.position;
-    const x = pos.x + direction.x * 10, z = pos.z + direction.z * 10;
-    if (shot) {
+    const range = shot?.staff ? STAFF_RANGE : 10;
+    const x = pos.x + direction.x * range, z = pos.z + direction.z * range;
+    if (shot?.staff) {
+      if (view.weaponKind === 'staff') view.shoot(x, z, pos.y + view.height * .6, shot.interval);
+      this.mageEffects.release(id, 'star', pos, { x, z }, this.net.serverNow(), true);
+      this.playAt('spellCast', pos.x, pos.z, id === this.selfId);
+    } else if (shot) {
       const height = pos.y + view.height * .6;
       view.shoot(x, z, height, shot.interval);
       if (!shot.dry && view.inForeground && view.muzzlePosition(this.muzzle)) {
@@ -1227,13 +1249,10 @@ export class Game {
     const view = this.viewOf(id);
     if (!view) return;
     const { x, z } = view.root.position;
-    // 吸血回血不播喝药动作和音效，只显示吸血样式的飘字。
-    if (source === 'lifesteal') {
-      this.floating.spawn(x, view.headY + 0.3, z, `+${amount}`, 'heal-text lifesteal');
-      return;
-    }
+    // 口粮、套装回血和吸血不会占用持械动作。
+    this.floating.spawn(x, view.headY + 0.3, z, `+${amount}`, source === 'lifesteal' ? 'heal-text lifesteal' : 'heal-text');
+    if (source !== 'potion') return;
     view.drink();
-    this.floating.spawn(x, view.headY + 0.3, z, `+${amount}`, 'heal-text');
     // 自己喝药水的声音跟着背包的变化走（见 onInventory），那个不会丢。
     if (id !== this.selfId) this.playAt('drink', x, z, false);
   }
@@ -1638,7 +1657,7 @@ export class Game {
 
   private onSpellRelease(msg: Extract<ServerMsg, { t: 'spellRelease' }>): void {
     this.viewOf(msg.id)?.releaseSpell(msg.skill, msg.to.x, msg.to.z);
-    this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow());
+    this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow(), msg.staff);
     this.playAt('spellCast', msg.from.x, msg.from.z, msg.id === this.selfId);
   }
 

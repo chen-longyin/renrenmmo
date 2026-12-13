@@ -23,6 +23,8 @@ import { ModelSubscriptions } from './modelSubscriptions';
 import { disposeSkeletons, equipmentBindings } from './skinnedEquipment';
 import { factionCrest } from './ui';
 import { WeaponTrail } from './meleeEffects';
+import { motionStyle, STAFF_BOLT_MS, WeaponMotions } from './weaponMotions';
+import type { MotionStyle } from './weaponMotions';
 import { SpeechBubble } from './speechBubble';
 import { updateSkinTint } from './skinTint';
 import { CreatureMaterials } from './creatureMaterials';
@@ -219,7 +221,7 @@ const CULLING_SPHERE = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2.2);
 async function loadModel(loader: GLTFLoader, file: string): Promise<CharacterModel> {
   const gltf = await loadModelSource(loader, file);
   gltf.scene.updateMatrixWorld(true);
-  const height = file.startsWith('mage/') && gltf.animations.length ? 1.8 : new THREE.Box3().setFromObject(gltf.scene).max.y;
+  const height = (file.startsWith('mage/') || file.startsWith('combat/')) && gltf.animations.length ? 1.8 : new THREE.Box3().setFromObject(gltf.scene).max.y;
   if (!(height > 0)) throw new Error(`${file} 没有高度`);
   gltf.scene.traverse((child) => {
     const mesh = child as THREE.SkinnedMesh;
@@ -234,6 +236,11 @@ export class CharacterAssets {
   private readonly pending = new Map<string, Promise<CharacterModel | null>>();
   private readonly ready = new Map<string, CharacterModel>();
   private readonly watchedFiles = new ModelSubscriptions<string, CharacterModel>(file => this.loadFile(file));
+
+  loadWeaponMotions(appearance: Appearance, style: MotionStyle): Promise<CharacterModel | null> {
+    if (!import.meta.env.HAS_COMBAT_PACK) return Promise.resolve(null);
+    return this.loadFile(this.files(appearance).body.replace('characters-v2/', `combat/${style}/`));
+  }
 
   loadMage(appearance: Appearance): Promise<CharacterModel | null> {
     return this.loadFile(this.files(appearance).body.replace('characters-v2/', 'mage/'));
@@ -411,7 +418,14 @@ export class EntityView {
   private fallback: THREE.Group | null = null;
   private mage = false;
   private mageDeadline = 0;
-  private magePose: 'simple' | 'double' | null = null;
+  private magePose: 'simple' | 'double' | 'bolt' | 'recover' | null = null;
+  private mageStart = 0;
+  private readonly motionSets = new Map<MotionStyle, WeaponMotions>();
+  private motionRequest = 0;
+  private get heldMotions(): WeaponMotions | undefined {
+    const style = motionStyle(this.equipment);
+    return style && this.motionSets.get(style);
+  }
   private readonly mageActions = new Map<string, THREE.AnimationAction>();
   private readonly mageUpper = new Map<string, THREE.AnimationAction>();
   private mixer: THREE.AnimationMixer | null = null;
@@ -472,6 +486,7 @@ export class EntityView {
   private readonly stopEquipmentLoads: Partial<Record<EquipSlot, (() => void) | undefined>> = {};
   private readonly pendingEquipment = new Map<EquipSlot, () => void>();
   private weaponObject: THREE.Object3D | null = null;
+  private drinkBottle: THREE.Object3D | null = null;
   private enchantEffect?: WeaponEnchantEffect;
   private setGlow: SetGlow | null = null;
   private reducedDetail = false;
@@ -493,6 +508,8 @@ export class EntityView {
   private motionRatio = 1;
   private dead = false;
   private punching = false;
+  private contactTime?: number;
+  get meleeContactTime(): number | undefined { return this.contactTime; }
   private flashLeft = 0;
   private talkLeft = 0;
   private idleElapsed = 0;
@@ -795,6 +812,7 @@ export class EntityView {
 
       const mixer = new THREE.AnimationMixer(model);
       this.mixer = mixer;
+      this.loadHeldMotions();
       const clip = (name: string): THREE.AnimationAction | null => {
         const found = THREE.AnimationClip.findByName(source.animations, name);
         return found ? mixer.clipAction(found) : null;
@@ -1037,6 +1055,7 @@ export class EntityView {
     if (dead === this.dead) return;
     this.dead = dead;
     if (dead) {
+      this.magePose = null;
       this.reloadDeadline = null;
       this.combatPose = undefined;
       this.motionPrediction = null;
@@ -1058,9 +1077,12 @@ export class EntityView {
   setEquipment(gear: Equipment): void {
     const before = this.equipment;
     this.equipment = { ...gear };
-    for (const slot of EQUIP_SLOTS) if (before[slot] !== gear[slot]) this.attachItem(slot);
+    const change = before.mainHand !== gear.mainHand || motionStyle(before) !== motionStyle(gear);
+    for (const slot of EQUIP_SLOTS) if (before[slot] !== gear[slot] || (slot === 'mainHand' && change)) this.attachItem(slot);
     this.refreshSetGlow();
-    if (before.mainHand !== gear.mainHand) {
+    if (change) {
+      this.loadHeldMotions();
+      this.magePose = null;
       this.trail?.clear();
       this.punching = false;
       this.guardLeft = 0;
@@ -1127,15 +1149,39 @@ export class EntityView {
       ready(() => this.mountItem(slot, item, asset, bodyScale)));
   }
 
+  private loadHeldMotions(): void {
+    const request = ++this.motionRequest;
+    const style = motionStyle(this.equipment);
+    const body = this.model, mixer = this.mixer, appearance = this.mountedAppearance;
+    if (!style || !body || !mixer || !appearance || this.motionSets.has(style)) return;
+    void this.assets.loadWeaponMotions(appearance, style).then(addon => {
+      if (!addon || this.disposed || this.model !== body || this.mixer !== mixer || request !== this.motionRequest) return;
+      const motions = new WeaponMotions(style, body, mixer, addon.scene, addon.animations, splitMotionClips(addon).upper);
+      this.motionSets.set(style, motions);
+      if (this.weaponObject && this.weaponKind) motions.mount(this.weaponObject, this.weaponKind);
+      this.refreshAction();
+    }).catch((err: unknown) => console.warn('载入持械动作失败，沿用基础动作', err));
+  }
+
   private mountWeapon(item: ItemId, bodyScale: number): void {
     const socket = this.weaponKind === 'pistol' ? this.pistolSocket : this.weaponSocket;
     if (!socket || (this.remotePlayer && !this.itemAssets[item]?.held)) return;
     this.weaponObject?.removeFromParent();
+    this.enchantEffect?.dispose();
+    this.enchantEffect = undefined;
     const weapon = this.weaponObject = createHeldWeapon(item, this.itemAssets);
     weapon.name = 'item_' + item;
+    this.updateHeldItems();
+    if (this.weaponKind === 'staff') {
+      // 环形杖头中心高 1.68 米，手持副本已下移 0.6 米。基础姿势与专用动作共用发射点。
+      const tip = new THREE.Object3D();
+      tip.name = 'StaffTip';
+      tip.position.set(0, 1.08, 0);
+      weapon.add(tip);
+    }
     weapon.scale.multiplyScalar(Math.max(0.88, bodyScale));
     // 武器骨骼的 Y 轴是剑身方向，站姿下朝前；法杖要竖着拿，先把手里的模型转回角色上方。
-    if (this.weaponKind === 'staff') {
+    if (this.weaponKind === 'staff' && !this.heldMotions) {
       this.root.updateMatrixWorld(true);
       const socketRotation = socket.getWorldQuaternion(new THREE.Quaternion());
       const rootRotation = this.root.getWorldQuaternion(new THREE.Quaternion());
@@ -1149,7 +1195,8 @@ export class EntityView {
       this.enchantEffect = new WeaponEnchantEffect(weapon, edge, this.weaponKind, enchantment, ITEMS[item].quality === 'legendary');
       this.enchantEffect.setReduced(this.reducedDetail || !this.foreground);
     }
-    socket.add(weapon);
+    if (this.heldMotions && this.weaponKind) this.heldMotions.mount(weapon, this.weaponKind);
+    else socket.add(weapon);
   }
 
   private mountItem(slot: EquipSlot, item: ItemId, asset: ItemModel, bodyScale: number): void {
@@ -1305,16 +1352,19 @@ export class EntityView {
     this.talkLeft = 0;
     this.punching = true;
     const index = this.punchCount++ % moves.length;
-    this.punch = moves[index];
-    this.punchUpper = upper[index] ?? null;
+    const pair = this.heldMotions?.strike(index, !!(skillFx?.chargedStrike || skillFx?.armorBreak));
+    this.contactTime = pair?.contact;
+    this.punch = pair?.full ?? moves[index];
+    this.punchUpper = pair?.upper ?? upper[index] ?? null;
     if (this.current === this.punch || this.overlay === this.punchUpper && this.overlay) {
       (this.moving && this.punchUpper ? this.punchUpper : this.punch).reset().play();
     }
     else this.refreshAction();
     if (armed) {
       this.enchantEffect?.strike();
-      this.punch.time = SWING_START;
-      if (this.punchUpper) this.punchUpper.time = SWING_START;
+      const start = pair?.start ?? SWING_START;
+      this.punch.time = start;
+      if (this.punchUpper) this.punchUpper.time = start;
       this.guardLeft = GUARD_SECONDS;
       const kind = this.weaponKind;
       if (this.foreground && this.weaponSocket && (kind === 'blade' || kind === 'axe')) {
@@ -1342,7 +1392,7 @@ export class EntityView {
     if (this.dead) return;
     if (this.weaponKind === 'staff') {
       this.turnTo(x, z);
-      this.cast(Math.atan2(x - this.root.position.x, z - this.root.position.z));
+      this.playSpell('bolt', STAFF_BOLT_MS);
       return;
     }
     if (this.weaponKind !== 'pistol') return;
@@ -1380,14 +1430,29 @@ export class EntityView {
     return true;
   }
 
+  staffTip(out: THREE.Vector3): boolean {
+    const tip = this.weaponKind === 'staff' && this.weaponObject?.getObjectByName('StaffTip');
+    if (!tip) return false;
+    tip.getWorldPosition(out);
+    return true;
+  }
+
+  staffGuide(out: THREE.Vector3): boolean {
+    const hand = this.heldMotions?.guide;
+    if (!hand) return false;
+    hand.getWorldPosition(out);
+    return true;
+  }
+
   /** 每帧读取当前握点；换装或异步模型加载期间仍有身体光效，不缓存旧骨骼。 */
   skillAnchor(out: THREE.Vector3): void {
-    if (this.muzzlePosition(out)) return;
-    if (this.weaponSocket) {
-      this.weaponSocket.updateWorldMatrix(true, false);
+    if (this.muzzlePosition(out) || this.staffTip(out)) return;
+    const socket = this.heldMotions && this.weaponObject || this.weaponSocket;
+    if (socket) {
+      socket.updateWorldMatrix(true, false);
       const edge = this.weapon ? this.itemAssets[this.weapon]?.held?.edge : undefined;
-      if (edge) out.copy(edge.inner).lerp(edge.tip, .7).applyMatrix4(this.weaponSocket.matrixWorld);
-      else this.weaponSocket.getWorldPosition(out);
+      if (edge) out.copy(edge.inner).lerp(edge.tip, .7).applyMatrix4(socket.matrixWorld);
+      else socket.getWorldPosition(out);
     } else out.copy(this.root.position).addScaledVector(THREE.Object3D.DEFAULT_UP, this.height * .55);
   }
 
@@ -1471,7 +1536,8 @@ export class EntityView {
 
   setMageCast(cast: MageCast | null, now: number): void {
     this.magePose = cast ? 'double' : null;
-    this.mageDeadline = cast ? performance.now() + Math.max(0, cast.until - now) : 0;
+    this.mageStart = cast ? performance.now() + cast.start - now : 0;
+    this.mageDeadline = cast ? this.mageStart + cast.until - cast.start : 0;
     if (cast) { this.transient = null; this.punching = false; this.setReload(null, now); this.turnTo(cast.center.x, cast.center.z); }
     this.refreshAction();
   }
@@ -1479,8 +1545,19 @@ export class EntityView {
   releaseSpell(skill: MageSpell, x: number, z: number): void {
     if (this.dead) return;
     if (skill === 'fireBolt' || skill === 'frostBolt') { this.shoot(x, z, 1.1, 800); return; }
-    this.magePose = 'simple'; this.mageDeadline = performance.now() + 450;
-    this.transient = null; this.punching = false; this.refreshAction();
+    if (skill === 'arcaneBurst') this.playSpell('recover', 435);
+    else this.playSpell('simple', this.weaponKind === 'staff' ? 800 : 450);
+  }
+
+  private playSpell(pose: 'simple' | 'bolt' | 'recover', duration: number): void {
+    this.magePose = pose;
+    this.mageStart = performance.now();
+    this.mageDeadline = this.mageStart + duration;
+    this.transient = null;
+    this.punching = false;
+    this.refreshAction(this.mageStart);
+    const action = this.overlay ?? this.current;
+    if (action?.getClip().name.startsWith('Staff_') || action?.getClip().name.startsWith('Spell_')) action.time = 0;
   }
 
   interact(): void {
@@ -1489,8 +1566,31 @@ export class EntityView {
   }
 
   drink(): void {
-    if (this.dead || this.moving || this.punching || !this.drinkAction) return;
+    if (this.dead || this.moving || this.punching || this.magePose || this.combatPose ||
+        this.reloadDeadline !== null || !this.drinkAction) return;
     this.playTransient(this.drinkAction);
+  }
+
+  /** 喝药动作占用右手。跟随当前实际播放的动作，换装、动作打断或模型迟到都能立即恢复。 */
+  private updateHeldItems(): void {
+    const drinking = !!this.drinkAction && this.current === this.drinkAction;
+    if (this.weaponObject) this.weaponObject.visible = !drinking && (!this.magePose || this.weaponKind === 'staff');
+    if (drinking && this.weaponSocket && !this.drinkBottle) {
+      // 复用预加载的治疗药水。按六种身体在 Drink 中段的掌心朝向校准瓶口。
+      const potion = this.itemAssets.potion;
+      const appearance = this.mountedAppearance;
+      if (!potion || !appearance) return;
+      const bottle = this.drinkBottle = potion.object.clone();
+      bottle.name = 'DrinkBottle';
+      const teen = appearance.body === 'teen';
+      const height = teen ? .15 : .18;
+      const tilt = appearance.model === 'female' ? .28 : appearance.body === 'superhero' ? 0 : .13;
+      bottle.rotation.set(teen ? -.2 : -.38, 0, tilt);
+      bottle.scale.setScalar(height / potion.height);
+      bottle.position.set(0, -height * .48, 0).applyQuaternion(bottle.quaternion);
+      this.weaponSocket.add(bottle);
+    }
+    if (this.drinkBottle) this.drinkBottle.visible = drinking;
   }
 
   cast(yaw: number): void {
@@ -1504,7 +1604,6 @@ export class EntityView {
     if (this.magePose && (this.dead || performance.now() >= this.mageDeadline || this.combatPose)) {
       this.magePose = null; this.refreshAction();
     }
-    if (this.weaponObject) this.weaponObject.visible = !this.magePose || this.weaponKind === 'staff';
     this.setGlow?.update(dt);
     if (this.combatPose) {
       const now = performance.now();
@@ -1551,7 +1650,7 @@ export class EntityView {
       if (this.talkLeft === 0) this.refreshAction();
     }
     const canVaryIdle = !this.resting && !this.dead && !this.moving && !this.punching && !this.transient && this.talkLeft === 0 &&
-      this.guardLeft <= 0 && this.weaponKind !== 'pistol' && this.reloadDeadline === null;
+      this.guardLeft <= 0 && this.weaponKind !== 'pistol' && !this.heldMotions && !this.magePose && this.reloadDeadline === null;
     if (canVaryIdle) {
       this.idleElapsed += dt;
       const wait = 9 + Math.abs(this.animationSeed % 7);
@@ -1575,7 +1674,7 @@ export class EntityView {
     const step = dt / steps;
     for (let i = 0; i < steps; i++) {
       this.updateAnimation(step);
-      this.trail?.update(step, this.punching ? this.weaponSocket : null, edge);
+      this.trail?.update(step, this.punching ? (this.heldMotions ? this.weaponObject : this.weaponSocket) : null, edge);
     }
   }
 
@@ -1636,6 +1735,8 @@ export class EntityView {
       this.mixer.uncacheRoot(this.mixer.getRoot());
     }
     this.mageActions.clear(); this.mageUpper.clear();
+    this.motionSets.clear();
+    this.motionRequest++;
     this.combatActions.clear();
     this.mixer = this.idle = this.run = this.talk = this.drinkAction = this.castAction = this.guard = this.death = this.current =
       this.punch = this.transient = null;
@@ -1658,7 +1759,7 @@ export class EntityView {
     this.swingsUpper = [];
     this.punching = false;
     this.talkLeft = this.idleElapsed = 0;
-    this.weaponSocket = this.weaponObject = this.pistolSocket = null;
+    this.weaponSocket = this.weaponObject = this.drinkBottle = this.pistolSocket = null;
     this.hairAnchor = null;
     for (const { material } of this.ownedMaterials) material.dispose();
     this.ownedMaterials.length = 0;
@@ -1669,7 +1770,8 @@ export class EntityView {
   private refreshAction(now = performance.now()): void {
     // 拿着武器刚打完的一小段时间里，站着时用戒备姿势代替普通的站立。
     const pistol = this.weaponKind === 'pistol';
-    const standing = pistol ? (this.guardLeft > 0 ? this.pistolAims[this.pistolAim] : null) ?? this.pistolIdle ?? this.idle
+    const motions = this.heldMotions;
+    const standing = motions ? motions.idle.full : pistol ? (this.guardLeft > 0 ? this.pistolAims[this.pistolAim] : null) ?? this.pistolIdle ?? this.idle
       : this.weapon && this.guardLeft > 0 && this.guard ? this.guard : this.idle;
     const reloading = pistol && this.reloadDeadline !== null && this.pistolReload;
     const combat = this.combatPose;
@@ -1693,13 +1795,21 @@ export class EntityView {
       this.runDirection === 'left' ? this.runLeft ?? this.run : this.runDirection === 'right' ? this.runRight ?? this.run :
         this.runningTurn < 0 ? this.runTurnLeft ?? this.run : this.runningTurn > 0 ? this.runTurnRight ?? this.run : this.run;
     const mageClip = this.magePose === 'double' ? 'Spell_Double_Idle_Loop' : 'Spell_Simple_Shoot';
-    const mageAction = this.magePose && now < this.mageDeadline ? this.mageActions.get(mageClip) : undefined;
-    const upper = mageAction ? this.mageUpper.get(mageClip) ?? null : reloading ? this.pistolReloadUpper : this.punching ? this.punchUpper : null;
+    const casting = this.magePose && now < this.mageDeadline;
+    const staff = casting && motions?.style === 'staff' ? motions.actions.get(
+      this.magePose === 'double' ? 'Staff_Burst' : this.magePose === 'bolt' ? 'Staff_Fireball_Release' :
+        this.magePose === 'recover' ? 'Staff_Recover' : 'Staff_Shield') : undefined;
+    const mageAction = casting ? staff?.full ?? this.mageActions.get(mageClip) : undefined;
+    const upper = mageAction ? staff?.upper ?? this.mageUpper.get(mageClip) ?? null :
+      reloading ? this.pistolReloadUpper : this.punching ? this.punchUpper : motions?.idle.upper ?? null;
     const nextOverlay = !this.dead && !pose && this.moving && run && this.lowerRuns.has(run) ? upper : null;
     const next = this.dead ? this.death : pose ? pose : nextOverlay ? this.lowerRuns.get(run!)! :
       mageAction ? mageAction : reloading ? this.pistolReload : this.punching ? this.punch : this.transient ? this.transient :
       this.moving ? (this.walking && this.walk ? this.walk : run) : this.resting && this.restLoop ? (this.sittingDown && this.restEnter ? this.restEnter : this.restLoop) : this.talkLeft > 0 && this.talk ? this.talk : standing;
-    if (next === this.current && nextOverlay === this.overlay) return;
+    if (next === this.current && nextOverlay === this.overlay) {
+      this.updateHeldItems();
+      return;
+    }
     const previous = this.current, previousOverlay = this.overlay;
     const roll = this.combatActions.get(COMBAT_CLIPS.dodge);
     const rollToRun = previous === roll && this.moving && !!run &&
@@ -1730,8 +1840,16 @@ export class EntityView {
       if (nextOverlay === this.pistolReloadUpper && previous === this.pistolReload) this.pistolReloadUpper.time = this.pistolReload.time;
       if (next === this.pistolReload && previousOverlay === this.pistolReloadUpper) this.pistolReload.time = this.pistolReloadUpper.time;
     }
+    if (staff && !pose && !this.dead) {
+      // 入场、换体型或起停跑步时跟随当前施法进度，切换全身和上身动画不重播。
+      const active = nextOverlay ?? staff.full;
+      const duration = Math.max(1, this.mageDeadline - this.mageStart);
+      active.setEffectiveTimeScale(active.getClip().duration * 1000 / duration);
+      active.time = THREE.MathUtils.clamp((now - this.mageStart) / duration, 0, 1) * active.getClip().duration;
+    }
     this.current = next;
     this.overlay = nextOverlay;
+    this.updateHeldItems();
     if (!previous) this.updateAnimation(0);
     if (pose) {
       // 模型加载完成时，从权威动作的当前进度接上。

@@ -585,8 +585,12 @@ export function equipmentWithItem(gear: Equipment, item: ItemId): Equipment {
   result[slot] = item;
   return result;
 }
-function isTwoHanded(def: ItemDef): boolean {
-  return def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff';
+/** 对应现有双刃斧和双手锤造型，巨龙掉落的同型装备沿用相同规则。 */
+export function isTwoHandedMelee(def: ItemDef): boolean {
+  return (def.weapon?.kind === 'axe' && def.tier >= 3) || (def.weapon?.kind === 'hammer' && def.tier >= 2);
+}
+export function isTwoHanded(def: ItemDef): boolean {
+  return def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff' || isTwoHandedMelee(def);
 }
 
 /** 词条跟随装备位搬运：换上的格子词条进装备位，被互斥替下的装备位词条清掉。 */

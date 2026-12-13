@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { SKILLS } from '@mmo/shared';
 import type { ActiveEffect, SkillId, WeaponKind } from '@mmo/shared';
 import { SkillEffects } from '../src/skillEffects';
+import { MageEffects } from '../src/mageEffects';
+import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from '../src/weaponMotions';
 import { SkillParticles, SKILL_TEXTURES } from '../src/skillParticles';
 import type { EffectTextureLoader } from '../src/skillParticles';
 import { Game } from '../src/game';
@@ -377,5 +379,100 @@ describe('增强战技反馈', () => {
     s.update(551, low); expect(s.fx.stats.quads).toBe(0);
     s.fx.motion(1, motion, 800); s.update(800, low); expect(s.fx.stats.quads).toBe(0);
     s.fx.dispose();
+  });
+});
+
+describe('法杖弹道与反馈', () => {
+  it('蓄力点跟随杖头，离杖后起点固定，离场清理在途法术', () => {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const tip = new THREE.Vector3(1, 1.6, 2);
+    const view = Object.assign(actor(scene), { staffTip(out: THREE.Vector3) { out.copy(tip); return true; } });
+    const effects = new MageEffects(scene, loader());
+    effects.track(1, view, []);
+    effects.release(1, 'star', view.root.position, { x: 11, z: 2 }, 0, true);
+    const bolt = effects['releases'][0];
+    const update = (now: number) => effects.update(now, camera, 1, 0, false);
+    update(0);
+    expect(bolt.from).toEqual(tip);
+    tip.x = 3;
+    update(STAFF_RELEASE_MS);
+    expect(bolt.from.x).toBe(3);
+    tip.x = 6;
+    update(STAFF_RELEASE_MS + STAFF_FLIGHT_MS / 2);
+    expect(bolt.from.x).toBe(3);
+    effects.remove(1);
+    expect(bolt.until).toBe(0);
+    effects.dispose();
+  });
+
+  it('只在治疗药水回血时举瓶，口粮、套装和吸血仅飘字，自己的音效仍由背包确认', () => {
+    const game: Game = Object.create(Game.prototype);
+    const view = Object.assign(actor(new THREE.Scene()), { drink: vi.fn() });
+    const playAt = vi.fn(), spawn = vi.fn();
+    Object.assign(game, { selfId: 1, viewOf: () => view, floating: { spawn }, playAt });
+    game['onHeal'](2, 3);
+    game['onHeal'](2, 8, 'lifesteal');
+    expect(view.drink).not.toHaveBeenCalled();
+    expect(playAt).not.toHaveBeenCalled();
+    expect(spawn.mock.calls.map(call => call.slice(3))).toEqual([['+3', 'heal-text'], ['+8', 'heal-text lifesteal']]);
+    game['onHeal'](1, 20, 'potion');
+    game['onHeal'](2, 20, 'potion');
+    expect(view.drink).toHaveBeenCalledTimes(2);
+    expect(playAt).toHaveBeenCalledExactlyOnceWith('drink', 0, 0, false);
+  });
+
+  it.each(['spellEcho', 'riftEcho', 'windExtra'] as const)('%s 追加飘字，不重复出手、音效和命中特效', set => {
+    const game: Game = Object.create(Game.prototype);
+    const scene = new THREE.Scene(), attack = vi.fn(() => true);
+    const caster = Object.assign(actor(scene), { attack, armed: true, weaponKind: set === 'windExtra' ? 'axe' : 'staff' });
+    const target = actor(scene, 5), playAt = vi.fn(), hit = vi.fn(), spawn = vi.fn();
+    Object.assign(game, { selfId: 1, viewOf: (id: number) => id === 1 ? caster : target,
+      floating: { spawn }, playAt, sparks: { hit } });
+    const melee = set === 'windExtra';
+    game['onHit'](1, 2, 40, undefined, melee ? { chargedStrike: true } : { spell: 'fireBolt' });
+    game['onHit'](1, 2, 8, undefined, { set });
+    expect(attack).toHaveBeenCalledTimes(melee ? 1 : 0);
+    expect(hit).toHaveBeenCalledOnce();
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(melee ? ['slash'] : []);
+    expect(spawn.mock.calls.map(call => call[3])).toEqual(['-40', '-8']);
+  });
+
+  it('反甲命中本人只显示反伤和闪白，伏击与格挡仍播放原攻击', () => {
+    const game: Game = Object.create(Game.prototype);
+    const scene = new THREE.Scene(), attack = vi.fn(() => true), flash = vi.fn();
+    const self = Object.assign(actor(scene), { flash, attack, armed: true });
+    const other = Object.assign(actor(scene, 5), { attack, armed: true });
+    const playAt = vi.fn(), hit = vi.fn(), spawn = vi.fn();
+    Object.assign(game, { selfId: 1, viewOf: (id: number) => id === 1 ? self : other,
+      floating: { spawn }, playAt, sparks: { hit } });
+    game['onHit'](2, 1, 7, undefined, { thorns: true });
+    expect(flash).toHaveBeenCalledOnce();
+    expect(attack).not.toHaveBeenCalled();
+    expect(playAt).not.toHaveBeenCalled();
+    expect(hit).not.toHaveBeenCalled();
+    game['onHit'](1, 2, 20, undefined, { set: 'ambush', crit: true });
+    game['onHit'](1, 2, 9, undefined, { set: 'block' });
+    expect(attack).toHaveBeenCalledTimes(2);
+    expect(hit).toHaveBeenCalledTimes(2);
+    expect(playAt).toHaveBeenCalledTimes(2);
+    expect(spawn.mock.calls.map(call => call[3])).toEqual(['反伤 -7', '暴击 -20', '-9']);
+  });
+
+  it('星辉弹命中时先起手，弹道结束再触发受击和命中音效', () => {
+    const game: Game = Object.create(Game.prototype);
+    const scene = new THREE.Scene(), sparks = new HitSparks(scene, () => 10);
+    const caster = Object.assign(actor(scene), { weaponKind: 'staff', shoot: vi.fn() });
+    const target = Object.assign(actor(scene, 5), { flash: vi.fn(), reactToHit: vi.fn() });
+    const playAt = vi.fn();
+    Object.assign(game, { selfId: 1, viewOf: (id: number) => id === 1 ? caster : target,
+      mageEffects: { release: vi.fn() }, floating: { spawn: vi.fn() }, net: { serverNow: () => 0 }, playAt, sparks });
+    game['onHit'](1, 2, 9, { staff: true, interval: 1250, origin: { x: 0, z: 0 }, target: { x: 5, z: 0 } });
+    sparks.update(STAFF_RELEASE_MS / 1000);
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['spellCast']);
+    expect(target.flash).not.toHaveBeenCalled();
+    sparks.update((STAFF_FLIGHT_MS + 1) / 1000);
+    expect(target.flash).toHaveBeenCalledOnce();
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['spellCast', 'spellImpact']);
+    sparks.dispose();
   });
 });
