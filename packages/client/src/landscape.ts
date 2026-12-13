@@ -6,6 +6,7 @@ import type { Bridge, Discovery, GameMap, Obstacle, Point, Village } from '@mmo/
 import { FACTION_CRESTS } from './ui';
 import { Scenery, SceneryResources } from './scenery';
 import { LandscapeChunks, OUTER_CHUNK_SIZE as chunkSize } from './landscapeChunks';
+import { addGroundCover, reservedGround } from './groundCover';
 import { createTerrain } from './terrain';
 import { VillageBuildings } from './villageBuildings';
 import type { SurfaceDetails } from './surfaceDetails';
@@ -57,6 +58,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   const frustum = new THREE.Frustum();
   const viewProjection = new THREE.Matrix4();
   const chunkKey = (x: number, z: number) => `${x}:${z}`;
+  const reserved = reservedGround(map);
   const surface = createTerrain(map, textures, prepared);
   group.add(surface.ground, surface.river, scenery.group);
 
@@ -81,6 +83,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   if (!map.expansion) {
     addShoreDetails(scenery, map, mulberry32(map.seed ^ 0x45fcd711));
     addPlants(scenery, map, mulberry32(map.seed ^ 0x78a27b51));
+    if (nature) addGroundCover(scenery, map, reserved);
   }
   for (const site of map.landmarks) if (site.kind === 'village') addPlazaRim(scenery, site, random);
   addSigns(scenery, group, map);
@@ -116,14 +119,16 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     if (relief) chunk.addRelief(relief, resources);
     addShoreDetails(chunk, map, rand, bounds);
     addPlants(chunk, map, rand, bounds);
+    if (nature) addGroundCover(chunk, map, reserved, bounds);
     chunk.build(resources);
     group.add(chunk.group);
     return chunk;
   }, expansion.elevation);
 
   return {
-    group,
+    group, reserved, layers: surface.layers,
     dispose() {
+      surface.dispose();
       outer?.dispose();
       scenery.dispose(); resources.dispose(); buildings.dispose();
       for (const standard of standards) {
@@ -142,7 +147,8 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
       buildings.update(camera, frustum, local, dt);
       outer?.update(frustum, local);
     },
-    setReducedDetail(reduced: boolean) {
+    setReducedDetail(reduced: boolean, high = !reduced) {
+      surface.setDetail(reduced, high);
       surface.detail.value = reduced ? 0 : 1;
     },
   };

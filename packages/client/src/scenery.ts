@@ -29,7 +29,7 @@ interface Part extends Placement {
   color: number;
 }
 
-type NatureLayer = 'tree' | 'rock' | 'plant';
+type NatureLayer = 'tree' | 'rock' | 'plant' | 'gravel';
 
 interface NaturePlacement {
   position: Vec3;
@@ -174,10 +174,11 @@ export class Scenery {
     }
     for (const { layer, variant, entries } of this.natureBatches.values()) {
       for (const part of variant.parts) {
-        const material = layer === 'plant' ? part.material : Array.isArray(part.material)
+        const small = layer === 'plant' || layer === 'gravel';
+        const material = small ? part.material : Array.isArray(part.material)
           ? part.material.map(m => resources.occluder(m)) : resources.occluder(part.material);
         const mesh = new THREE.InstancedMesh(part.geometry, material, entries.length);
-        mesh.castShadow = part.castsShadow && layer !== 'plant';
+        mesh.castShadow = part.castsShadow && !small;
         mesh.receiveShadow = layer !== 'plant';
         entries.forEach((entry, index) => {
           transform.position.set(...entry.position);
@@ -217,7 +218,7 @@ export class Scenery {
 
   private natureVariant(layer: NatureLayer, name: string): NatureVariant | undefined {
     if (layer === 'tree') return this.nature?.trees.get(name);
-    if (layer === 'rock') return this.nature?.rocks.get(name);
+    if (layer === 'rock' || layer === 'gravel') return this.nature?.rocks.get(name);
     return this.nature?.plants.get(name);
   }
 

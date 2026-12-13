@@ -9,21 +9,21 @@ function play(quality: RenderQuality, start: number, duration: number, step: num
 }
 
 describe('RenderQuality', () => {
-  it('重复应用设置不重设画布，触屏自动与精细互切只调整贴图', () => {
+  it('重复应用设置不重设画布，触屏自动与精细互切只调整表面与足印预算', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     vi.stubGlobal('window', { devicePixelRatio: 2 });
     onTestFinished(() => { vi.unstubAllGlobals(); });
-    const quality = new RenderQuality(), setPixelRatio = vi.fn(), setHigh = vi.fn(), setReducedDetail = vi.fn();
+    const quality = new RenderQuality(), setPixelRatio = vi.fn(), setSurfaceDetail = vi.fn(), setReducedDetail = vi.fn();
     const game: Game = Object.assign(Object.create(Game.prototype), {
       quality, renderer: { setPixelRatio }, remotes: new Map(),
-      world: { setReducedDetail, reflections: { surfaces: { setHigh } } },
+      world: { setReducedDetail, setSurfaceDetail },
     });
     game.setQuality('auto');
-    expect(setHigh).not.toHaveBeenCalled();
+    expect(setSurfaceDetail).not.toHaveBeenCalled();
     game.setQuality('high');
     game.setQuality('high');
     game.setQuality('auto');
-    expect(setHigh.mock.calls).toEqual([[true], [false]]);
+    expect(setSurfaceDetail.mock.calls).toEqual([[true], [false]]);
     expect(setPixelRatio).not.toHaveBeenCalled();
     expect(setReducedDetail).not.toHaveBeenCalled();
     game.setQuality('low');
@@ -33,7 +33,7 @@ describe('RenderQuality', () => {
     game.setQuality('auto');
     expect(setPixelRatio).toHaveBeenCalledTimes(2);
     expect(setReducedDetail).toHaveBeenLastCalledWith(false);
-    expect(setHigh).toHaveBeenLastCalledWith(false);
+    expect(setSurfaceDetail).toHaveBeenLastCalledWith(false);
   });
 
   it('触摸设备自动档节省贴图显存，手动精细可开启，自动慢帧降档会关闭', () => {

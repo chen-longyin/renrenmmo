@@ -25,6 +25,8 @@ import { factionCrest } from './ui';
 import { WeaponTrail } from './meleeEffects';
 import { motionStyle, STAFF_BOLT_MS, WeaponMotions } from './weaponMotions';
 import type { MotionStyle } from './weaponMotions';
+import { FootContacts } from './footprints';
+import type { JumpLanding, Stamp } from './footprints';
 import { SpeechBubble } from './speechBubble';
 import { updateSkinTint } from './skinTint';
 import { CreatureMaterials } from './creatureMaterials';
@@ -387,6 +389,22 @@ export class EntityView {
   private maxHp: number;
   private readonly look: Look;
   private model: THREE.Object3D | null = null;
+  private contacts?: FootContacts;
+  private displacedUntil = 0;
+
+  suppressSteps(until: number): void {
+    this.displacedUntil = Math.max(until, this.displacedUntil);
+    this.contacts?.reset();
+  }
+
+  sampleFeet(now: number, emit: Stamp): void {
+    if (!this.player || !this.model || this.dead || this.disposed || now < this.displacedUntil) return;
+    this.contacts ??= new FootContacts(this.model, THREE.MathUtils.clamp(this.height / 1.81, .8, 1.15));
+    const pose = this.combatPose?.skill;
+    const gait = pose === 'jump' ? 'jump' : this.moving && !pose ? 'run' : 'still';
+    this.contacts.sample(now, this.root, gait, this.worn.has('feet'), emit);
+  }
+
   private relicBag?: THREE.Object3D;
   setRelicBag(carrying: boolean, create: () => THREE.Object3D | undefined): void {
     if (!carrying) { this.relicBag?.removeFromParent(); this.relicBag = undefined; return; }
@@ -451,7 +469,7 @@ export class EntityView {
   /** 挥剑只有一个动作，这里放的是它的两份，轮流播放，这样连续挥剑时前一下能渐变到后一下。 */
   private swings: THREE.AnimationAction[] = [];
   private swingsUpper: (THREE.AnimationAction | null)[] = [];
-  private combatPose?: { skill: CombatPose; until: number; duration: number };
+  private combatPose?: { skill: CombatPose; until: number; duration: number; landing?: JumpLanding };
   private motionPrediction: 'jump' | 'dodge' | null = null;
   private combatActions = new Map<string, THREE.AnimationAction>();
   private guard: THREE.AnimationAction | null = null;
@@ -973,6 +991,8 @@ export class EntityView {
 
   /** 直接放到某个位置，不改变朝向。 */
   place(x: number, z: number): void {
+    this.contacts?.reset();
+    this.displacedUntil = 0;
     this.motionDistance = 0; this.motionRatio = 1; this.walking = false;
     this.root.position.set(x, 0, z);
     this.motionPrediction = null;
@@ -1057,6 +1077,7 @@ export class EntityView {
   setDead(dead: boolean, instant = false): void {
     if (dead === this.dead) return;
     this.dead = dead;
+    this.contacts?.reset();
     if (dead) {
       this.magePose = null;
       this.reloadDeadline = null;
@@ -1485,7 +1506,7 @@ export class EntityView {
     else this.refreshAction();
   }
 
-  setCombatPose(skill: CombatPose, until: number, duration: number): void {
+  setCombatPose(skill: CombatPose, until: number, duration: number, landing?: JumpLanding): void {
     const now = performance.now();
     if (this.dead || until <= now) return;
     const current = this.combatPose;
@@ -1494,7 +1515,7 @@ export class EntityView {
       // 保留按键当帧的动作进度；迟到确认只延长结束时间，不把动作倒回起点。
       if (!current || current.skill !== skill) return;
       const end = Math.max(current.until, until);
-      this.combatPose = { skill, until: end, duration: end - (current.until - current.duration) };
+      this.combatPose = { skill, until: end, landing, duration: end - (current.until - current.duration) };
       this.refreshAction(now);
       if (skill === 'dodge') {
         const roll = this.combatActions.get(COMBAT_CLIPS.dodge);
@@ -1509,7 +1530,7 @@ export class EntityView {
     if (current && current.until > now && (current.skill === 'jump' || current.skill === 'dodge') && skill === 'repel') return;
     if (current?.skill === skill && Math.abs(current.until - until) < 50) return;
     this.motionPrediction = null;
-    this.combatPose = { skill, until, duration };
+    this.combatPose = { skill, until, duration, landing };
     this.transient = null; this.punching = false;
     this.refreshAction(now);
   }
@@ -1534,6 +1555,7 @@ export class EntityView {
 
   private cancelMotionPrediction(skill: 'jump' | 'dodge'): void {
     if (this.motionPrediction !== skill) return;
+    this.contacts?.reset();
     this.motionPrediction = null;
     if (this.combatPose?.skill === skill) { this.combatPose = undefined; this.refreshAction(); }
   }
@@ -1616,6 +1638,8 @@ export class EntityView {
       const awaitingRun = this.combatPose.skill === 'dodge' && this.motionPrediction !== 'dodge' &&
         !this.moving && now < this.combatPose.until + DODGE_END_HOLD_MS;
       if (this.combatPose.until <= now && !awaitingMotion && !awaitingRun) {
+        // Jump_Land 在位移结束前就开始播放。只有服务器确认并自然结束的跳跃才会留下脚印。
+        if (this.combatPose.landing) this.contacts?.finishJump(this.root, this.combatPose.landing);
         this.combatPose = undefined;
         this.refreshAction(now);
       } else if (this.combatPose.skill === 'jump') this.refreshAction(now);
@@ -1709,6 +1733,7 @@ export class EntityView {
   }
 
   private clearOutfit(): void {
+    this.contacts = undefined;
     this.relicBag?.removeFromParent();
     for (const slot of EQUIP_SLOTS) {
       this.stopEquipmentLoads[slot]?.();

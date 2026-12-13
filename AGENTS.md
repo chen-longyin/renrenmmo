@@ -217,6 +217,8 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 
 **营火、宝箱和铁匠**
 
+- 地表坡度、落叶和脚印图集的维护源在查看器的 `scripts/ground.mjs` 与 `src/lib/groundSurface.js`。用 `node tools/models/build-ground.mjs` 同步，按 README 在两个仓库执行生成与只读核对。不要直接编辑 `ground.generated.ts`。脚印按已显示的玩家骨骼落地判定，不能依赖音效计时器、移动快照逐帧盖印或引入服务端轨迹。路肩和林下装饰用各区块独立随机源。
+- 跳跃脚印只读已确认的 `combatMotion.to` 与 `until`。在动作自然结束、切回跑步前取双脚姿势，远端额外等待 `INTERP_DELAY_MS` 对齐画面。不能在预测期间或进入 `Jump_Land` 片段时直接盖印。视野中断、死亡、传送和取消预测时清理待显示印迹。
 - 屏幕内的静态景物在所有画质下共用精细模型。自然物按 16 米区块合批，裁剪须包含日光投影。外围地图按 64 米区块优先加载镜头内的景物，复用同一张地图的 `SceneryResources`，卸载区块时只释放实例。树木、岩石按单个素材是否可用选择备用造型，保留地图种子随机数的消费顺序。
 - 村庄和哨站的 12 栋房屋以 `shared/src/houseCatalog.json` 定义占地、门向和风格，`map.ts` 的 `houseRoom`、`houseDoorCells`、`houseFurniture` 决定可走格和家具阻挡。改房屋布局要同步更新 `tools/models/build-village.mjs`、生成的外观／室内 GLB 与清单，并递增 `MAP_LAYOUT_VERSION`；只改房屋不能重置独立的宝箱布局版本。客户端 `villageBuildings.ts` 按相机视野分帧装配外观，装配完成后保持精细模型。靠近门口加载室内，进屋后淡出屋顶和镜头侧墙。
 - 静态交互点和阻挡一起在 `shared/src/worldObjects.ts` 生成，不是移动实体，不进入二进制快照。改布局时更新 `MAP_LAYOUT_VERSION`；操作点必须可走且能从村庄到达。

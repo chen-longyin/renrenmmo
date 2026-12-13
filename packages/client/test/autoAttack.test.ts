@@ -10,7 +10,7 @@ import { KeyboardMovement } from '../src/keyboardMovement';
 import { Targeting } from '../src/targeting';
 import { InteractionView } from '../src/interactionView';
 import { DuelSession } from '../src/duelSession';
-import { FACTIONS, villagePositions } from '@mmo/shared';
+import { FACTIONS, INTERP_DELAY_MS, villagePositions } from '@mmo/shared';
 
 const self = { x: 100.5, z: 100.5 };
 const melee = attackProfile({}), pistol = attackProfile({ mainHand: 'pistol_1' });
@@ -131,7 +131,7 @@ function gameSetup(equipment: Equipment = { mainHand: 'pistol_1' }) {
     duelSession: new DuelSession(),
     relics: { busy: false, panel: { mode: null }, interrupt: vi.fn(), select: vi.fn(() => false) }, autoAttack: auto, keyboard: new KeyboardMovement(), local, pathfinder, map, equipment, villages: [], selfFaction: 'stonewatch', selfName: '测试角色',
     selfId: 1, selfView: { root: { rotation: { y: 0 }, position: self }, setReload: vi.fn(), turnTo: vi.fn(),
-      setCombatPose: vi.fn(), startJumpPrediction: vi.fn(), cancelJumpPrediction: vi.fn(),
+      setCombatPose: vi.fn(), suppressSteps: vi.fn(), startJumpPrediction: vi.fn(), cancelJumpPrediction: vi.fn(),
       startDodgePrediction: vi.fn(), cancelDodgePrediction: vi.fn() },
     selfDead: false, selfRestAt: null, selectedId: 0, targetSeq: 0, spaceAction: 'dodge',
     moveGoal: null, jumpInput: 'none', lastSelfMotionStart: -Infinity,
@@ -842,6 +842,20 @@ describe('键盘移动接入', () => {
     expect(s.local.x).toBeLessThan(101.9);
   });
 
+  it('双方都用服务器确认的跳跃终点，旁观者等插值位置赶上才显示脚印', () => {
+    const s = gameSetup();
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
+    s.serverNow.mockReturnValue(5000);
+    const other = { turnTo: vi.fn(), setCombatPose: vi.fn() };
+    Object.assign(s.remote.view, other);
+    const to = { x: self.x + 3.25, z: self.z };
+    const motion = { skill: 'jump', from: self, to, start: 4900, until: 5700 };
+    s.call('applyCombatMotion', 1, motion);
+    s.call('applyCombatMotion', 7, motion);
+    expect(s.call('viewOf', 1).setCombatPose).toHaveBeenCalledWith('jump', 1700, 800, { ...to, at: 1700 });
+    expect(other.setCombatPose).toHaveBeenCalledWith('jump', 1700, 800, { ...to, at: 1700 + INTERP_DELAY_MS });
+  });
+
   it('持续按 W 时跳过四米短目标，落地继续跑向新目标', () => {
     const s = gameSetup(), keyboard = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
     let now = 0;
@@ -1127,6 +1141,7 @@ describe('手动跳跃与后续操作', () => {
     s.call('useSkill', 'jump');
     s.game.handleMessage({ t: 'combatMotion', id: 1, motion: {
       skill: 'repel', from: self, to: { x: self.x - 1, z: self.z }, start: 10, until: 310 } });
+    expect(s.call('viewOf', 1).suppressSteps).toHaveBeenCalledOnce();
     expect(s.local.display.awaitingReply).toBe(true);
     expect(s.call('requestMove', 110, self.z)).toBe(false);
     s.frame(330);

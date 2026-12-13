@@ -164,5 +164,8 @@ export function createRiver(map: GameMap, shores: THREE.Texture) {
   };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
-  return { mesh, clock, detail };
+  return {
+    mesh, clock, detail,
+    dispose() { geometry.dispose(); material.dispose(); path.dispose(); current.dispose(); },
+  };
 }

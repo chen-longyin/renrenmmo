@@ -153,6 +153,33 @@ describe('角色单次动作衔接', () => {
     expect(current()).toBe('Jog_Fwd_Loop');
   });
 
+  it.each(['确认', '拒绝', '超时'])('已开始播放落地动作，700 毫秒后收到跳跃%s', result => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { view, leg } = fixture();
+    const steps = vi.fn();
+    for (const suffix of ['l', 'r']) {
+      const ankle = new THREE.Bone(), toe = new THREE.Bone();
+      ankle.name = 'foot_' + suffix; toe.name = 'ball_' + suffix;
+      ankle.position.x = suffix === 'l' ? .09 : -.09;
+      toe.position.z = .12;
+      ankle.add(toe); leg.parent!.add(ankle);
+    }
+    view.startJumpPrediction(now);
+    for (let elapsed = 0; elapsed <= 1500; elapsed += 25) {
+      now = 1000 + elapsed;
+      if (elapsed === 700) {
+        if (result === '确认') view.setCombatPose('jump', 1800, 800, { x: 0, z: 6, at: 1800 });
+        if (result === '拒绝') view.cancelJumpPrediction();
+      }
+      view.setPose(0, Math.min(6, elapsed * 6/800), false);
+      view.update(.025);
+      view.sampleFeet(now, steps);
+      if (elapsed < 800) expect(steps).not.toHaveBeenCalled();
+    }
+    expect(steps).toHaveBeenCalledTimes(result === '确认' ? 2 : 0);
+  });
+
   it('按键当帧起跳，网络确认不重播已经进行的腾空动作', () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

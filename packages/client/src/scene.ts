@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { merchantPosition, warehousePosition, SAFE_ZONE_RADIUS, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
+import { Footprints } from './footprints';
 import { createLandscape } from './landscape';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
 import type { NatureAssets } from './natureAssets';
@@ -19,6 +20,9 @@ const MERCHANT_RUG_RADIUS = 1.3;
 export class WorldScene {
   readonly scene = new THREE.Scene();
   readonly reflections: WorldReflections;
+  readonly footprints: Footprints;
+  private reduced = false;
+  private high = true;
   private readonly sun: THREE.DirectionalLight;
   private readonly landscape: ReturnType<typeof createLandscape>;
   private readonly fog = new THREE.Fog(SKY_COLOR, FOG_NEAR, FOG_FAR);
@@ -48,7 +52,8 @@ export class WorldScene {
     this.sun = sun;
 
     this.landscape = createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
-    scene.add(this.landscape.group, createSurroundings(map.size));
+    this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles);
+    scene.add(this.landscape.group, createSurroundings(map.size), this.footprints.mesh);
     for (const village of villagePositions(map.size)) {
       scene.add(createSafeZoneRing(village), createMerchantRug(merchantPosition(map.size, village.faction)));
       scene.add(createMerchantRug(warehousePosition(map.size, village.faction), 0x2f6b5e));
@@ -61,12 +66,22 @@ export class WorldScene {
   }
 
   dispose(): void {
+    this.footprints.dispose();
     this.landscape.dispose();
     this.reflections.dispose();
   }
 
+  setSurfaceDetail(high: boolean): void {
+    this.high = high;
+    this.reflections.surfaces.setHigh(high);
+    this.landscape.setReducedDetail(this.reduced, high);
+    this.footprints.setQuality(this.reduced, high);
+  }
+
   setReducedDetail(reduced: boolean): void {
-    this.landscape.setReducedDetail(reduced);
+    this.reduced = reduced;
+    this.landscape.setReducedDetail(reduced, this.high);
+    this.footprints.setQuality(reduced, this.high);
     const shadow = this.sun.shadow;
     const size = reduced ? 1024 : 2048;
     if (shadow.mapSize.x === size) return;

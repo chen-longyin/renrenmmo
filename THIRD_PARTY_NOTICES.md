@@ -8,6 +8,8 @@
 
 [角色增强贴图](packages/client/public/models/surfaces-v1/manifest.json)来自 Universal Base Characters 与 Modular Character Outfits - Fantasy。服装贴图经缩放和 WebP 压缩，皮肤使用原法线、粗糙度和从原始身体网格烘焙的局部环境遮蔽。
 
+[地表与足印](packages/client/src/assets/landscape/ground-manifest.json)使用 Universal Base Characters 的标准男性基础脚部和 Modular Character Outfits - Fantasy 的游侠靴底绑定网格提取压痕。林下落叶使用 Stylized Nature MegaKit 的 `Leaves_NormalTree.png` 透明通道。坡度由项目现有的草地、泥土和石板颜色图计算。
+
 - [Universal Base Characters](https://quaternius.com/packs/universalbasecharacters.html)
 - [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
 - [Stylized Nature MegaKit](https://quaternius.com/packs/stylizednature.html)

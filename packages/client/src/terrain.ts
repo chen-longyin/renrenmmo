@@ -5,6 +5,10 @@ import grassUrl from './assets/landscape/grass.webp';
 import dirtUrl from './assets/landscape/dirt.webp';
 import stoneUrl from './assets/landscape/stone.webp';
 import woodUrl from './assets/landscape/wood.webp';
+import fieldUrl from './assets/landscape/field.webp';
+import slabsUrl from './assets/landscape/slabs.webp';
+import solesUrl from './assets/landscape/soles.webp';
+import { groundShader } from './assets/landscape/ground.generated';
 import { createRiver } from './river';
 
 const MATERIALS = {
@@ -15,7 +19,9 @@ const MATERIALS = {
 } as const;
 
 type MaterialName = keyof typeof MATERIALS;
-export type LandscapeTextures = Record<MaterialName, THREE.Texture>;
+export type LandscapeTextures = Record<MaterialName, THREE.Texture> & {
+  field?: THREE.Texture; slabs?: THREE.Texture; soles?: THREE.Texture;
+};
 
 /** 进场时与人物模型一起载入。个别材质失效时仍能看清道路、河道和障碍。 */
 export async function loadLandscapeTextures(): Promise<LandscapeTextures> {
@@ -34,8 +40,15 @@ export async function loadLandscapeTextures(): Promise<LandscapeTextures> {
     texture.needsUpdate = true;
     return texture;
   }
-  const [grass, dirt, stone, wood] = await Promise.all([load('grass'), load('dirt'), load('stone'), load('wood')]);
-  return { grass, dirt, stone, wood };
+  async function data(url: string) {
+    const texture = await loader.loadAsync(url).catch(() => undefined);
+    if (texture && url !== solesUrl) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    return texture;
+  }
+  const [grass, dirt, stone, wood, field, slabs, soles] = await Promise.all([
+    load('grass'), load('dirt'), load('stone'), load('wood'), data(fieldUrl), data(slabsUrl), data(solesUrl),
+  ]);
+  return { grass, dirt, stone, wood, field, slabs, soles };
 }
 
 const SHORE_DEPTH = 2.25;
@@ -138,35 +151,35 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
   const layerMap = controlTexture(layers, size);
   const tintMap = controlTexture(tint, size);
   const groundMaterial = new THREE.MeshStandardMaterial({ roughness: 0.96 });
-  groundMaterial.customProgramCacheKey = () => 'hand-painted-ground';
+  const quality = { value: 0 };
+  function setDetail(reduced: boolean, high: boolean) {
+    quality.value = reduced || !textures.field ? 0 : high && textures.slabs ? 2 : 1;
+  }
+  setDetail(false, true);
+  groundMaterial.customProgramCacheKey = () => 'landscape-relief';
   groundMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uLayers: { value: layerMap }, uTint: { value: tintMap }, uGrass: { value: textures.grass },
       uDirt: { value: textures.dirt }, uStone: { value: textures.stone },
-      uTerrainSize: { value: size },
+      uTerrainSize: { value: size }, uGroundQuality: quality,
+      uField: { value: textures.field ?? null }, uSlabs: { value: textures.slabs ?? null },
     });
     // 用世界坐标重复细纹理，用网格遮罩决定每种材质出现在哪。
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vTerrain;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTerrain = vec2(uv.x, 1.0 - uv.y);');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vTerrain;
-      uniform sampler2D uLayers, uTint, uGrass, uDirt, uStone;
+      ${groundShader.uniforms}
+      uniform sampler2D uLayers, uTint;
       uniform float uTerrainSize;`)
       .replace('#include <map_fragment>', `
         vec2 metres = vTerrain * uTerrainSize;
         vec4 region = texture2D(uTint, vTerrain);
-        vec3 foliage = texture2D(uGrass, metres / 6.2).rgb;
-        vec2 ragged = vec2(foliage.r - foliage.g, foliage.b - foliage.g) * 0.53 / uTerrainSize;
-        vec4 blend = texture2D(uLayers, vTerrain + ragged);
-        vec3 dirt = texture2D(uDirt, metres / 7.5).rgb;
-        vec3 paving = texture2D(uStone, metres / 5.7).rgb;
-        foliage *= region.rgb * 1.1;
-        dirt = mix(dirt, dirt * vec3(0.63, 0.80, 0.77), blend.b * 0.82);
-        dirt *= mix(vec3(1.0), region.rgb * vec3(1.18, 1.26, 1.58), smoothstep(.06, .28, abs(region.b - region.r)));
-        float grassAmount = max(0.0, 1.0 - blend.r - blend.g);
-        vec3 surface = foliage * grassAmount + dirt * blend.r + paving * blend.g;
-        diffuseColor.rgb *= surface * mix(0.81, 1.17, region.a);
-      `);
+        vec4 blend = texture2D(uLayers, vTerrain);
+        ${groundShader.surface}
+      `)
+      .replace('#include <roughnessmap_fragment>', groundShader.roughness)
+      .replace('#include <normal_fragment_maps>', groundShader.normal);
   };
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), groundMaterial);
@@ -175,5 +188,11 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
   ground.receiveShadow = true;
 
   const river = createRiver(map, layerMap);
-  return { ground, river: river.mesh, time: river.clock, detail: river.detail };
+  return {
+    ground, layers, river: river.mesh, time: river.clock, detail: river.detail, setDetail,
+    dispose() {
+      ground.geometry.dispose(); groundMaterial.dispose(); layerMap.dispose(); tintMap.dispose();
+      river.dispose();
+    },
+  };
 }

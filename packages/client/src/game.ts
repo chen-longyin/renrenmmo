@@ -239,6 +239,7 @@ export class Game {
   private chaseMoveActive = false;
   private nextCrowdAt = 0;
   private foregroundIds = new Set<number>();
+  private readonly nearbyPlayers: EntityView[] = [];
   private attackerId = 0;
   private attackerUntil = 0;
   private targetSeq = 0;
@@ -612,6 +613,7 @@ export class Game {
           if (id === this.selfId) {
             this.local.place(this.local.x, this.local.z);
             this.selfView?.place(this.local.x, this.local.z);
+            this.world.footprints.clear();
             this.jumpInput = 'none'; this.moveGoal = null;
             this.autoAttack.reset();
             this.clearTarget(false);
@@ -1692,10 +1694,18 @@ export class Game {
       this.local.setCombatMotion({ ...motion, start: motion.start + offset, until: motion.until + offset }, now);
     }
     this.skillEffects?.motion(id, motion, serverNow);
-    if (motion.until <= serverNow || (motion.skill !== 'dodge' && motion.skill !== 'jump')) return;
+    if (motion.until <= serverNow) return;
+    const until = motion.until + offset;
+    // 其他角色的脚下位置来自稍早的插值快照，动作本身仍沿用原来的时间轴。
+    const displayedUntil = until + (id === this.selfId ? 0 : INTERP_DELAY_MS);
     const view = this.viewOf(id);
+    if (motion.skill === 'repel') {
+      view?.suppressSteps(displayedUntil);
+      return;
+    }
     view?.turnTo(motion.to.x, motion.to.z);
-    view?.setCombatPose(motion.skill, motion.until + offset, motion.until - motion.start);
+    view?.setCombatPose(motion.skill, until, motion.until - motion.start,
+      motion.skill === 'jump' ? { ...motion.to, at: displayedUntil } : undefined);
   }
 
   private onMoveInput(x: number, z: number): void {
@@ -2307,7 +2317,7 @@ export class Game {
     if (!this.quality.setMode(mode)) return;
     if (wasReduced !== this.quality.lowDetail) this.applyQuality();
     // 触屏自动与精细的分辨率相同，单独改变贴图预算即可。
-    else this.world.reflections.surfaces.setHigh(this.quality.detailedSurfaces());
+    else this.world.setSurfaceDetail(this.quality.detailedSurfaces());
   }
 
   private applyQuality(): void {
@@ -2315,7 +2325,7 @@ export class Game {
     const dpr = window.devicePixelRatio;
     this.renderer.setPixelRatio(reduced ? Math.min(dpr, 1.25) * 0.76 : Math.min(dpr, 2));
     this.world.setReducedDetail(reduced);
-    this.world.reflections.surfaces.setHigh(this.quality.detailedSurfaces());
+    this.world.setSurfaceDetail(this.quality.detailedSurfaces());
     this.selfView?.setReducedDetail(reduced);
     for (const remote of this.remotes.values()) remote.view.setReducedDetail(reduced);
   }
@@ -2383,9 +2393,14 @@ export class Game {
     }
     installPlayerModels(this.remotes, this.foregroundIds, this.quality.lowDetail);
     let monsters = 0;
+    this.nearbyPlayers.length = 0;
     for (const [id, remote] of this.remotes) {
       if (remote.kind === 'monster') monsters++;
-      else remote.view.setForeground(this.foregroundIds.has(id));
+      else {
+        const foreground = this.foregroundIds.has(id);
+        remote.view.setForeground(foreground);
+        if (foreground && !remote.dead) this.nearbyPlayers.push(remote.view);
+      }
       if (remote.buffer.sample(renderTime, this.sample)) {
         remote.view.setPose(this.sample.x, this.sample.z, this.sample.moving && !remote.dead, undefined,
           remote.kind === 'player' ? this.combatFacing(remote.combatTargetId ?? 0, this.sample.x, this.sample.z) : undefined);
@@ -2422,6 +2437,7 @@ export class Game {
       now < this.attackerUntil ? this.attackerId : 0, this.quality.lowDetail);
     this.world.followSun(display.x, display.z);
     this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt);
+    this.world.footprints.update(now, this.rig.camera, this.selfName ? this.selfView : null, this.nearbyPlayers);
 
     const appearance = this.appearanceAvailability(now);
     this.hud.setAppearanceAvailability(appearance.available, appearance.note);
