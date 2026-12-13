@@ -37,17 +37,19 @@ it('右侧的小地图和冒险日志不会把左侧队伍整体往下推', () =
 });
 
 
-it('844×390、115% HUD 的十条聊天不能把队伍入口推到屏幕外或压扁', () => {
+it('844×390、115% HUD 优先保留队伍入口和护盾，再按剩余空间显示最近 20 条消息', () => {
   const bounds = rect(8, 8, 828, 374), anchor = rect(11, 11, 213.9, 69);
-  const target = rect(234.1, 11, 188.6, 80.6), fullChat = rect(11, 149.8, 299, 223.4);
-  const reserved = partyPlacement(bounds, anchor, 287.5, 52, [target], [], 0, 52);
-  const cap = partyChatLimit(379, 39.4, reserved.bottom, 0, 1.15);
-  const chat = rect(11, 379 - 39.4 - cap * 1.15, 299, 39.4 + cap * 1.15);
-  expect(chat.top).toBeGreaterThan(fullChat.top);
-  const layout = partyPlacement(bounds, anchor, 287.5, 260, [target], [chat], 0, 52);
+  const target = rect(234.1, 11, 188.6, 80.6), scale = 1.15;
+  const width = 224 * scale, controls = 36 + scale, status = 25, entry = 46;
+  const reserved = partyPlacement(bounds, anchor, width, entry, [target], [], status, entry);
+  const cap = partyChatLimit(379, controls, reserved.bottom, status, scale);
+  expect(cap).toBeLessThan(20 * 8 + 2);
+  const height = controls + cap * scale;
+  const chat = rect(11, 379 - height, 130 * scale, height);
+  const layout = partyPlacement(bounds, anchor, width, 230, [target], [chat], status, entry);
   expect(layout.top).toBeCloseTo(target.bottom + 8);
-  expect(layout.bottom - layout.top).toBeGreaterThanOrEqual(52);
-  expect(layout.bottom).toBeLessThanOrEqual(chat.top - 8 + .01);
+  expect(layout.bottom - layout.top).toBeGreaterThanOrEqual(entry);
+  expect(layout.bottom + 8 + status).toBeLessThanOrEqual(chat.top - 8 + .01);
   expect(layout.bottom).toBeLessThan(bounds.bottom);
 });
 

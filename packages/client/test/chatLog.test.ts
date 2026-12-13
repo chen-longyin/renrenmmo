@@ -5,6 +5,7 @@ import { ChatLog } from '../src/chatLog';
 function viewport() {
   const rows: HTMLLIElement[] = [];
   let scrollTop = 0;
+  let lineHeight = 20;
   const list = {
     clientHeight: 40,
     get scrollHeight() { return rows.reduce((height, row) => height + row.offsetHeight, 0); },
@@ -18,15 +19,58 @@ function viewport() {
     t: 'chatMessage', id, time: id, channel: 'nearby', from: '松风', faction: 'stonewatch', text: '集合',
   } satisfies ChatMessage)), m => {
     const row = {
-      offsetHeight: m.id === 3 ? 40 : 20,
+      get offsetHeight() { return m.id === 3 ? 2 * lineHeight : lineHeight; },
       get offsetTop() { return rows.slice(0, rows.indexOf(node)).reduce((y, r) => y + r.offsetHeight, 0); },
       remove() { rows.splice(rows.indexOf(node), 1); },
     };
     const node = row as HTMLLIElement;
     return node;
   });
-  return { history, list, render };
+  return { history, list, rows, render, resize: (height: number) => { lineHeight = height; } };
 }
+
+it('收起的手机聊天栏按实际 8px 行高判断多行消息已读，边缘露出的半行仍未读', () => {
+  const { history, list, rows, render, resize } = viewport();
+  resize(8);
+  list.clientHeight = 8;
+  render([3]);
+  list.scrollTop = 0;
+  const view = { innerWidth: 390, innerHeight: 844, getComputedStyle: () => ({ visibility: 'visible', lineHeight: '8px' }) };
+  const rect = (height: number) => ({ top: 0, bottom: height, left: 0, right: 130, height });
+  Object.assign(list, { ownerDocument: { defaultView: view }, getBoundingClientRect: () => rect(list.clientHeight) });
+  Object.assign(rows[0], { getBoundingClientRect: () => rect(rows[0].offsetHeight) });
+  expect(history.isVisible(3)).toBe(true);
+  list.clientHeight = 4;
+  expect(history.isVisible(3)).toBe(false);
+});
+
+it('最近 20 条按消息计算实际高度，换行不挤掉第 20 条，历史仍能回看', () => {
+  const { history, list, render, resize } = viewport();
+  resize(8);
+  expect(history.recentHeight(20)).toBe(0);
+  render([1]);
+  expect(history.recentHeight(20)).toBe(8);
+  render(Array.from({ length: 22 }, (_, i) => i + 1));
+  expect(history.recentHeight(20)).toBe(21 * 8);
+  render(Array.from({ length: 23 }, (_, i) => i + 1));
+  expect(history.recentHeight(20)).toBe(20 * 8);
+  expect(list.scrollHeight).toBe(24 * 8);
+});
+
+it('聊天字号切换时保留回看消息的行内位置，跟随最新时仍贴底', () => {
+  const { history, list, render, resize } = viewport();
+  resize(8);
+  render([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  list.scrollTop = 20;
+  history.scrolled();
+  history.preservePosition(() => resize(16));
+  expect(list.scrollTop).toBe(40);
+  history.preservePosition(() => resize(8));
+  expect(list.scrollTop).toBe(20);
+  history.goToLatest();
+  history.preservePosition(() => resize(16));
+  expect(list.scrollTop).toBe(list.scrollHeight - list.clientHeight);
+});
 
 it('跟随最新、回看时追加新消息，以及前方某一频道的旧行过期都保持正确位置', () => {
   const { history, list, render } = viewport();

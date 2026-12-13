@@ -14,7 +14,7 @@ const scopes: Record<ChatChannel, string> = {
   system: '系统公告记录，只读',
 };
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const VISIBLE_MESSAGES = 10;
+const VISIBLE_MESSAGES = 20;
 
 export type ChatInputMode = 'mouse' | 'touch' | 'keyboard';
 
@@ -49,6 +49,7 @@ export class ChatPanel {
   private focusViewport: { width: number; height: number } | null = null;
 
   constructor() {
+    this.element.style.setProperty('--chat-visible-messages', String(VISIBLE_MESSAGES));
     this.element.querySelector('.chat-channel-slot')!.replaceWith(this.channel.element);
     this.element.querySelector('.chat-contacts-slot')!.replaceWith(this.contacts.element);
     this.channel.setOptions((Object.keys(labels) as ChatChannel[]).map(value => ({ value, label: labels[value] })));
@@ -141,7 +142,14 @@ export class ChatPanel {
       }
       this.updateReading();
     };
-    new ResizeObserver(this.scheduleRender).observe(this.log);
+    // HUD 缩放可能只改变按钮和消息行高，记录区此时仍被旧高度限制。
+    const resize = new ResizeObserver(() => {
+      // 布局挤短记录区后先贴底，避免上一帧的滚动事件被当成用户向上翻页。
+      if (this.history.following) this.history.goToLatest();
+      this.scheduleRender();
+    });
+    resize.observe(this.log);
+    resize.observe(this.element);
     document.addEventListener('visibilitychange', this.scheduleRender);
     window.addEventListener('resize', this.layoutKeyboard);
     window.addEventListener('resize', this.scheduleRender);
@@ -214,10 +222,8 @@ export class ChatPanel {
     this.channel.close();
     this.contacts.close();
     this.blurControl();
-    this.editor.hidden = true;
-    this.launcher.hidden = false;
-    this.launcher.setAttribute('aria-expanded', 'false');
     this.layoutKeyboard();
+    this.setEditorOpen(false);
   }
 
   private readonly layoutKeyboard = (): void => {
@@ -232,7 +238,13 @@ export class ChatPanel {
     // 部分浏览器只缩小可视视口，另一些会连布局视口一起缩小。
     const resized = this.focusViewport?.width === window.innerWidth && this.focusViewport.height - window.innerHeight > 80;
     const keyboard = editing && this.touchInput && (inset > 80 || resized);
-    parent.classList.toggle('chat-keyboard', keyboard);
+    // 横屏键盘会改变聊天栏宽度。先记住正在看的消息，避免换行减少后滚动位置被夹到末尾。
+    if (parent.classList.contains('chat-keyboard') !== keyboard) {
+      this.history.preservePosition(() => {
+        parent.classList.toggle('chat-keyboard', keyboard);
+        this.sizeHistory();
+      });
+    }
     if (keyboard) parent.style.setProperty('--chat-keyboard-inset', inset + 'px');
     else parent.style.removeProperty('--chat-keyboard-inset');
   };
@@ -256,10 +268,18 @@ export class ChatPanel {
     this.openEditor();
   }
 
+  private setEditorOpen(open: boolean): void {
+    if (this.editor.hidden === !open) return;
+    this.history.preservePosition(() => {
+      this.editor.hidden = !open;
+      this.launcher.hidden = open;
+      this.launcher.setAttribute('aria-expanded', String(open));
+      this.sizeHistory();
+    });
+  }
+
   private openEditor(): void {
-    this.editor.hidden = false;
-    this.launcher.hidden = true;
-    this.launcher.setAttribute('aria-expanded', 'true');
+    this.setEditorOpen(true);
     this.updateComposer();
     this.updateFailure();
     this.focusComposer();
@@ -305,7 +325,7 @@ export class ChatPanel {
 
   private updateFailure(): void {
     const failures = this.session?.failures;
-    const count = failures?.size ? `${failures.size} 条发送失败` : '';
+    const count = failures?.size ? `发送失败 ${failures.size} 条` : '';
     if (this.failureCount.textContent !== count) this.failureCount.textContent = count;
     if (!failures?.size) {
       if (this.failure.hidden) return;
@@ -339,6 +359,10 @@ export class ChatPanel {
     this.contacts.value = '';
   }
 
+  private sizeHistory(): void {
+    this.log.style.setProperty('--chat-history-height', `${Math.ceil(this.history.recentHeight(VISIBLE_MESSAGES))}px`);
+  }
+
   private readonly scheduleRender = (): void => {
     if (this.frame || this.element.hidden || document.hidden) return;
     this.frame = requestAnimationFrame(() => {
@@ -347,7 +371,7 @@ export class ChatPanel {
       if (!session || this.element.hidden || document.hidden) return;
       const messages = session.channel === 'system' ? session.messages.filter(m => m.channel === 'system') : session.messages;
       this.history.render(messages, m => this.row(m, session));
-      this.log.style.setProperty('--chat-history-height', `${Math.ceil(this.history.recentHeight(VISIBLE_MESSAGES))}px`);
+      this.sizeHistory();
       if (this.history.following) this.history.goToLatest();
       this.updateReading();
       this.updateFailure();

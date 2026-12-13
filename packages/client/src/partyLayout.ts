@@ -33,7 +33,7 @@ export function partyPlacement(
   return { left, right, top, bottom: Math.max(top + minHeight, bottom) };
 }
 
-/** 聊天历史只占用剩余高度，不改变十条消息的正常偏好或删除历史。 */
+/** 聊天记录优先显示最近 20 条，空间不足时只限制可见高度。 */
 export function partyChatLimit(chatBottom: number, controlsHeight: number, partyBottom: number, statusHeight: number, scale: number): number {
   return Math.max(0, (chatBottom - controlsHeight - partyBottom - GAP - (statusHeight ? statusHeight + GAP : 0)) / scale);
 }
@@ -99,12 +99,14 @@ export class PartyLayout {
     if (!visible) { this.chat.style.removeProperty('--party-chat-limit'); return; }
     const player = this.player.getBoundingClientRect();
     const css = getComputedStyle(this.panel);
-    const width = this.panel.getBoundingClientRect().width;
+    // 套装状态保持原宽度，折叠队伍时仍需为两者中较宽的那个避让。
+    const status = this.status.hidden || keyboard ? null : this.status.getBoundingClientRect();
+    const width = Math.max(this.panel.getBoundingClientRect().width, status?.width ?? 0);
     const bounds: QuestRect = {
       left: (viewport?.offsetLeft ?? 0) + GAP, right: (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - GAP,
       top: (viewport?.offsetTop ?? 0) + GAP, bottom: (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - GAP,
     };
-    const statusHeight = this.status.hidden || keyboard ? 0 : this.status.getBoundingClientRect().height;
+    const statusHeight = status?.height ?? 0;
     const above = rects(this.above), below = rects(this.below);
     const anchor = keyboard ? { ...bounds, left: player.left, bottom: bounds.top - GAP } : player;
     const flowHeader = getComputedStyle(this.header).position === 'absolute' ? 0 : this.header.getBoundingClientRect().height;
@@ -129,7 +131,6 @@ export class PartyLayout {
     set(this.status, 'left', `${layout.left}px`);
     set(this.status, 'top', `${this.panel.getBoundingClientRect().bottom + GAP}px`);
     set(this.status, 'bottom', 'auto');
-    set(this.status, 'width', `${width}px`);
     if (keyboard && document.activeElement instanceof HTMLElement) {
       const active = document.activeElement, rect = active.getBoundingClientRect();
       const body = active.closest<HTMLElement>('.party-body');
@@ -146,6 +147,6 @@ function rects(elements: readonly HTMLElement[]): QuestRect[] {
   return elements.filter(el => el.getBoundingClientRect().height > 0 && getComputedStyle(el).visibility !== 'hidden')
     .map(el => el.getBoundingClientRect());
 }
-function set(el: HTMLElement, property: 'left' | 'top' | 'bottom' | 'width' | 'maxHeight', value: string): void {
+function set(el: HTMLElement, property: 'left' | 'top' | 'bottom' | 'maxHeight', value: string): void {
   if (el.style[property] !== value) el.style[property] = value;
 }

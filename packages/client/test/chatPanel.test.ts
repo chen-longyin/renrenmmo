@@ -23,10 +23,11 @@ vi.mock('../src/chatLog', () => ({ ChatLog: class {
   following = true;
   constructor(private readonly root: HTMLElement) {}
   reset(): void { this.root.replaceChildren(); }
+  preservePosition(update: () => void): void { update(); }
   render(messages: readonly ChatEntry[], row: (m: ChatEntry) => HTMLElement): void {
     this.root.replaceChildren(...messages.map(row));
   }
-  recentHeight(): number { return 0; }
+  recentHeight(count: number): number { return Math.min(count, this.root.children.length) * 8; }
   goToLatest(): void {}
   isVisible(): boolean { return false; }
 } }));
@@ -43,8 +44,11 @@ function setup() {
     children: (Control | string)[] = [];
     readonly dataset: Record<string, string> = {};
     readonly classes = new Set<string>();
-    readonly classList = { toggle: (name: string, enabled: boolean) => enabled ? this.classes.add(name) : this.classes.delete(name) };
-    readonly style = { setProperty: () => {}, removeProperty: () => {} };
+    readonly classList = {
+      contains: (name: string) => this.classes.has(name),
+      toggle: (name: string, enabled: boolean) => enabled ? this.classes.add(name) : this.classes.delete(name),
+    };
+    readonly style = { setProperty: vi.fn(), removeProperty: vi.fn() };
     oninput?: () => void;
     onclick?: (ev: MouseEvent) => void;
     onfocus?: () => void;
@@ -119,6 +123,23 @@ function setup() {
   const render = () => { const pending = frame; frame = undefined; pending?.(0); };
   return { Control, controls, root, parent, body, channel, press, edit, replyTo, chat, sent, render };
 }
+
+it('聊天栏与系统频道按最近 20 条设置高度，收起时不删除更早消息', () => {
+  const { root, controls, chat, channel, render } = setup();
+  expect(root.style.setProperty).toHaveBeenCalledWith('--chat-visible-messages', '20');
+  for (let id = 1; id <= 21; id++) chat.receive({ t: 'systemNotice', channel: 'system', id, time: id, text: '公告' });
+  chat.receive({ t: 'chatMessage', channel: 'nearby', id: 22, from: '青竹', faction: 'stonewatch', time: 22, text: '集合' });
+  render();
+  const list = controls.get('.chat-log')!;
+  expect(list.style.setProperty).toHaveBeenLastCalledWith('--chat-history-height', '160px');
+  expect(list.children).toHaveLength(22);
+  channel.value = 'system';
+  channel.onchange!();
+  render();
+  chat.collapse();
+  expect(list.children).toHaveLength(21);
+  expect(list.style.setProperty).toHaveBeenLastCalledWith('--chat-history-height', '160px');
+});
 
 it('打字时触摸收起或队友名字会保留焦点到点击，仍可切换输入框', () => {
   const { Control, controls, root, body, press } = setup();

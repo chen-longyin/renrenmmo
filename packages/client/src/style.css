@@ -2215,8 +2215,9 @@ button.bag-cell { cursor: pointer; }
 .chat-panel {
   --chat-width: 320px;
   --chat-line: 18px;
-  --chat-history-height: calc(10 * var(--chat-line));
-  --chat-viewport-limit: 45dvh;
+  --chat-history-height: calc(var(--chat-visible-messages) * var(--chat-line));
+  /* 常见的 768px 高窗口也能放下 20 行，换行消息仍受视口及队伍区域限制。 */
+  --chat-viewport-limit: clamp(45dvh, calc(var(--chat-history-height) + 4px), 52dvh);
   grid-area: chat;
   display: grid;
   justify-self: start;
@@ -2337,6 +2338,48 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .chat-failure { gap: 3px; padding: 1px 3px 1px 5px; }
   /* 输入框保留 16px 字号，避免手机聚焦输入时自动放大页面。 */
   .chat-panel input { font-size: max(16px, calc(16px / var(--hud-scale))); }
+
+  /* 仅在收起时使用半尺寸记录。打开编辑器后恢复完整字号和频道选择空间。 */
+  .chat-panel:has(.chat-editor[hidden]) {
+    --chat-width: 130px;
+    --chat-line: max(8px, calc(8px / var(--hud-scale)));
+    --chat-label-size: max(5.5px, calc(5.5px / var(--hud-scale)));
+    grid-template-columns: var(--chat-control-size) minmax(0, 1fr);
+    -webkit-text-size-adjust: 100%;
+  }
+  /* 入口和回到最新各留一个触控区，未读提示用余宽。空间不足时允许换行。 */
+  .chat-panel:has(.chat-editor[hidden]) .chat-notices { grid-area: 2 / 2; gap: 1px; }
+  .chat-panel:has(.chat-editor[hidden]) .chat-unread { flex: 1 1 var(--chat-control-size); max-width: max-content; }
+  .chat-panel:has(.chat-editor[hidden]) .chat-notices .chat-latest {
+    flex: 0 0 max(36px, var(--chat-control-size)); padding-inline: 2px; word-break: keep-all;
+  }
+  .chat-panel:has(.chat-editor[hidden]) .chat-log {
+    grid-area: 1 / 1 / 2 / -1;
+    padding-inline: 2px; border-left-width: 1px;
+    text-shadow: 0 .5px 1px #000;
+  }
+  .chat-panel:has(.chat-editor[hidden]) .chat-time { margin-right: 3px; }
+  .chat-panel:has(.chat-editor[hidden]) .chat-tag { margin-right: 2.5px; }
+  .chat-panel:has(.chat-editor[hidden]) .chat-faction { margin-right: 2px; }
+  .chat-panel:has(.chat-editor[hidden]) .chat-name { text-underline-offset: 1px; }
+  .chat-panel:has(.chat-editor[hidden]) .chat-log li[data-channel="system"] { padding-left: 2px; }
+  /* 默认底板高 18px，失败和未读提示可用多行，触摸区域至少 36px。 */
+  .chat-open, .chat-panel:has(.chat-editor[hidden]) .chat-notices button {
+    position: relative; isolation: isolate; border: 0; background: none; box-shadow: none;
+    padding-inline: 4px; line-height: 1.2; text-wrap: balance;
+  }
+  .chat-open {
+    grid-area: 2 / 1; flex-wrap: wrap; gap: 0 2px;
+    align-content: center; justify-content: center;
+  }
+  .chat-open .chat-failure-count { flex-basis: 100%; word-break: keep-all; }
+  .chat-open::before, .chat-panel:has(.chat-editor[hidden]) .chat-notices button::before {
+    content: ''; position: absolute; z-index: -1; inset: calc(var(--chat-control-size) / 4) 1px;
+    border: 1px solid #a18a5d99; border-radius: 2px; background: linear-gradient(115deg, #242c22ed, #131b17ef);
+  }
+  .chat-open:has(.chat-failure-count:not(:empty))::before,
+  .chat-panel:has(.chat-editor[hidden]) .chat-notices .chat-unread::before { inset-block: 3px; }
+  .chat-open .ui-icon { width: 7px; height: 7px; }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) and (min-width: 690px) {
   .chat-keyboard .chat-panel { width: min(480px, calc(100% - (var(--quest-width) + 8px) / var(--hud-scale))); }
@@ -3222,21 +3265,25 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 
 /* 左侧队伍栏：与头像同列，标题固定，两个页签各自保留滚动位置。 */
+.party-panel, .set-status {
+  --party-width: min(calc(248px * var(--hud-scale)), calc(100vw - var(--hud-left) - var(--hud-right)));
+  width: var(--party-width);
+}
 .party-panel {
-  --party-max-height: 360;
+  --party-max-height: 300;
+  --party-surface: linear-gradient(135deg, #28382fec, #141e19f5 65%), var(--metal);
   position: absolute; z-index: 3; left: var(--hud-left); top: calc(var(--hud-top) + 90px);
-  width: min(calc(248px * var(--hud-scale)), calc(100vw - var(--hud-left) - var(--hud-right)));
-  max-height: 360px; display: flex; flex-direction: column; overflow: hidden;
-  pointer-events: auto; color: var(--cream); font-size: max(11px, calc(12px * var(--hud-scale))); line-height: 1.35;
-  background: linear-gradient(135deg, #28382fec, #141e19f5 65%), var(--metal);
+  max-height: calc(var(--party-max-height) * 1px); display: flex; flex-direction: column; overflow: hidden;
+  pointer-events: auto; color: var(--cream); font-size: max(10px, calc(10px * var(--hud-scale))); line-height: 1.35;
+  background: var(--party-surface);
   border: 1px solid #8c7649; border-radius: 3px;
   box-shadow: inset 0 0 0 2px #111912, inset 0 0 0 3px #b9a06b30, 0 5px 16px #0008;
   overscroll-behavior: contain;
 }
 .party-panel [hidden], .party-panel[hidden] { display: none; }
-.party-header { flex-shrink: 0; display: flex; align-items: stretch; padding: 2px; gap: 2px; }
+.party-header { flex-shrink: 0; display: flex; align-items: stretch; padding: 1px 2px; gap: 2px; }
 .party-panel .party-action {
-  min-width: 0; min-height: 26px; padding: 3px 6px; border: 1px solid #8c764960; border-radius: 2px;
+  min-width: 0; min-height: 22px; padding: 2px 5px; border: 1px solid #8c764960; border-radius: 2px;
   background: linear-gradient(#3e4935a8, #202c23d9); color: var(--cream); font: inherit;
   cursor: pointer; touch-action: manipulation; white-space: nowrap;
 }
@@ -3247,9 +3294,9 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .party-panel .party-action.primary { border-color: #c8a66b; background: linear-gradient(#786239, #56452a); color: #fff0c9; }
 .party-panel .party-action.primary:hover:not(:disabled) { background: linear-gradient(#897346, #625031); }
 .party-header .party-toggle { display: flex; flex: 1; align-items: center; gap: 5px; border-color: transparent; background: none; text-align: left; }
-.party-title { color: var(--gold); font-size: max(12px, calc(13px * var(--hud-scale))); letter-spacing: .06em; }
-.party-count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
-.party-notice { min-width: 17px; padding: 0 4px; border: 1px solid #cba86b; border-radius: 8px; background: #6a3829; color: #ffe4a4; text-align: center; font-size: 11px; }
+.party-title { color: var(--gold); font-size: max(10px, calc(11px * var(--hud-scale))); letter-spacing: .06em; }
+.party-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.party-notice { min-width: 17px; padding: 0 4px; border: 1px solid #cba86b; border-radius: 8px; background: #6a3829; color: #ffe4a4; text-align: center; }
 .party-arrow { margin-left: auto; border: 4px solid transparent; border-bottom: 0; border-top-color: var(--gold); }
 .party-toggle[aria-expanded='true'] .party-arrow { transform: rotate(180deg); }
 .party-content { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid #8c764970; }
@@ -3266,9 +3313,9 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .party-member { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 5px; padding: 4px 5px; border: 1px solid #a8966238; background: #0c171a55; }
 .party-member-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .party-member-heading { display: flex; gap: 5px; align-items: center; min-width: 0; }
-.party-member-meta { color: var(--muted); font-size: max(11px, calc(11px * var(--hud-scale))); font-variant-numeric: tabular-nums; }
+.party-member-meta { color: var(--muted); font-variant-numeric: tabular-nums; }
 .party-member .party-member-meta { grid-column: 1; }
-.party-member-badge { color: #dbbe7e; font-size: 11px; }
+.party-member-badge { color: #dbbe7e; }
 .party-health { grid-column: 1 / -1; height: 3px; overflow: hidden; background: #080d0a; }
 .party-health span { display: block; height: 100%; background: linear-gradient(90deg, #58753f, #a4b76d); transition: width .18s ease; }
 .party-member.offline .party-health span { background: #77766c; }
@@ -3276,7 +3323,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .party-member-menu { grid-column: 2; grid-row: 1 / span 2; }
 .party-member-menu[open] { grid-column: 1 / -1; grid-row: auto; }
 .party-member-menu summary { justify-content: flex-end; color: var(--muted); }
-.party-panel summary { display: flex; align-items: center; gap: 5px; min-height: 26px; cursor: pointer; list-style: none; touch-action: manipulation; }
+.party-panel summary { display: flex; align-items: center; gap: 5px; min-height: 22px; cursor: pointer; list-style: none; touch-action: manipulation; }
 .party-panel summary::-webkit-details-marker { display: none; }
 .party-panel summary::before { content: ''; border: 4px solid transparent; border-right: 0; border-left-color: var(--gold); }
 .party-panel details[open] > summary::before { transform: rotate(90deg); }
@@ -3285,16 +3332,16 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .party-member-menu .party-inline-actions { padding: 3px 0; }
 .party-footer { display: flex; justify-content: flex-end; }
 .party-section-label { color: var(--gold); }
-.party-panel input:not([type='checkbox']) { min-width: 0; width: 100%; min-height: 26px; padding: 3px 5px; border: 1px solid #8c764980; border-radius: 2px; background: #0b161bcc; color: var(--cream); font: inherit; }
+.party-panel input:not([type='checkbox']) { min-width: 0; width: 100%; min-height: 22px; padding: 2px 4px; border: 1px solid #8c764980; border-radius: 2px; background: #0b161bcc; color: var(--cream); font: inherit; }
 .party-publish, .party-recruit-own, .party-invitation { padding: 4px 5px; border: 1px solid #b89d5a80; background: #b49b4a09; }
 .party-recruit-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 4px 0; }
 .party-form-row, .party-level-label, .party-recruit-form > input { grid-column: 1 / -1; }
 .party-recruit-form .party-direct-join { grid-column: 1; min-width: 0; white-space: nowrap; }
 .party-recruit-form > .party-action[type='submit'] { grid-column: 2; }
 .party-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
-.party-panel .game-select { min-height: 26px; font: inherit; padding: 3px 5px; }
+.party-panel .game-select { min-height: 22px; font: inherit; padding: 2px 4px; }
 .party-level-label { display: grid; grid-template-columns: 1fr 64px; align-items: center; color: var(--muted); }
-.party-direct-join { display: flex; align-items: center; gap: 5px; min-height: 26px; color: var(--muted); }
+.party-direct-join { display: flex; align-items: center; gap: 5px; min-height: 22px; color: var(--muted); }
 .party-direct-join input { margin: 0; accent-color: #a69250; }
 .party-recruit-own > strong, .party-invitation > span { display: block; margin-bottom: 5px; overflow-wrap: anywhere; }
 .party-recruit-own > .party-action { margin-bottom: 5px; }
@@ -3303,17 +3350,39 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .party-recruit-card strong { font-weight: 600; }
 .party-recruit-card p { margin: 0; color: var(--muted); }
 .party-recruit-card button { justify-self: end; }
+@media (pointer: fine) {
+  .party-panel { width: min(var(--party-width), calc(192px * var(--hud-scale))); }
+  .party-panel.expanded { width: min(var(--party-width), calc(208px * var(--hud-scale))); }
+  .party-tabs { padding: 2px 3px; }
+  .party-body { padding: 3px; }
+  .party-body > * + * { margin-top: 3px; }
+  .party-members, .party-recruit-list, .party-applicants, .party-recruit-form { gap: 3px; }
+  .party-member { padding: 3px 4px; gap: 1px 4px; }
+  .party-health { height: 2px; }
+  .party-publish, .party-recruit-form, .party-recruit-card, .party-start { padding: 3px; }
+}
 @media (max-width: 690px) and (orientation: portrait) {
-  .party-panel { width: min(calc(208px * var(--hud-scale)), calc(100vw - 174px)); font-size: 12px; }
+  .party-panel, .set-status { --party-width: min(calc(208px * var(--hud-scale)), calc(100vw - 174px)); }
   .party-header .party-toggle { gap: 4px; padding-inline: 3px; }
   .party-tabs { padding-inline: 4px; gap: 3px; }
   .party-tabs .party-tab { padding-inline: 3px; }
+}
+@media (pointer: coarse) {
+  .party-panel { --party-max-height: 360; font-size: 12px; }
+  .party-panel.expanded { container-type: inline-size; }
+  .party-panel.expanded .party-header { padding-block: 2px; }
+  .party-tabs .party-tab { white-space: normal; word-break: keep-all; line-height: 1.25; }
+  @container (width < 182px) {
+    .party-toggle:has(.party-notice:not([hidden])) .party-count { display: none; }
+    .party-recruit-form > .party-action[type='submit'], .party-recruit-form .party-direct-join { grid-column: 1 / -1; }
+  }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   /* 聊天缩短后仍贴住底部，避免自动网格行分摊空白又把队伍空间挤掉。 */
   .hud-bottom { grid-template-rows: minmax(0, 1fr) auto; }
   .hud-bottom:not(:has(.hud-status:not([hidden]))) .chat-panel { grid-row: 1 / -1; }
-  .party-panel { --party-max-height: 230; width: min(calc(224px * var(--hud-scale)), 36vw); }
+  .party-panel, .set-status { --party-width: min(calc(224px * var(--hud-scale)), 36vw); }
+  .party-panel { --party-max-height: 230; }
   /* 横屏展开时将收起按钮放进页签行，省出一整行成员列表的空间。 */
   .party-panel.expanded .party-header { position: absolute; right: 3px; top: 3px; z-index: 1; padding: 0; }
   .party-panel.expanded .party-header :is(.party-title, .party-count, .party-recruit-shortcut) { display: none; }
@@ -3330,7 +3399,31 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .party-panel :is(.party-action, .game-select, summary, .party-direct-join) { min-height: 44px; }
   .party-panel .party-recruit-shortcut { min-width: 44px; }
   .party-panel input:not([type='checkbox']) { min-height: 44px; font-size: 16px; }
-  .party-panel { font-size: 12px; }
+  .party-panel.expanded .party-title { font-size: max(12px, calc(13px * var(--hud-scale))); }
+  .party-panel.expanded :is(.party-count, .party-notice, .party-member-badge) { font-size: 11px; }
+  .party-member-meta { font-size: max(11px, calc(11px * var(--hud-scale))); }
+  /* 折叠时只绘制 25px 高的底板，两个按钮仍各有独立的 44px 触摸区。 */
+  .party-panel:not(.expanded) {
+    width: max(96px, calc(var(--party-width) / 2)); font-size: 6px;
+    border: 0; padding: 1px; background: none; box-shadow: none;
+  }
+  .party-panel:not(.expanded)::before {
+    content: ''; position: absolute; z-index: -1; inset: 50% 0 auto; transform: translateY(-50%);
+    height: 25px; border: 1px solid #8c7649; border-radius: 2px; background: var(--party-surface);
+    box-shadow: inset 0 0 0 1px #111912, 0 2px 6px #0008;
+  }
+  .party-panel:not(.expanded) .party-header { padding: 0 2px; }
+  .party-panel:not(.expanded) .party-header .party-action {
+    position: relative; padding: 0 1px; border: 0; background: none; gap: 1.5px;
+  }
+  .party-panel:not(.expanded) .party-title { font-size: max(6px, calc(6.5px * var(--hud-scale))); }
+  .party-panel:not(.expanded) :is(.party-count, .party-notice) { font-size: 5.5px; }
+  .party-panel:not(.expanded) .party-notice { position: absolute; right: 0; top: 6px; min-width: 9px; padding-inline: 1px; }
+  .party-panel:not(.expanded) .party-arrow { border-width: 2px 2px 0; }
+  .party-panel:not(.expanded) .party-recruit-shortcut::before {
+    content: ''; position: absolute; z-index: -1; inset: 12px 1px;
+    background: linear-gradient(#514c32, #282e1f); border: 1px solid #8c764980; border-radius: 2px;
+  }
 }
 /* 队伍输入时软键盘优先；离开输入后恢复完整 HUD。 */
 .party-keyboard :is(.hud-units, .hud-bottom, .minimap, .boss-status, .duel-status, .set-status, .quest-tracker) { visibility: hidden; }

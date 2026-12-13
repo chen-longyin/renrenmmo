@@ -39,19 +39,20 @@ export class ChatLog {
     const top = this.list.scrollTop;
     const visible = Math.min(row.offsetTop + row.offsetHeight, top + height) - Math.max(row.offsetTop, top);
     // 聊天记录被队伍栏压到不足一行时，边缘露出的几个像素不能算读到消息。
-    if (visible < Math.min(row.offsetHeight, Math.max(16, height / 2)) - 1) return false;
-    const dom = typeof Element !== 'undefined' && this.list instanceof Element && typeof getComputedStyle === 'function';
-    if (!dom) return true;
-    const style = getComputedStyle(this.list);
-    const lineHeight = parseFloat(style.lineHeight) || 16;
+    if (visible <= 0) return false;
+    const view = this.list.ownerDocument?.defaultView;
+    const style = view?.getComputedStyle(this.list);
+    const lineHeight = parseFloat(style?.lineHeight ?? '') || 16;
     const readable = Math.min(row.offsetHeight, Math.max(lineHeight, height / 2)) - 1;
-    if (visible < readable || style.visibility !== 'visible') return false;
+    if (visible < readable) return false;
+    if (!style || !view) return true;
+    if (style.visibility !== 'visible') return false;
     const listRect = this.list.getBoundingClientRect(), rowRect = row.getBoundingClientRect();
     if (!listRect.height || !rowRect.height) return false;
-    const viewport = window.visualViewport;
+    const viewport = view.visualViewport;
     const left = viewport?.offsetLeft ?? 0, topEdge = viewport?.offsetTop ?? 0;
-    const right = left + (viewport?.width ?? window.innerWidth);
-    const bottom = topEdge + (viewport?.height ?? window.innerHeight);
+    const right = left + (viewport?.width ?? view.innerWidth);
+    const bottom = topEdge + (viewport?.height ?? view.innerHeight);
     if (Math.min(rowRect.right, listRect.right, right) <= Math.max(rowRect.left, listRect.left, left)) return false;
     const shown = Math.min(rowRect.bottom, listRect.bottom, bottom) - Math.max(rowRect.top, listRect.top, topEdge);
     return shown >= readable * (rowRect.height / row.offsetHeight);
@@ -59,33 +60,44 @@ export class ChatLog {
 
   /** 按实际换行高度容纳最近的消息，旧记录仍可向上滚动查看。 */
   recentHeight(count: number): number {
-    return [...this.rows.values()].slice(-count).reduce((height, row) => height + row.offsetHeight, 0);
+    const rows = [...this.rows.values()];
+    if (!rows.length || count <= 0) return 0;
+    // 跨行测量，避免 HUD 缩放产生的小数行高逐条取整后累积误差。
+    const first = rows[Math.max(0, rows.length - count)], last = rows[rows.length - 1];
+    return last.offsetTop + last.offsetHeight - first.offsetTop;
   }
 
-  render(messages: readonly ChatEntry[], makeRow: (message: ChatEntry) => HTMLLIElement): void {
-    const retained = new Set(messages.map(m => m.id));
+  /** 切换字号或删除旧消息时，保留第一条可见消息和在该条中的相对位置。 */
+  preservePosition(update: () => void, retained?: ReadonlySet<number>): void {
     let anchor: HTMLLIElement | undefined;
-    let offset = 0;
+    let fraction = 0;
     if (!this.following) {
-      // 过期行可能夹在别的频道里。记下第一条仍保留的可见消息和行内偏移，再更新 DOM。
+      const top = this.list.scrollTop;
       for (const [id, row] of this.rows) {
-        if (retained.has(id) && row.offsetTop + row.offsetHeight > this.list.scrollTop) {
+        if ((!retained || retained.has(id)) && row.offsetTop + row.offsetHeight > top && row.offsetHeight) {
           anchor = row;
-          offset = row.offsetTop - this.list.scrollTop;
+          fraction = (top - row.offsetTop) / row.offsetHeight;
           break;
         }
       }
     }
-    for (const [id, row] of this.rows) {
-      if (!retained.has(id)) { row.remove(); this.rows.delete(id); }
-    }
-    for (const message of messages) {
-      if (this.rows.has(message.id)) continue;
-      const row = makeRow(message);
-      this.rows.set(message.id, row);
-      this.list.append(row);
-    }
+    update();
     if (this.following) this.goToLatest();
-    else if (anchor) this.list.scrollTop = anchor.offsetTop - offset;
+    else if (anchor) this.list.scrollTop = anchor.offsetTop + fraction * anchor.offsetHeight;
+  }
+
+  render(messages: readonly ChatEntry[], makeRow: (message: ChatEntry) => HTMLLIElement): void {
+    const retained = new Set(messages.map(m => m.id));
+    this.preservePosition(() => {
+      for (const [id, row] of this.rows) {
+        if (!retained.has(id)) { row.remove(); this.rows.delete(id); }
+      }
+      for (const message of messages) {
+        if (this.rows.has(message.id)) continue;
+        const row = makeRow(message);
+        this.rows.set(message.id, row);
+        this.list.append(row);
+      }
+    }, retained);
   }
 }
