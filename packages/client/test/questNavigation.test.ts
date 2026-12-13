@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CLIENT_MOVE_DISTANCE, CLIENT_QUEST_INTERACTION_RANGE, emptyMap, FACTIONS, generateMap, isValidMoveTarget,
-  mentorPosition, Pathfinder,
+  isWalkable, mentorPosition, Pathfinder, villagePositions, bridgeById, bridgeCenter,
 } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { LocalPlayer } from '../src/localPlayer';
+import { bridgeRoute, longRoute } from '../src/longRoute';
 import { QuestNavigation } from '../src/questNavigation';
 import { QuestView } from '../src/questView';
 
@@ -60,14 +61,88 @@ describe('任务分段导航', () => {
     expect(Math.hypot(s.local.x - target.x, s.local.z - target.z)).toBeLessThan(CLIENT_QUEST_INTERACTION_RANGE);
   });
 
-  it('从新手村去北境桥时分段跨越数百米，所有指令仍符合单次移动限制', () => {
-    const map = generateMap(20261127), s = setup(map, { x: 512.5, z: 512.5 });
-    const target = map.expansion!.relic;
-    expect(s.pathfinder.findPath(s.local.x, s.local.z, target.x, target.z)).toBeNull();
+  it.each([
+    [20261127, 8.5, 120.5, 'stonewatch'],
+    [20261127, 936.5, 984.5, 'north2'],
+    [20261201, 82.5, 97.5, 'stonewatch'],
+    [1, 137, 88, 'tidebound'],
+  ] as const)('种子 %i 从山区 (%f, %f) 能分段到达 %s', (seed, x, z, destination) => {
+    const map = generateMap(seed), s = setup(map, { x, z });
+    const target = destination === 'north2' ? map.expansion!.relic : mentorPosition(map.size, destination);
     expect(s.navigation.start(s.local, target, s.move)).toBe('moving');
     s.finish();
-    expect(s.orders.length).toBeGreaterThan(5);
-    expect(Math.hypot(s.local.x - target.x, s.local.z - target.z)).toBeLessThan(CLIENT_QUEST_INTERACTION_RANGE);
+    expect(s.steps.every(p => isWalkable(map, p.x, p.z))).toBe(true);
+    expect(Math.hypot(s.local.x - target.x, s.local.z - target.z)).toBeLessThanOrEqual(CLIENT_QUEST_INTERACTION_RANGE);
+    expect(s.pathfinder.lineOfSight(s.local.x, s.local.z, target.x, target.z)).toBe(true);
+  });
+
+  it('局部绕障只在首次构建路网时计算，往返都保留绕障拐点', () => {
+    const map = generateMap(20261127), finder = new Pathfinder(map);
+    const from = { x: 8.5, z: 88.5 }, to = map.expansion!.relic;
+    const find = vi.spyOn(finder, 'findPath');
+    for (const [start, goal] of [[from, to], [to, from]]) {
+      find.mockClear();
+      const path = longRoute(map, finder, start, goal)!;
+      expect(path).not.toBeNull();
+      expect(path[0]).toEqual(start);
+      expect(path.at(-1)).toEqual(goal);
+      expect(path.slice(1).every((p, i) => finder.lineOfSight(path[i].x, path[i].z, p.x, p.z))).toBe(true);
+      const budgets = find.mock.calls.map(call => call[4]).filter(n => n !== undefined);
+      if (start === from) {
+        expect(budgets.length).toBeGreaterThan(0);
+        expect(Math.max(...budgets)).toBeLessThanOrEqual(512);
+      } else expect(budgets).toHaveLength(0);
+    }
+  });
+
+  it('大地图存在贯穿全图的阻挡时不会跨墙续路', () => {
+    const map = generateMap(20261127);
+    for (let z = 0; z < map.size; z++) map.blocked[z * map.size + 512] = 1;
+    const s = setup(map, mentorPosition(map.size, 'stonewatch'));
+    expect(s.navigation.start(s.local, mentorPosition(map.size, 'tidebound'), s.move)).toBe('unreachable');
+    expect(s.navigation.active).toBe(false);
+    expect(s.move).not.toHaveBeenCalled();
+  });
+
+  it('石溪、晨渡到中桥和北二桥的双向导航等距，转弯和过桥段逐段可走', () => {
+    const map = generateMap(20261127), finder = new Pathfinder(map);
+    for (const id of ['middle', 'north2'] as const) {
+      const target = bridgeCenter(bridgeById(map, id)!);
+      const distances = villagePositions(map.size).map(village => {
+        const path = bridgeRoute(map, finder, village, target)!;
+        expect(path[0]).toMatchObject({ x: village.x, z: village.z });
+        expect(path.at(-1)).toEqual(target);
+        expect(bridgeRoute(map, finder, target, village)).toEqual([...path].reverse());
+        return path.slice(1).reduce((total, p, i) => {
+          const start = path[i];
+          expect(finder.lineOfSight(start.x, start.z, p.x, p.z)).toBe(true);
+          return total + Math.hypot(p.x - start.x, p.z - start.z);
+        }, 0);
+      });
+      expect(Math.max(...distances) / Math.min(...distances)).toBeLessThanOrEqual(1.05);
+    }
+  });
+
+  it('从两村出发的实际分段指令均合法，到中桥和北二桥的实走距离相差不超过 5%', () => {
+    const map = generateMap(20261127);
+    for (const target of [map.expansion!.relic, bridgeCenter(bridgeById(map, 'middle')!)]) {
+      const distances = villagePositions(map.size).map(village => {
+        const start = { x: village.x + .5, z: village.z + .5 };
+        const s = setup(map, start);
+        if (target === map.expansion!.relic) {
+          expect(s.pathfinder.findPath(start.x, start.z, target.x, target.z)).toBeNull();
+        }
+        expect(s.navigation.start(s.local, target, s.move)).toBe('moving');
+        s.finish();
+        expect(s.orders.length).toBeGreaterThan(target === map.expansion!.relic ? 5 : 1);
+        expect(Math.hypot(s.local.x - target.x, s.local.z - target.z)).toBeLessThan(CLIENT_QUEST_INTERACTION_RANGE);
+        return s.steps.reduce((d, p, i) => {
+          const prev = i ? s.steps[i - 1] : start;
+          return d + Math.hypot(p.x - prev.x, p.z - prev.z);
+        }, 0);
+      });
+      expect(Math.max(...distances) / Math.min(...distances)).toBeLessThanOrEqual(1.05);
+    }
   });
 
   it('在导师附近已有移动时，先停止旧路线再完成导航', () => {

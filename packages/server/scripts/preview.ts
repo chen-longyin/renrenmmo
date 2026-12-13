@@ -25,7 +25,7 @@ const SEED = Number(process.env.PREVIEW_SEED ?? 20261127);
 
 const map = generateMap(SEED);
 const world = new World(map);
-// 预览也要有怪可打：普通怪按标准配额生成，中桥放一只 20 级巨龙。
+// 预览也要有怪可打：普通怪按标准配额生成，南三桥放一只 20 级巨龙。
 world.spawnMonsters(MONSTER_COUNT);
 world.spawnWorldBoss();
 const wire = { bytes: 0, skippedSnapshots: 0, slowDisconnects: 0 };

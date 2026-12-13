@@ -1,3 +1,4 @@
+import { fadeOccluder } from './relief';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { awningMesh, canopyValance, gableMesh, roofShell } from './architectureMesh';
@@ -39,6 +40,22 @@ interface NaturePlacement {
 /** 同一张地图的区块共用静态几何和材质，卸载区块时只释放实例。 */
 export class SceneryResources {
   private readonly parts = new Map<Shape, { geometry: THREE.BufferGeometry; material: THREE.Material }>();
+  readonly focus = new THREE.Vector3();
+  private readonly occluders = new Map<THREE.Material, THREE.Material>();
+  private mountain?: THREE.Material;
+  get relief(): THREE.Material {
+    return this.mountain ??= fadeOccluder(rockMaterial(this.mineral ??= rockSurface(), false), this.focus, true);
+  }
+
+  occluder(source: THREE.Material): THREE.Material {
+    let material = this.occluders.get(source);
+    if (!material) {
+      material = fadeOccluder(source, this.focus);
+      if (material !== source) this.occluders.set(source, material);
+    }
+    return material;
+  }
+
   private plaster?: THREE.Texture;
   private mineral?: THREE.Texture;
 
@@ -90,6 +107,9 @@ export class SceneryResources {
       material.dispose();
     }
     for (const texture of textures) texture.dispose();
+    this.mountain?.dispose();
+    for (const material of this.occluders.values()) material.dispose();
+    this.occluders.clear();
     this.mineral?.dispose();
     this.parts.clear();
   }
@@ -98,6 +118,13 @@ export class SceneryResources {
 /** 每个物件只建一套精细实例，实例变换已在世界坐标系下。 */
 export class Scenery {
   readonly group = new THREE.Group();
+  private relief?: THREE.Mesh;
+  addRelief(geometry: THREE.BufferGeometry, resources: SceneryResources): void {
+    this.relief = new THREE.Mesh(geometry, resources.relief);
+    this.relief.castShadow = this.relief.receiveShadow = true;
+    this.group.add(this.relief);
+  }
+
   private readonly batches: { mesh: THREE.InstancedMesh; bounds: THREE.Box3 }[] = [];
   private readonly parts = new Map<string, { shape: Shape; detail: boolean; entries: Part[] }>();
   private readonly natureBatches = new Map<string, { layer: NatureLayer; variant: NatureVariant; entries: NaturePlacement[] }>();
@@ -147,7 +174,9 @@ export class Scenery {
     }
     for (const { layer, variant, entries } of this.natureBatches.values()) {
       for (const part of variant.parts) {
-        const mesh = new THREE.InstancedMesh(part.geometry, part.material, entries.length);
+        const material = layer === 'plant' ? part.material : Array.isArray(part.material)
+          ? part.material.map(m => resources.occluder(m)) : resources.occluder(part.material);
+        const mesh = new THREE.InstancedMesh(part.geometry, material, entries.length);
         mesh.castShadow = part.castsShadow && layer !== 'plant';
         mesh.receiveShadow = layer !== 'plant';
         entries.forEach((entry, index) => {
@@ -194,6 +223,7 @@ export class Scenery {
 
   dispose(): void {
     for (const { mesh } of this.batches) mesh.dispose();
+    this.relief?.geometry.dispose();
     this.batches.length = 0;
     this.group.removeFromParent();
     this.group.clear();

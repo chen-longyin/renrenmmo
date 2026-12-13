@@ -1,3 +1,5 @@
+import { bridgeById, EXPLORATION } from './worldLayout';
+import type { Biome, Discovery } from './worldLayout';
 import type { GameMap } from './map';
 import { Terrain } from './map';
 import type { Point } from './pathfinding';
@@ -179,15 +181,16 @@ export function placeWorldSites(map: GameMap, reserved: Uint8Array): WorldSites 
         true,
       );
   }
+  const north = bridgeById(map, 'north1'), south = bridgeById(map, 'south1');
   const boxes: [string, Point | undefined, ChestKind][] = [
     ['forest', map.landmarks.find((s) => s.kind === 'forest'), 'supply'],
     ['meadow', map.landmarks.find((s) => s.kind === 'meadow'), 'supply'],
     ['outpost', map.landmarks.find((s) => s.kind === 'outpost'), 'iron'],
-    ['north', map.bridges[0] && { x: map.bridges[0].x - 7, z: map.bridges[0].z - 7 }, 'iron'],
+    ['north', north && { x: north.x - 7, z: north.z - 7 }, 'iron'],
     ['ruins', map.landmarks.find((s) => s.kind === 'ruins'), 'treasure'],
     [
       'south',
-      map.bridges[2] && { x: map.bridges[2].x + map.bridges[2].w + 7, z: map.bridges[2].z + 7 },
+      south && { x: south.x + south.w + 7, z: south.z + 7 },
       'treasure',
     ],
   ];
@@ -230,3 +233,42 @@ export type InteractionError =
   | 'gold'
   | 'materials'
   | 'conflict';
+
+/** 野外陈设使用营地包中的真实模型。占地与画面来自同一批坐标，避开道路和交互落脚格。 */
+export function placeDiscoveries(map: GameMap, sites: WorldSites, reserved: Uint8Array): Discovery[] {
+  const { size, blocked } = map;
+  const layouts = [
+    ['Crate_Wooden', 'Barrel_Dark', 'Rope_1', 'Bench'],
+    ['Bench', 'Pot_2', 'Crate_Wooden', 'Barrel_Dark'],
+    ['Wagon', 'Crate_Wooden', 'Rope_1', 'Barrel_Dark'],
+    ['Bench', 'CampfireTripod', 'Pot_2', 'Crate_Wooden'],
+    ['Wagon', 'Barrel_Dark', 'Crate_Wooden', 'Rope_1'],
+    ['Bench', 'Rope_1', 'Barrel_Dark', 'Pot_2'],
+    ['Crate_Wooden', 'Bench', 'Pot_2', 'Rope_1'],
+    ['CampfireTripod', 'Barrel_Dark', 'Bench', 'Pot_2'],
+  ];
+  return EXPLORATION.map(([name, cx, cz], index) => {
+    const biome = Math.floor(index / 3) as Biome;
+    for (let r = 0; r <= 40; r++) for (let dz = -r; dz <= r; dz++) {
+      candidate: for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const x = cx + dx, z = cz + dz;
+        if (x < 5 || x >= size - 5 || z < 5 || z >= size - 5) continue;
+        for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) {
+          const i = (z + a) * size + x + b;
+          if (blocked[i] || reserved[i]) continue candidate;
+        }
+        for (let row = z - 4; row <= z + 4; row++) reserved.fill(1, row * size + x - 4, row * size + x + 5);
+        layouts[biome].forEach((model, i) => {
+          const px = x + (i % 2 ? 2 : -2), pz = z + (i < 2 ? -2 : 2);
+          const radius = model === 'Wagon' ? 1 : 0;
+          for (let a = -radius; a <= radius; a++) for (let b = -radius; b <= radius; b++)
+            blocked[(pz + a) * size + px + b] = 1;
+          sites.props.push({ x: px + .5, z: pz + .5, model, height: radius ? 1.25 : .72, yaw: index * .7 + i * .85 });
+        });
+        return { x, z, name, biome };
+      }
+    }
+    throw new Error('无法安置野外景观 ' + name);
+  });
+}

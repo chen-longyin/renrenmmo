@@ -1,7 +1,8 @@
+import { mountainGeometry } from './relief';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { mulberry32, Terrain, villagePositions } from '@mmo/shared';
-import type { Bridge, GameMap, Obstacle, Point, Village } from '@mmo/shared';
+import { Biome, mulberry32, Terrain, VEGETATION, villagePositions } from '@mmo/shared';
+import type { Bridge, Discovery, GameMap, Obstacle, Point, Village } from '@mmo/shared';
 import { FACTION_CRESTS } from './ui';
 import { Scenery, SceneryResources } from './scenery';
 import { LandscapeChunks, OUTER_CHUNK_SIZE as chunkSize } from './landscapeChunks';
@@ -49,8 +50,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   const scenery = new Scenery(nature);
   const buildings = new VillageBuildings(map.obstacles);
   group.add(buildings.group);
-  const core = map.expansion?.core;
-  const withinCore = (o: Obstacle) => !core || o.x >= core.x && o.x < core.x + core.w && o.z >= core.z && o.z < core.z + core.d;
+  // 标准地图的两处新手区也走分块，只有独立小图整张常驻。
   const outerObstacles = new Map<string, Obstacle[]>();
   const resources = new SceneryResources(textures.wood, textures.dirt);
   const frustum = new THREE.Frustum();
@@ -62,7 +62,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   const random = mulberry32(map.seed ^ 0xf132ac43);
   for (const obstacle of map.obstacles) {
     if (obstacle.kind === 'house') continue;
-    if (!withinCore(obstacle)) {
+    if (map.expansion) {
       const key = chunkKey(Math.floor(obstacle.x / chunkSize), Math.floor(obstacle.z / chunkSize));
       const entries = outerObstacles.get(key) ?? [];
       entries.push(obstacle); outerObstacles.set(key, entries);
@@ -77,37 +77,53 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     }
   }
   for (const bridge of map.bridges) addBridge(scenery, map, bridge, random);
-  addShoreDetails(scenery, map, mulberry32(map.seed ^ 0x45fcd711), core);
-  addPlants(scenery, map, mulberry32(map.seed ^ 0x78a27b51), core);
+  if (!map.expansion) {
+    addShoreDetails(scenery, map, mulberry32(map.seed ^ 0x45fcd711));
+    addPlants(scenery, map, mulberry32(map.seed ^ 0x78a27b51));
+  }
   for (const site of map.landmarks) if (site.kind === 'village') addPlazaRim(scenery, site, random);
   addSigns(scenery, group, map);
-  const standards = villagePositions(map.size).map((village) => villageStandard(scenery, village));
+  const villages = villagePositions(map.size);
+  const standards = villages.map(village => villageStandard(scenery, village));
+  const plaza = map.bridges.find(b => b.style === 'plaza');
+  if (plaza) for (const village of villages) {
+    const east = village.faction === 'tidebound';
+    standards.push(villageStandard(scenery, village, {
+      x: east ? plaza.x + plaza.w - 2 : plaza.x + 2, z: plaza.z - 1.1,
+    }));
+  }
   group.add(...standards);
   scenery.build(resources);
 
-  const outer = new LandscapeChunks(map.size, core, (cx, cz) => {
+  const expansion = map.expansion;
+  const outer = expansion && new LandscapeChunks(map.size, (cx, cz) => {
     const key = chunkKey(cx, cz);
     const chunk = new Scenery(nature);
     const rand = mulberry32(map.seed ^ Math.imul(cx + 1, 0x17a445) ^ Math.imul(cz + 1, 0x9e3779b9));
     for (const obstacle of outerObstacles.get(key) ?? []) {
-      if (obstacle.kind === 'tree') addTree(chunk, obstacle, rand);
+      if (obstacle.kind === 'tree') addTree(chunk, obstacle, rand, map.expansion?.biomes[obstacle.z * map.size + obstacle.x]);
       else if (obstacle.kind === 'rock') addRock(chunk, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand);
       else if (obstacle.kind === 'wall') addWall(chunk, obstacle, rand);
       else if (obstacle.kind === 'fence') addFence(chunk, obstacle);
-      else if (obstacle.kind === 'stall') addStall(chunk, obstacle, rand);
+      else if (obstacle.kind === 'stall' && !map.sites) addStall(chunk, obstacle, rand);
     }
     const bounds = { x: cx * chunkSize, z: cz * chunkSize, w: chunkSize, d: chunkSize };
+    for (const site of expansion.discoveries) {
+      if (Math.floor(site.x / chunkSize) === cx && Math.floor(site.z / chunkSize) === cz) addDiscovery(chunk, site);
+    }
+    const relief = mountainGeometry(map, bounds.x, bounds.z, chunkSize);
+    if (relief) chunk.addRelief(relief, resources);
     addShoreDetails(chunk, map, rand, bounds);
     addPlants(chunk, map, rand, bounds);
     chunk.build(resources);
     group.add(chunk.group);
     return chunk;
-  });
+  }, expansion.elevation);
 
   return {
     group,
     dispose() {
-      outer.dispose();
+      outer?.dispose();
       scenery.dispose(); resources.dispose(); buildings.dispose();
       for (const standard of standards) {
         standard.material.map?.dispose();
@@ -116,13 +132,14 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
       }
     },
     update(camera: THREE.Camera, seconds: number, local: Point, dt: number) {
+      resources.focus.set(local.x, 1.1, local.z);
       surface.time.value = seconds;
       // 此时跟随镜头已移动，渲染器尚未更新本帧的视图矩阵。
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       scenery.update(frustum);
       buildings.update(camera, frustum, local, dt);
-      outer.update(frustum, local);
+      outer?.update(frustum, local);
     },
     setReducedDetail(reduced: boolean) {
       surface.detail.value = reduced ? 0 : 1;
@@ -130,16 +147,17 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   };
 }
 
-function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number): void {
+function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, biome?: number): void {
   const x = obstacle.x + 0.5;
   const z = obstacle.z + 0.5;
   const height = obstacle.h;
   const yaw = random() * FULL_TURN;
   const spruce = random();
-  const pine = spruce < 0.72;
+  const pine = biome === Biome.Pine || biome === Biome.Mountain || (biome === undefined && spruce < .72);
   const bark = pine ? 0x947c61 : 0xb29d7d;
-  const variants = pine ? PINE_MODELS : BROADLEAF_MODELS;
-  const variantAt = pine ? spruce / 0.72 : (spruce - 0.72) / 0.28;
+  const variants = pine ? PINE_MODELS : biome === Biome.Waste || biome === Biome.Rift || biome === Biome.Canyon
+    ? BROADLEAF_MODELS.slice(6, 9) : biome === Biome.Grove ? BROADLEAF_MODELS.slice(0, 6) : BROADLEAF_MODELS;
+  const variantAt = biome !== undefined ? spruce : pine ? spruce / .72 : (spruce - .72) / .28;
   const modeled = scenery.addNature('tree', variants[Math.min(variants.length - 1, Math.floor(variantAt * variants.length))],
     [x, 0, z], [height, height, height], yaw);
   scenery.add('contact', [x, 0.012, z], [1.75, 1, 1.46], 0xffffff);
@@ -309,14 +327,24 @@ function addStall(scenery: Scenery, { x, z, w, d, h }: Obstacle, random: () => n
   }
 }
 
-function addBridge(scenery: Scenery, map: GameMap, { x, z, w, d }: Bridge, random: () => number): void {
-  const boards = Math.ceil(w / 0.35);
+function addBridge(scenery: Scenery, map: GameMap, { x, z, w, d, style }: Bridge, random: () => number): void {
+  const stone = style === 'stone' || style === 'plaza';
+  const boards = Math.ceil(w / (stone ? 1.6 : .35));
   const spacing = w / boards;
   const shades = [0xe0c4a7, 0xeed5b6, 0xc9b8a4, 0xf1dcbd, 0xd4b896];
   // 桥面顶端低于移动标记。临水一侧的栏杆留在可行走格子外。
   for (let board = 0; board < boards; board++) {
     const px = x + (board + 0.5) * spacing;
     const endcap = board === 0 || board === boards - 1;
+    if (stone) {
+      for (let tile = 0; tile < d; tile++) {
+        const border = tile === 0 || tile === d - 1 || endcap;
+        const trim = style === 'plaza' && (tile === 2 || tile === d - 3);
+        const color = border ? 0x817970 : trim ? 0xc4965c : pick([0xbdb9ab, 0xaca99e, 0xc9c4b3], random);
+        scenery.add('box', [px, -.12, z + tile + .5], [spacing - .012, .3, .99], color);
+      }
+      continue;
+    }
     scenery.add('wood', [px, -0.033, z + d / 2], [spacing - 0.019, 0.13, d], endcap ? DARK_OAK : pick(shades, random));
     if (board % 2 === 0) {
       for (const edge of [z + 0.27, z + d - 0.27]) {
@@ -332,6 +360,22 @@ function addBridge(scenery: Scenery, map: GameMap, { x, z, w, d }: Bridge, rando
     if (right === left) continue;
     const edge = row === z - 1 ? z - 0.15 : z + d + 0.15;
     const length = right - left;
+    if (stone) {
+      const mid = (left + right) / 2;
+      scenery.add('box', [mid, .15, edge], [length, .88, .28], 0x787975);
+      scenery.add('box', [mid, .64, edge], [length, .14, .36], 0xbab09a);
+      const spans = Math.ceil(length / 4);
+      for (let i = 0; i <= spans; i++) {
+        const px = left + .24 + i / spans * (length - .48);
+        scenery.add('box', [px, .07, edge], [.5, 1.65, .48], 0x90897d);
+        scenery.add('box', [px, .95, edge], [.58, .16, .56], 0xc6b696);
+        if (i && i !== spans) continue;
+        scenery.add('wood', [px, 1.42, edge], [.14, .94, .14], DARK_OAK);
+        scenery.add('box', [px, 2, edge], [.34, .5, .34], 0xffcc64);
+        for (const y of [1.74, 2.27]) scenery.add('box', [px, y, edge], [.45, .09, .45], 0x544537);
+      }
+      continue;
+    }
     const spans = Math.ceil(length / 1.52);
     scenery.add('wood', [(left + right) / 2, -0.014, edge], [length, 0.15, 0.24], DARK_OAK);
     for (let i = 0; i <= spans; i++) {
@@ -341,6 +385,44 @@ function addBridge(scenery: Scenery, map: GameMap, { x, z, w, d }: Bridge, rando
       scenery.add('box', [px, 0.15, edge], [0.29, 0.07, 0.24], 0x605e50, FINE);
     }
     for (const y of [0.38, 0.78]) scenery.add('wood', [(left + right) / 2, y, edge], [length, 0.105, 0.19], OAK);
+  }
+}
+
+// 场景道具占用的四个角格兼作支柱位置，中心和十字通道保持净空。
+function addDiscovery(scenery: Scenery, site: Discovery): void {
+  const x = site.x + .5, z = site.z + .5;
+  const biome = site.biome;
+  if (biome === Biome.Marsh || biome === Biome.Mountain) {
+    for (let i = -8; i <= 8; i++) {
+      scenery.add('wood', [x, -.04, z + i * .35], [5.25 + .22 * Math.cos(i * 4), .118, .333],
+        i % 3 ? OAK : DARK_OAK, { yaw: .004 * Math.sin(i) });
+    }
+  }
+  if (biome === Biome.Pine) {
+    // 木料叠在货车占地的外侧，保持景点中央可穿行。
+    for (let i = 0; i < 6; i++) scenery.add('bark', [x - 3 + (i % 3 - 1) * .28, .15 + Math.floor(i / 3) * .28, z - 2],
+      [.29, 2.6, .29], 0xc68a54, { pitch: Math.PI / 2 });
+    return;
+  }
+  const ruins = biome === Biome.Rift || biome === Biome.Canyon || biome === Biome.Waste;
+  const h = biome === Biome.Rift ? 3.8 : 2.9;
+  for (const side of [-1, 1]) {
+    const px = x + side * 2;
+    if (ruins) {
+      const n = side === 1 && biome === Biome.Waste ? 2 : 5;
+      for (let i = 0; i < n; i++) scenery.add('stone', [px, (i + .5) * h / 5, z - 2.26],
+        [i ? .65 : .9, h / 5, .65], biome === Biome.Canyon ? 0xbc9263 : 0x888684, { yaw: .09 * Math.sin(i) });
+      continue;
+    }
+    scenery.add('wood', [px, h / 2, z - 2.31], [.18, h, .18], DARK_OAK);
+  }
+  if (ruins) {
+    if (biome !== Biome.Waste) scenery.add('stone', [x, h + .18, z - 2.26], [5.05, .43, .86], 0xaaa28d);
+  } else {
+    scenery.add('wood', [x, h, z - 2.31], [4.6, .2, .23], OAK);
+    if (biome === Biome.Grove || biome === Biome.Prairie) {
+      scenery.add('awning', [x, h + .08, z - 1.9], [4.76, .65, 2.6], biome === Biome.Grove ? 0x768e72 : 0xcc9a57);
+    }
   }
 }
 
@@ -370,7 +452,7 @@ function addShoreDetails(scenery: Scenery, { size, terrain, blocked }: GameMap, 
   }
 }
 
-function addPlants(scenery: Scenery, { size, terrain, blocked, landmarks }: GameMap, random: () => number,
+function addPlants(scenery: Scenery, { size, terrain, blocked, landmarks, expansion }: GameMap, random: () => number,
   bounds: SceneBounds = { x: 0, z: 0, w: size, d: size }): void {
   const at = (x: number, z: number) => Math.floor(z) * size + Math.floor(x);
   const villages = landmarks.filter(({ kind }) => kind === 'village');
@@ -380,14 +462,16 @@ function addPlants(scenery: Scenery, { size, terrain, blocked, landmarks }: Game
     const index = at(x, z);
     if (blocked[index]) continue;
     const surface = terrain[index];
-    const reeds = surface === Terrain.Bank;
+    const biome = expansion?.biomes[index];
+    if (biome !== undefined && random() * 304 >= VEGETATION[biome][2]) continue;
+    const reeds = surface === Terrain.Bank || (biome === Biome.Marsh && surface === Terrain.Grass);
     const villageEdge = surface === Terrain.Village && villages.every((site) => Math.hypot(x - site.x, z - site.z) > 9.8);
-    if (!reeds && !villageEdge && surface !== Terrain.Grass && surface !== Terrain.Meadow && surface !== Terrain.Forest) continue;
+    if (!reeds && !villageEdge && !(expansion && surface === Terrain.Stone) && surface !== Terrain.Grass && surface !== Terrain.Meadow && surface !== Terrain.Forest) continue;
     const fern = surface === Terrain.Forest && random() < 0.24;
     const height = (reeds ? 0.47 : fern ? 0.42 : 0.30) * (0.72 + random() * 0.65);
     scenery.add(fern ? 'fern' : 'grass', [x, 0, z], [fern ? 0.95 : 0.6, height, fern ? 0.95 : 0.6],
       pick(reeds ? REEDS : GRASS, random), { yaw: random() * FULL_TURN, detail: fern });
-    if (random() < 0.085) {
+    if (random() < (surface === Terrain.Forest ? .19 : .09)) {
       const variants = reeds ? BANK_PLANTS : surface === Terrain.Forest ? FOREST_PLANTS : MEADOW_PLANTS;
       const variant = pick(variants, random);
       const scale = (reeds ? 0.42 : surface === Terrain.Forest ? 0.58 : 0.38) * (0.8 + random() * 0.62);
@@ -429,9 +513,9 @@ function addPlazaRim(scenery: Scenery, { x, z }: Point, random: () => number): v
 }
 
 /** 旗杆立在通往河岸的路肩上；两面共用选角卡上的纹章。 */
-function villageStandard(scenery: Scenery, village: Village) {
-  const x = village.x + (village.faction === 'stonewatch' ? 9 : -9);
-  const z = village.z - 2.8;
+function villageStandard(scenery: Scenery, village: Village, at?: Point) {
+  const x = at?.x ?? village.x + (village.faction === 'stonewatch' ? 9 : -9);
+  const z = at?.z ?? village.z - 2.8;
   scenery.add('stone', [x, 0.24, z], [0.68, 0.48, 0.65], 0x999781);
   scenery.add('wood', [x, 1.95, z], [0.15, 3.9, 0.15], DARK_OAK);
   scenery.add('wood', [x, 3.62, z + 0.09], [1.96, 0.10, 0.13], OAK);
@@ -466,6 +550,21 @@ function addSigns(scenery: Scenery, group: THREE.Group, map: GameMap): void {
     label.position.set(x, 1.98, z);
     group.add(label);
   };
+  if (map.expansion) {
+    for (const site of map.landmarks) {
+      post({ x: site.x - 4.7, z: site.z - 2.9 }, site.name, 1.55);
+      if (site.kind === 'village') {
+        post({ x: site.x + Math.sign(map.size / 2 - site.x) * 19, z: site.z - 4.6 }, '往中桥', 1.8);
+      }
+    }
+    for (const bridge of map.bridges) if (bridge.name) {
+      for (const x of [bridge.x - 3, bridge.x + bridge.w + 3]) {
+        post({ x, z: bridge.z + bridge.d + 1.2 }, bridge.name, 1.78);
+      }
+    }
+    for (const site of map.expansion.discoveries) post({ x: site.x - 3.6, z: site.z + .5 }, site.name, 1.85);
+    return;
+  }
   const exits = { forest: [-12.6, -5.5], meadow: [-0.6, 12.1], ruins: [12.2, 3.1] } as const;
   const westVillage = map.landmarks.find((site) => site.kind === 'village');
   for (const site of map.landmarks) {

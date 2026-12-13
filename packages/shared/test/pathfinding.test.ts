@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  villagePositions,
   emptyMap,
   generateMap,
   isValidMoveTarget,
@@ -56,12 +57,11 @@ describe('generateMap', () => {
     expect(generateMap(1).obstacles).not.toEqual(generateMap(2).obstacles);
   });
 
-  it('地图中心的出生区域没有障碍物', () => {
+  it('两个村庄的出生区域没有障碍物', () => {
     const map = generateMap(777);
-    const c = map.size / 2;
-    for (let dz = -10; dz <= 10; dz++) {
+    for (const { x, z } of villagePositions(map.size)) for (let dz = -10; dz <= 10; dz++) {
       for (let dx = -10; dx <= 10; dx++) {
-        if (Math.hypot(dx, dz) <= 10) expect(isWalkable(map, c + dx, c + dz)).toBe(true);
+        if (Math.hypot(dx, dz) <= 10) expect(isWalkable(map, x + dx, z + dz)).toBe(true);
       }
     }
   });
@@ -157,8 +157,8 @@ describe('Pathfinder', () => {
 
   it('同样的输入得到同样的路径', () => {
     const map = generateMap(99);
-    const a = new Pathfinder(map).findPath(128.2, 128.7, 160.4, 101.3);
-    const b = new Pathfinder(map).findPath(128.2, 128.7, 160.4, 101.3);
+    const a = new Pathfinder(map).findPath(352.2, 512.7, 272.4, 440.3);
+    const b = new Pathfinder(map).findPath(352.2, 512.7, 272.4, 440.3);
     expect(a).not.toBeNull();
     expect(a).toEqual(b);
   });

@@ -140,10 +140,10 @@ describe('存档失败隔离', () => {
       if (failing && (sql.startsWith('WITH advanced') || sql.startsWith('SELECT apply_relic_change'))) throw invalid();
       return { rows: [{ settled_at: 1 }] };
     } });
-    const change = { key: '北桥', before: 0, stock: 3, guard: false, nextRefill: 1000 };
+    const change = { key: '北一桥', before: 0, stock: 3, guard: false, nextRefill: 1000 };
     store.queueRelic(change, () => confirmed.push('遗迹'));
     store.queueLoot(1, state, { kind: 'relic', change: { ...change, before: 1 } }, () => confirmed.push('交付'));
-    const dragon = { worldKey: '南桥', encounter: 1 };
+    const dragon = { worldKey: '南一桥', encounter: 1 };
     store.queueDragonBattle({ ...dragon, defeatedAt: 1, rewards: [], candidates: [], contributors: [],
       equipment: 'blade_5', equipmentAffixes: [], ownerCharacterId: null, mageDrop: null,
       drop: { ownerId: 2, x: 1, z: 1, item: 'blade_5', count: 1 } }, () => confirmed.push('巨龙'));

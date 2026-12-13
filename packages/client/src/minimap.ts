@@ -1,5 +1,6 @@
-import { merchantPosition, warehousePosition, SAFE_ZONE_RADIUS, Terrain, villagePositions } from '@mmo/shared';
-import type { GameMap, Obstacle, Point } from '@mmo/shared';
+import { paintAtlas } from './atlas';
+import { bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
+import type { GameMap, Point } from '@mmo/shared';
 import { uiText } from './ui';
 
 const RADIUS = 32;
@@ -10,21 +11,6 @@ const UPDATE_MS = 100;
 export interface QuestMarker extends Point {
   home?: boolean;
 }
-const TERRAIN_COLORS: Record<Terrain, string> = {
-  [Terrain.Grass]: '#596744',
-  [Terrain.Forest]: '#3d5641',
-  [Terrain.Meadow]: '#7f874e',
-  [Terrain.Village]: '#857753',
-  [Terrain.Stone]: '#77796b',
-  [Terrain.Bank]: '#a19260',
-  [Terrain.Water]: '#386f80',
-  [Terrain.Road]: '#b39563',
-  [Terrain.Bridge]: '#d1ab6d',
-};
-const OBSTACLE_COLORS: Record<Obstacle['kind'], string> = {
-  tree: '#263c2d', rock: '#8a8a75', wall: '#bbb5a2', house: '#b28161', fence: '#554332', stall: '#a87353',
-};
-
 /** 地图标记留一点边距，避免标记的一半被圆框裁掉。 */
 export function minimapMarker(x: number, z: number, point: Point): Point | null {
   const dx = point.x - x;
@@ -38,6 +24,7 @@ export class Minimap {
   private readonly canvas = document.createElement('canvas');
   private readonly ctx = this.canvas.getContext('2d');
   private terrain: HTMLCanvasElement | ImageBitmap | null = null;
+  private bridges: (Point & { name: string })[] = [];
   private merchants: Point[] = [];
   private warehouses: Point[] = [];
   private questMarkers: readonly QuestMarker[] = [];
@@ -63,6 +50,7 @@ export class Minimap {
   setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
     this.carriers = [];
     this.terrain = atlas ?? terrainImage(map);
+    this.bridges = map.bridges.flatMap(b => b.name ? [{ ...bridgeCenter(b), name: b.name }] : []);
     this.merchants = villagePositions(map.size).map(({ faction }) => merchantPosition(map.size, faction));
     this.warehouses = villagePositions(map.size).map(({ faction }) => warehousePosition(map.size, faction));
     this.lastPaint = this.lastX = this.lastZ = this.lastYaw = -Infinity;
@@ -97,6 +85,14 @@ export class Minimap {
     ctx.fillRect(0, 0, SIDE, SIDE);
     ctx.drawImage(terrain, half - x * scale, half - z * scale, side, side);
 
+    for (const bridge of this.bridges) {
+      const marker = minimapMarker(x, z, bridge);
+      if (!marker || Math.hypot(marker.x, marker.z) > .76) continue;
+      const px = half + marker.x * half, pz = half + marker.z * half - 19;
+      ctx.save(); ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+      ctx.lineWidth = 4; ctx.strokeStyle = '#362717'; ctx.strokeText(bridge.name, px, pz);
+      ctx.fillStyle = '#ffedb7'; ctx.fillText(bridge.name, px, pz); ctx.restore();
+    }
     for (const merchant of this.merchants) {
       const marker = minimapMarker(x, z, merchant);
       if (!marker) continue;
@@ -191,40 +187,6 @@ function terrainImage(map: GameMap): HTMLCanvasElement | null {
   const ctx = terrain.getContext('2d');
   if (!ctx) return null;
   ctx.scale(TERRAIN_SCALE, TERRAIN_SCALE);
-  for (let z = 0; z < map.size; z++) {
-    // 相邻的同色格子可以一次画完，保留桥和河岸的轮廓。
-    for (let x = 0; x < map.size;) {
-      const surface = map.terrain[z * map.size + x] as Terrain;
-      let end = x + 1;
-      while (end < map.size && map.terrain[z * map.size + end] === surface) end++;
-      ctx.fillStyle = TERRAIN_COLORS[surface];
-      ctx.fillRect(x, z, end - x, 1);
-      x = end;
-    }
-  }
-
-  for (const o of map.obstacles) {
-    ctx.fillStyle = OBSTACLE_COLORS[o.kind];
-    ctx.fillRect(o.x, o.z, o.w, o.d);
-  }
-
-  for (const village of villagePositions(map.size)) {
-    ctx.beginPath();
-    ctx.arc(village.x, village.z, SAFE_ZONE_RADIUS, 0, Math.PI * 2);
-    ctx.fillStyle = '#62cfa32c';
-    ctx.strokeStyle = '#9cdac69e';
-    ctx.lineWidth = 0.55;
-    ctx.fill();
-    ctx.stroke();
-  }
-  for (const landmark of map.landmarks) {
-    ctx.beginPath();
-    ctx.arc(landmark.x, landmark.z, 1.12, 0, Math.PI * 2);
-    ctx.fillStyle = '#eddbb2';
-    ctx.strokeStyle = '#3a3024';
-    ctx.lineWidth = 0.45;
-    ctx.fill();
-    ctx.stroke();
-  }
+  paintAtlas(ctx, map);
   return terrain;
 }

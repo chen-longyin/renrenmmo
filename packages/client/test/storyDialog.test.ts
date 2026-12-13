@@ -18,6 +18,18 @@ describe('剧情回顾的解锁范围', () => {
     expect(combined).not.toMatch(/守军.*牺牲|巨龙.*守护者/);
   });
 
+  it.each(FACTIONS)('%s 回顾第五章时只显示本岸路线，完成后才显示旧哨站记录', faction => {
+    const state = questSnapshot(readQuestState({ storyChapter: 4 }, 14), 1);
+    const other = faction === 'stonewatch' ? 'tidebound' : 'stonewatch';
+    const chapter = STORY_CONTENT[4];
+    const lines = storyReview(state, faction, 4);
+    expect(lines).toContain(chapter.briefing[faction][0]);
+    expect(lines).not.toContain(chapter.briefing[other][0]);
+    expect(lines.join('')).not.toMatch(/遗迹|旧哨站/);
+    state.storyChapter++;
+    expect(storyReview(state, faction, 4)).toContain(chapter.debrief[faction][0]);
+  });
+
   it('旧通关角色能回顾全部章节，回顾不改变状态', () => {
     const state = questSnapshot(readQuestState({ storyChapter: 8 }, 20), 2), original = structuredClone(state);
     for (let chapter = 0; chapter < 8; chapter++) expect(storyReview(state, 'stonewatch', chapter).length).toBeGreaterThan(1);

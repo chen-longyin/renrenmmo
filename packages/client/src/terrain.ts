@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mulberry32, Terrain } from '@mmo/shared';
+import { Biome, mulberry32, Terrain } from '@mmo/shared';
 import type { GameMap } from '@mmo/shared';
 import grassUrl from './assets/landscape/grass.webp';
 import dirtUrl from './assets/landscape/dirt.webp';
@@ -60,7 +60,7 @@ const PLANT_TINT: Record<Terrain, readonly [number, number, number]> = {
 /** 混合纹理的四个通道是泥土、石板、湿岸、到水边的有符号距离。 */
 export interface TerrainLayerData { layers: Uint8Array; tint: Uint8Array }
 
-export function terrainLayers({ size, terrain, seed, landmarks }: GameMap): TerrainLayerData {
+export function terrainLayers({ size, terrain, seed, landmarks, expansion }: GameMap): TerrainLayerData {
   const layers = new Uint8Array(terrain.length * 4);
   const tint = new Uint8Array(layers.length);
   const random = mulberry32(seed ^ 0x23254ed9);
@@ -91,26 +91,31 @@ export function terrainLayers({ size, terrain, seed, landmarks }: GameMap): Terr
       const tone = THREE.MathUtils.lerp(THREE.MathUtils.lerp(tones[i], tones[i + 1], u),
         THREE.MathUtils.lerp(tones[i + side], tones[i + side + 1], u), v);
       const plaza = surface === Terrain.Village || surface === Terrain.Road;
-      let stone = surface === Terrain.Stone ? 1 : 0;
+      // 野外岩地用不同冷暖的裸土和稀草，保留广场与遗迹的石板。
+      const natural = surface === Terrain.Stone && !!expansion;
+      let stone = surface === Terrain.Stone && !natural ? 1 : 0;
       if (plaza) {
-        let fromCenter = Math.hypot(x + 0.5 - size / 2, z + 0.5 - size / 2);
+        let fromCenter = villages.length ? Infinity : Math.hypot(x + 0.5 - size / 2, z + 0.5 - size / 2);
         for (const village of villages) {
           fromCenter = Math.min(fromCenter, Math.hypot(x + 0.5 - village.x, z + 0.5 - village.z));
         }
         stone = 1 - THREE.MathUtils.smoothstep(fromCenter, 6.45, 7.4);
       }
-      if (ruins && surface === Terrain.Road) {
+      if (ruins && Math.abs(z - ruins.z) < 14 && surface === Terrain.Road) {
         const inside = Math.abs(x + 0.5 - ruins.x);
         stone = Math.max(stone, (1 - THREE.MathUtils.smoothstep(inside, 8, 11.5)) * 0.65);
       }
       const dirt = surface === Terrain.Road || surface === Terrain.Bridge || surface === Terrain.Bank || wet
-        ? 1 : surface === Terrain.Village ? 0.23 + tone * 0.29 : 0;
+        ? 1 : natural ? .59 + .32 * tone : surface === Terrain.Village ? 0.23 + tone * 0.29 : 0;
       const at = index * 4;
       layers[at] = Math.round(dirt * (1 - stone) * 255);
       layers[at + 1] = Math.round(stone * 255);
       layers[at + 2] = wet ? 255 : Math.round((1 - distance / SHORE_DEPTH) * 255);
       layers[at + 3] = Math.round((0.5 + (wet ? distance : -distance) / (2 * SHORE_DEPTH)) * 255);
-      const colors = PLANT_TINT[surface];
+      const colors = !natural ? PLANT_TINT[surface]
+        : expansion.biomes[index] === Biome.Mountain && x < size / 2 ? [130, 174, 238]
+        : expansion.biomes[index] === Biome.Rift || z > size * .82 ? [241, 122, 94]
+        : [235, 167, 105];
       tint[at] = colors[0];
       tint[at + 1] = colors[1];
       tint[at + 2] = colors[2];
@@ -157,6 +162,7 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
         vec3 paving = texture2D(uStone, metres / 5.7).rgb;
         foliage *= region.rgb * 1.1;
         dirt = mix(dirt, dirt * vec3(0.63, 0.80, 0.77), blend.b * 0.82);
+        dirt *= mix(vec3(1.0), region.rgb * vec3(1.18, 1.26, 1.58), smoothstep(.06, .28, abs(region.b - region.r)));
         float grassAmount = max(0.0, 1.0 - blend.r - blend.g);
         vec3 surface = foliage * grassAmount + dirt * blend.r + paving * blend.g;
         diffuseColor.rgb *= surface * mix(0.81, 1.17, region.a);

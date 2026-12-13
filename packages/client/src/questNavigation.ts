@@ -1,6 +1,6 @@
 import { CLIENT_MOVE_DISTANCE, CLIENT_QUEST_INTERACTION_RANGE, CLIENT_QUEST_STAND_DISTANCE } from '@mmo/shared';
 import type { GameMap, Pathfinder, Point } from '@mmo/shared';
-import { longRoute } from './longRoute';
+import { bridgeRoute, longRoute } from './longRoute';
 
 // 端点计算与服务器纠正会有小量误差，分段不要恰好顶着单次移动上限。
 const LEG_LENGTH = CLIENT_MOVE_DISTANCE - 1;
@@ -51,6 +51,7 @@ export class QuestNavigation {
     const near = distance <= CLIENT_QUEST_INTERACTION_RANGE && this.pathfinder.lineOfSight(from.x, from.z, target.x, target.z);
     // 已在交互距离内也下达一次原地停止，以取消之前尚未走完的路线。
     const path = near ? [{ ...from }, { ...from }] :
+      (this.map && bridgeRoute(this.map, this.pathfinder, from, target)) ??
       this.pathfinder.findPath(from.x, from.z, target.x, target.z) ??
         (this.map ? longRoute(this.map, this.pathfinder, from, target) : null);
     if (!path) return 'unreachable';

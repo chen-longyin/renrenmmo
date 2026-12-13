@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { CellRect, Point } from '@mmo/shared';
+import type { Point } from '@mmo/shared';
 import type { Scenery } from './scenery';
+import { SUN_OFFSET } from './scenery';
 
 export const OUTER_CHUNK_SIZE = 64;
 
@@ -11,17 +12,24 @@ interface Chunk {
   scenery?: Scenery;
 }
 
-/** 优先构建镜头照到的外围区块，另预取角色周围一圈，转身时复用已加载的邻区。 */
+/** 优先构建镜头照到的区块，另预取角色周围一圈，转身时复用已加载的邻区。 */
 export class LandscapeChunks {
   private readonly chunks: Chunk[] = [];
 
-  constructor(size: number, core: CellRect | undefined, private readonly load: (x: number, z: number) => Scenery) {
-    if (!core) return;
+  constructor(size: number, private readonly load: (x: number, z: number) => Scenery, heights?: Uint8Array) {
     const side = OUTER_CHUNK_SIZE;
     for (let x = 0; x < size; x += side) for (let z = 0; z < size; z += side) {
-      if (x >= core.x && x + side <= core.x + core.w && z >= core.z && z + side <= core.z + core.d) continue;
       // 留出树冠、跨区块的墙和镜头移动的余量，不能只检查中心点或地面。
       const bounds = new THREE.Box3(new THREE.Vector3(x - 8, -1, z - 8), new THREE.Vector3(x + side + 8, 12, z + side + 8));
+      if (heights) {
+        let peak = 0;
+        for (let row = z; row <= z + side; row++) {
+          const start = row * (size + 1) + x;
+          for (let i = start; i <= start + side; i++) peak = Math.max(peak, heights[i]);
+        }
+        bounds.max.y = Math.max(12, peak / 8);
+        bounds.union(bounds.clone().translate(SUN_OFFSET.clone().multiplyScalar(-bounds.max.y / SUN_OFFSET.y)));
+      }
       this.chunks.push({ x: x / side, z: z / side, bounds });
     }
   }

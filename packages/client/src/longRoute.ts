@@ -1,9 +1,10 @@
-import { isWalkable } from '@mmo/shared';
+import { bridgeCenter, isWalkable, villageAt, villagePositions } from '@mmo/shared';
 import type { GameMap, Pathfinder, Point } from '@mmo/shared';
 
 const GRID = 32;
 const CONNECT_RADIUS = 70;
-interface Graph { points: Point[]; links: { to: number; cost: number }[][] }
+const DETOUR_EXPANSIONS = 512;
+interface Graph { points: Point[]; links: { to: number; cost: number }[][]; anchorCount: number }
 const graphs = new WeakMap<GameMap, Graph>();
 type Finder = Pick<Pathfinder, 'findPath' | 'lineOfSight'>;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -23,11 +24,28 @@ function graphFor(map: GameMap, finder: Finder): Graph {
   const previous = graphs.get(map);
   if (previous) return previous;
   const points: Point[] = [], links: Graph['links'] = [], grid = new Map<string, number>();
-  const add = (point: Point) => { const id = points.length; points.push(point); links.push([]); return id; };
-  const connect = (a: number, b: number) => {
-    if (!finder.lineOfSight(points[a].x, points[a].z, points[b].x, points[b].z)) return;
+  const parent: number[] = [], blockedPairs: [number, number][] = [];
+  const add = (point: Point) => {
+    const id = points.length;
+    points.push(point); links.push([]); parent.push(id);
+    return id;
+  };
+  // 并查集只在建图时使用，先连通所有可直达的相邻节点，再处理被山林隔开的区域。
+  const component = (id: number) => {
+    while (parent[id] !== id) {
+      parent[id] = parent[parent[id]];
+      id = parent[id];
+    }
+    return id;
+  };
+  const link = (a: number, b: number) => {
     const cost = distance(points[a], points[b]);
     links[a].push({ to: b, cost }); links[b].push({ to: a, cost });
+    parent[component(a)] = component(b);
+  };
+  const connect = (a: number, b: number) => {
+    if (finder.lineOfSight(points[a].x, points[a].z, points[b].x, points[b].z)) link(a, b);
+    else blockedPairs.push([a, b]);
   };
   for (let z = GRID / 2; z < map.size; z += GRID) for (let x = GRID / 2; x < map.size; x += GRID) {
     const point = walkableNear(map, { x, z });
@@ -44,6 +62,7 @@ function graphFor(map: GameMap, finder: Finder): Graph {
   // 跨河只通过桥面连通；网格节点不会凭空跨过水格。
   for (const bridge of map.bridges) {
     const z = bridge.z + bridge.d / 2;
+    const before = points.length;
     const ids = [
       walkableNear(map, { x: bridge.x - 4, z }),
       walkableNear(map, { x: bridge.x + bridge.w / 2, z }),
@@ -51,24 +70,43 @@ function graphFor(map: GameMap, finder: Finder): Graph {
     ].map(point => point && add(point));
     if (ids[0] !== null && ids[1] !== null) connect(ids[0], ids[1]);
     if (ids[1] !== null && ids[2] !== null) connect(ids[1], ids[2]);
-    for (const id of ids) if (id !== null) for (let other = 0; other < points.length - 3; other++) {
+    for (const id of ids) if (id !== null) for (let other = 0; other < before; other++) {
       if (distance(points[id], points[other]) <= CONNECT_RADIUS) connect(id, other);
     }
   }
-  const graph = { points, links };
+  // 只为仍不连通的邻点尝试短途寻路。逐段加入拐点，往返路径和代价都沿实际路线计算。
+  // 拐点只在路网内部使用，避免挤占起终点附近的候选入口。
+  const anchorCount = points.length;
+  for (const [a, b] of blockedPairs) {
+    if (component(a) === component(b)) continue;
+    const from = points[a], to = points[b];
+    const path = finder.findPath(from.x, from.z, to.x, to.z, DETOUR_EXPANSIONS);
+    if (!path) continue;
+    let last = a;
+    for (let i = 1; i < path.length - 1; i++) {
+      const turn = add(path[i]);
+      link(last, turn);
+      last = turn;
+    }
+    link(last, b);
+  }
+  const graph = { points, links, anchorCount };
   graphs.set(map, graph);
   return graph;
 }
 
-function nearConnections(graph: Graph, finder: Finder, at: Point): { id: number; path: Point[]; cost: number }[] {
-  const nearby = graph.points.map((point, id) => ({ id, distance: distance(point, at) }))
-    .filter(entry => entry.distance <= CONNECT_RADIUS)
-    .sort((a, b) => a.distance - b.distance).slice(0, 12);
-  const result: { id: number; path: Point[]; cost: number }[] = [];
-  for (const { id } of nearby) {
+function nearConnections(graph: Graph, finder: Finder, at: Point): { id: number; path: Point[] }[] {
+  const nearby: { id: number; distance: number }[] = [];
+  for (let id = 0; id < graph.anchorCount; id++) {
+    const d = distance(graph.points[id], at);
+    if (d <= CONNECT_RADIUS) nearby.push({ id, distance: d });
+  }
+  nearby.sort((a, b) => a.distance - b.distance);
+  const result: { id: number; path: Point[] }[] = [];
+  for (const { id } of nearby.slice(0, 12)) {
     const point = graph.points[id];
     const path = finder.findPath(at.x, at.z, point.x, point.z);
-    if (path) result.push({ id, path, cost: path.reduce((sum, p, index) => index ? sum + distance(path[index - 1], p) : 0, 0) });
+    if (path) result.push({ id, path });
     if (result.length >= 4) break;
   }
   return result;
@@ -102,6 +140,27 @@ function graphPath(graph: Graph, start: number, goal: number): number[] | null {
     }
   }
   return null;
+}
+
+/** 两岸从村庄至桥头沿同一套主路行走，避免稀疏路网随机绕林造成护送路程不公平。 */
+export function bridgeRoute(map: GameMap, finder: Finder, from: Point, target: Point): Point[] | null {
+  if (!map.expansion) return null;
+  const villages = villagePositions(map.size);
+  const source = villageAt(villages, from.x, from.z);
+  const home = source ?? villageAt(villages, target.x, target.z);
+  if (!home) return null;
+  const start = source ? from : target, goal = source ? target : from;
+  const bridge = map.bridges.find(b => distance(bridgeCenter(b), goal) < 4);
+  if (!bridge) return null;
+  const x = home.x + (home.faction === 'stonewatch' ? 32 : -32);
+  const turn = { x, z: home.z + .5 }, at = { x, z: bridgeCenter(bridge).z };
+  const path = finder.findPath(start.x, start.z, turn.x, turn.z);
+  if (!path || !finder.lineOfSight(x, turn.z, x, at.z)) return null;
+  if (turn.z !== at.z) path.push(at);
+  const crossing = finder.findPath(x, at.z, goal.x, goal.z);
+  if (!crossing) return null;
+  path.push(...crossing.slice(1));
+  return source ? path : path.reverse();
 }
 
 /** 大地图导航的稀疏路网；每一段仍须使用普通寻路和 moveTo。 */

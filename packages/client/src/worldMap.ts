@@ -1,3 +1,4 @@
+import { bridgeCenter, habitatCenter, LAKES, MOUNTAINS, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 
@@ -38,7 +39,7 @@ export class WorldMapPanel {
     frame.append(this.canvas);
     const note = document.createElement('p');
     note.className = 'world-map-note';
-    note.textContent = '中央方框是新手区域：河西为石溪，河东为晨渡；桥梁可以通行。';
+    note.textContent = '方框标出两岸新手区。放大可查看营地和野外景点。';
     const controls = document.createElement('div'); controls.className = 'world-map-controls';
     for (const [label, direction, action] of [
       ['◀', 'left', () => this.pan(-96, 0)], ['▲', 'up', () => this.pan(0, -96)],
@@ -148,7 +149,7 @@ export class WorldMapPanel {
     ctx.clearRect(0, 0, SIDE, SIDE);
     ctx.fillStyle = '#e7d3a5'; ctx.fillRect(0, 0, SIDE, SIDE);
     ctx.drawImage(atlas, sx(0), sz(0), map.size * this.scale, map.size * this.scale);
-    ctx.fillStyle = '#e8c89370'; ctx.fillRect(0, 0, SIDE, SIDE);
+    ctx.fillStyle = '#e8c89340'; ctx.fillRect(0, 0, SIDE, SIDE);
     ctx.strokeStyle = '#583d202c'; ctx.lineWidth = 1; ctx.setLineDash([3, 7]);
     ctx.beginPath();
     for (let world = 128; world < map.size; world += 128) {
@@ -158,23 +159,50 @@ export class WorldMapPanel {
     ctx.stroke(); ctx.setLineDash([]);
     const expansion = map.expansion;
     if (expansion) {
-      const { core, riverCenters } = expansion;
-      for (let z = core.z; z < core.z + core.d; z++) {
-        const boundary = riverCenters[z];
-        ctx.fillStyle = '#cfb36b22';
-        ctx.fillRect(sx(core.x), sz(z), (boundary - core.x) * this.scale, Math.max(1, this.scale));
-        ctx.fillStyle = '#9eb1a52a';
-        ctx.fillRect(sx(boundary), sz(z), (core.x + core.w - boundary) * this.scale, Math.max(1, this.scale));
+      const labels: { x: number; z: number; half: number }[] = [];
+      const label = (p: Point, text: string, color = '#42301c', dy = 0, size = 16) => {
+        const x = sx(p.x), z = sz(p.z) + dy;
+        if (x < 0 || x > SIDE || z < 8 || z > SIDE - 8) return;
+        ctx.font = `bold ${size}px sans-serif`;
+        const half = ctx.measureText(text).width / 2 + 5;
+        if (labels.some(other => Math.abs(other.x - x) < half + other.half && Math.abs(other.z - z) < 22)) return;
+        labels.push({ x, z, half });
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+        ctx.lineWidth = 4; ctx.strokeStyle = '#fff0cced'; ctx.strokeText(text, x, z);
+        ctx.fillStyle = color; ctx.fillText(text, x, z);
+      };
+      ctx.save();
+      for (const { x, z, w, d, faction } of expansion.starters) {
+        ctx.fillStyle = faction === 'stonewatch' ? '#ffca671d' : '#47e0e021';
+        ctx.strokeStyle = faction === 'stonewatch' ? '#93592c' : '#295b5d';
+        ctx.lineWidth = 2; ctx.setLineDash([7, 4]);
+        ctx.fillRect(sx(x), sz(z), w * this.scale, d * this.scale);
+        ctx.strokeRect(sx(x), sz(z), w * this.scale, d * this.scale);
       }
-      ctx.strokeStyle = '#634726'; ctx.lineWidth = 2;
-      ctx.strokeRect(sx(core.x), sz(core.z), core.w * this.scale, core.d * this.scale);
-      ctx.fillStyle = '#342718'; ctx.font = 'bold 13px serif'; ctx.textAlign = 'center';
-      ctx.fillText('石溪新手区', sx(470), sz(520));
-      ctx.fillText('晨渡新手区', sx(605), sz(520));
-      for (const [point, name] of [[expansion.relic, '北境桥'], [expansion.dragon, '南境桥']] as const) {
-        ctx.fillStyle = '#9a552e'; ctx.beginPath(); ctx.arc(sx(point.x), sz(point.z), 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#352719'; ctx.font = '12px serif'; ctx.fillText(name, sx(point.x), sz(point.z) - 8);
+      ctx.setLineDash([]);
+      for (const bridge of map.bridges) {
+        const p = bridgeCenter(bridge);
+        const icon = bridge.id === 'north2' ? ' · 物资' : bridge.id === 'south3' ? ' · 巨龙' : '';
+        ctx.fillStyle = '#633c25';
+        ctx.fillRect(sx(p.x) - 8, sz(p.z) - 2, 16, 4);
+        label(p, bridge.name + icon, icon ? '#932f1d' : '#4e2c1c', -16, 18);
       }
+      for (const v of villagePositions(map.size)) {
+        label(v, v.name + ' 1–10', v.faction === 'stonewatch' ? '#803d13' : '#0a5158', -20, 18);
+        label(habitatCenter(v, 'ghost', 14), '11–20 级');
+        label(habitatCenter(v, 'demon', 21), '21–25 级', '#78321e', -22);
+        label(habitatCenter(v, 'demon', 26), '26–30 级', '#78321e', -18);
+      }
+      for (const mountain of MOUNTAINS) label(mountain, mountain.name);
+      for (const lake of LAKES) label(lake, lake.name, '#154962');
+      for (const site of map.landmarks) {
+        if (site.kind === 'outpost' || (this.scale >= 1.1 && site.kind !== 'village')) label(site, site.name, '#573721', -12);
+      }
+      if (this.scale >= 1.1) {
+        for (const camp of map.sites?.objects ?? []) if (camp.kind === 'campfire') label(camp, camp.name, '#893d1b', 12, 14);
+        for (const site of expansion.discoveries) label(site, site.name, '#5c4023', -10, 14);
+      }
+      ctx.restore();
     }
     for (const marker of this.questMarkers) {
       ctx.fillStyle = marker.home ? '#22766f' : '#ae5d2c';

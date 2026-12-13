@@ -19,6 +19,14 @@ export interface StoryContent {
   clue?: StoryClue;
 }
 
+function huntChapter(title: string, summary: string, ending: string, directions?: Record<Faction, string>): StoryContent {
+  return {
+    title, summary,
+    briefing: { stonewatch: [directions?.stonewatch ?? summary], tidebound: [directions?.tidebound ?? summary] },
+    debrief: { stonewatch: [ending], tidebound: [ending] },
+  };
+}
+
 /** 文本随章节解锁。回顾只能使用已完成章节，不能把整部故事一次显示给新角色。 */
 export const STORY_CONTENT: readonly StoryContent[] = [
   {
@@ -55,17 +63,16 @@ export const STORY_CONTENT: readonly StoryContent[] = [
     clue: { id: 'water', name: '浑浊水样', model: 'wooden_bucket', hint: '检查取水处留存的水样，辨认污染的痕迹。',
       discovery: '水样静置后留下异常沉积物，其形态与遗迹旧记录的描述相似。污染并未停在河里，沿旧商路也出现了蔓延的迹象。' },
   },
-  ...[
-    ['孢子的蔓延', '异变沿旧商路扩散，两个村庄都受到影响。', '沿商路扩散的孢子表明，异常已经越过河岸，两个村庄面临共同的威胁。'],
-    ['断粮的商路', '荒原蛮牛阻断补给，清理商路，了解商人与铁匠的处境。', '补给的争夺加深了两村的矛盾，但工匠仍传承着相同的技艺，工坊手枪也是这段共同历史的一部分。'],
-    ['哨站余音', '游荡幽魂徘徊在遗迹中，寻找旧哨站留下的往事。', '旧哨站的记录证明，石溪村与晨渡村的守军曾并肩守护这里。'],
-    ['未归的守军', '面对未能归来的骷髅幽魂，查明灾变中守军的去向。', '灾变中的守军没有逃跑。他们为守住封印付出了生命。'],
-    ['裂隙彼端', '裂隙恶魔显现，查清异常的源头。', '异常指向南境桥下苏醒的裂隙。石溪守望主张重新封闭，晨潮同盟希望研究修复之法，双方再次产生分歧。'],
-    ['南境桥的守望者', '远古巨龙盘踞南境桥，河谷需要冒险者迎战。', '远古巨龙曾是封印的守护者，如今已被裂隙侵蚀。击败它只能暂时压制威胁，封印深处仍有未解的秘密。'],
-  ].map(([title, summary, ending]) => ({
-    title, summary, briefing: { stonewatch: [summary], tidebound: [summary] },
-    debrief: { stonewatch: [ending], tidebound: [ending] },
-  })),
+  huntChapter('孢子的蔓延', '异变沿旧商路扩散，两个村庄都受到影响。', '沿商路扩散的孢子表明，异常已经越过河岸，两个村庄面临共同的威胁。'),
+  huntChapter('断粮的商路', '荒原蛮牛阻断补给，清理商路，了解商人与铁匠的处境。', '补给的争夺加深了两村的矛盾，但工匠仍传承着相同的技艺，工坊手枪也是这段共同历史的一部分。'),
+  huntChapter('哨站余音', '南部边境哨站附近出现了游荡幽魂，或许能从它们身上找到失踪守军的线索。',
+    '旧哨站的记录证明，石溪村与晨渡村的守军曾并肩守护这里。', {
+      stonewatch: '从石溪村沿西岸南下，不必过桥。到西境哨站西北约 120 米处寻找游荡幽魂。',
+      tidebound: '从晨渡村沿东岸南下，不必过桥。到东境哨站西北约 100 米处寻找游荡幽魂。',
+    }),
+  huntChapter('未归的守军', '面对未能归来的骷髅幽魂，查明灾变中守军的去向。', '灾变中的守军没有逃跑。他们为守住封印付出了生命。'),
+  huntChapter('裂隙彼端', '裂隙恶魔显现，查清异常的源头。', '异常指向南三桥下苏醒的裂隙。石溪守望主张重新封闭，晨潮同盟希望研究修复之法，双方再次产生分歧。'),
+  huntChapter('南三桥的守望者', '远古巨龙盘踞南三桥，河谷需要冒险者迎战。', '远古巨龙曾是封印的守护者，如今已被裂隙侵蚀。击败它只能暂时压制威胁，封印深处仍有未解的秘密。'),
 ];
 
 export function storyClue(chapter: number): StoryClue | undefined { return STORY_CONTENT[chapter]?.clue; }

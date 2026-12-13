@@ -1,3 +1,5 @@
+import type { GameMap } from '@mmo/shared';
+import { migrateRiverValley } from './riverValleyMigration';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { errorText } from './errors';
@@ -14,7 +16,7 @@ export function createPool(databaseUrl: string): Pool {
 }
 
 /** 同一版本的待执行迁移一起提交，避免中途失败后旧服读到只转换了一半的存档。 */
-export async function migrate(pool: Pool): Promise<string[]> {
+export async function migrate(pool: Pool, map?: GameMap): Promise<string[]> {
   const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
   const client = await pool.connect();
   try {
@@ -33,6 +35,10 @@ export async function migrate(pool: Pool): Promise<string[]> {
       try {
         const sql = await readFile(new URL(file, MIGRATIONS_DIR), 'utf8');
         await client.query(sql);
+        if (file === '026_river_valley.sql') {
+          if (!map?.expansion) throw new Error('迁移 026 需要配置的完整世界地图');
+          await migrateRiverValley(client, map);
+        }
         await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
       } catch (err) {
         throw new Error(`迁移 ${file} 失败：${errorText(err)}`, { cause: err });

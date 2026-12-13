@@ -1,3 +1,5 @@
+import { bridgeById, bridgeCenter } from './worldLayout';
+import type { BridgeId } from './worldLayout';
 import type { ItemId } from './items';
 import type { GameMap } from './map';
 import type { MonsterKind, RegularMonsterKind } from './monsters';
@@ -295,17 +297,17 @@ export function contractBoardPosition(size: number, faction: Faction): Point {
 export function patrolSites(map: GameMap): Record<PatrolSiteId, Point> {
   const landmark = (kind: 'forest' | 'meadow' | 'ruins' | 'outpost') => map.landmarks.find((site) => site.kind === kind);
   const fallback = { x: map.size / 2, z: map.size / 2 };
-  const bridge = (index: number) => {
-    const b = map.bridges[index];
-    return b ? { x: b.x + b.w / 2, z: b.z + b.d / 2 } : fallback;
+  const bridge = (id: BridgeId) => {
+    const b = bridgeById(map, id);
+    return b ? bridgeCenter(b) : fallback;
   };
   return {
     forest: landmark('forest') ?? fallback,
     meadow: landmark('meadow') ?? fallback,
     ruins: landmark('ruins') ?? fallback,
     outpost: landmark('outpost') ?? fallback,
-    northBridge: bridge(0),
-    middleBridge: bridge(1),
-    southBridge: bridge(2),
+    northBridge: bridge('north1'),
+    middleBridge: bridge('middle'),
+    southBridge: bridge('south1'),
   };
 }

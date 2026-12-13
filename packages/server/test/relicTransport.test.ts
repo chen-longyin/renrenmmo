@@ -26,7 +26,7 @@ function latest<T extends ServerMsg['t']>(messages: ServerMsg[], t: T) {
 }
 const notices = (messages: ServerMsg[]) => messages.filter(m => m.t === 'systemNotice');
 
-describe('北桥遗迹物资', () => {
+describe('北二桥遗迹物资', () => {
   it('两阵营和村内低等级角色各收到三次公告，同阵营交接不广播，回村只结算一次', () => {
     const { world, join } = setup();
     const a = join('林舟','stonewatch'), ally = join('河灯','stonewatch'), b = join('青禾','tidebound');
@@ -47,7 +47,7 @@ describe('北桥遗迹物资', () => {
     }
     for (const peer of [a,ally,b,watcher]) {
       expect(notices(peer.messages).map(m => m.text)).toEqual([
-        '石溪守望的林舟在北境桥取得了封印物资。','晨潮同盟的青禾在北境桥附近夺得了封印物资。','石溪守望的林舟在北境桥附近夺得了封印物资。']);
+        '石溪守望的林舟在北二桥取得了封印物资。','晨潮同盟的青禾在北二桥附近夺得了封印物资。','石溪守望的林舟在北二桥附近夺得了封印物资。']);
     }
     world.tick(now + RELIC.markerMs);
     const marker = latest(watcher.messages,'relicMarkers').markers[0];
@@ -64,12 +64,12 @@ describe('北桥遗迹物资', () => {
     expect(notices(resumed)).toHaveLength(0);
     expect(latest(resumed,'relicStatus').status.ground).toEqual([]);
   });
-  it('北桥箱区能从两个村庄到达，普通怪的巡逻和重生候选留在外围', () => {
-    const map = generateMap(20261127), at = patrolSites(map).northBridge, pathfinder = new Pathfinder(map);
+  it('北二桥箱区能从两个村庄到达，普通怪的巡逻和重生候选留在外围', () => {
+    const map = generateMap(20261127), at = map.expansion!.relic, pathfinder = new Pathfinder(map);
     expect(isWalkable(map, at.x, at.z)).toBe(true);
     for (const faction of ['stonewatch', 'tidebound'] as const) {
       const p = mentorPosition(map.size, faction);
-      expect(pathfinder.findPath(p.x, p.z, at.x, at.z)).toBeTruthy();
+      expect(pathfinder.findPath(p.x, p.z, at.x, at.z, map.size ** 2)).toBeTruthy();
     }
     const plan = new MonsterHabitatPlanner(map).plan(MONSTER_COUNT);
     expect(plan.spawns).toHaveLength(MONSTER_COUNT);
@@ -184,7 +184,7 @@ describe('北桥遗迹物资', () => {
     world.villageAction(players[1], { t: 'relic', action: 'pickup', cargo }, 9100);
     world.tick(9100 + RELIC.pickupMs);
     const [first, second] = receipts[0];
-    expect(first).toBe('石溪守望的成员0在北境桥取得了封印物资。');
+    expect(first).toBe('石溪守望的成员0在北二桥取得了封印物资。');
     expect(second).toBe('晨潮同盟的成员1在西岸旧哨站附近夺得了封印物资。');
     expect(receipts.every(messages => messages.length === 2 && messages[0] === first && messages[1] === second)).toBe(true);
   });

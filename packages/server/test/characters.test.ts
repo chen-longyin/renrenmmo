@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import { DROP_LIFETIME_MS, generateMap, isWalkable, readQuestState, SPAWN_RADIUS, Terrain } from '@mmo/shared';
+import { bridgeById, villagePosition, DROP_LIFETIME_MS, generateMap, isWalkable, readQuestState, SPAWN_RADIUS, Terrain } from '@mmo/shared';
 import type { Inventory, ItemId, ServerMsg } from '@mmo/shared';
 import { CharacterStore, spawnFromSave } from '../src/characters';
 import type { CharacterState, Queryable, SavedCharacter } from '../src/characters';
@@ -139,7 +139,8 @@ describe('spawnFromSave', () => {
     const world = new World(map, () => 0.5);
     const water = map.terrain.findIndex((surface) => surface === Terrain.Water);
     const wall = map.obstacles.find((obstacle) => obstacle.kind === 'wall')!;
-    const bridge = map.bridges[1];
+    const bridge = bridgeById(map, 'middle')!;
+    const home = villagePosition(map.size, 'stonewatch');
     const conn = { send() {} };
     const positions = [
       { x: water % map.size + 0.5, z: Math.floor(water / map.size) + 0.5, resumes: false },
@@ -152,7 +153,7 @@ describe('spawnFromSave', () => {
       const player = world.getPlayer(world.join('旧角色', conn, 0, spawn, hp, previous.items, previous.weapon))!;
       expect(player).toMatchObject({ hp: 37, items: previous.items, weapon: 'sword' });
       if (resumes) expect(player).toMatchObject({ x, z });
-      else expect(Math.hypot(player.x - map.size / 2, player.z - map.size / 2)).toBeLessThanOrEqual(SPAWN_RADIUS);
+      else expect(Math.hypot(player.x - home.x, player.z - home.z)).toBeLessThanOrEqual(SPAWN_RADIUS);
     }
   });
 });

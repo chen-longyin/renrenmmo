@@ -20,7 +20,7 @@ export class RelicView {
   private readonly summary = document.createElement('summary');
   private readonly description = document.createElement('p');
   private readonly progress = document.createElement('progress');
-  private readonly take = button('前往北境桥', () => this.visit({ at: this.site, action: 'take' }));
+  private readonly take = button('前往北二桥', () => this.visit({ at: this.site, action: 'take' }));
   private readonly pickup = button('拾取地面物资', () => {
     const cargo = this.nearbyCargo();
     if (cargo) this.visit({ at: cargo, action: 'pickup', cargo: cargo.id });
@@ -51,7 +51,7 @@ export class RelicView {
     this.site = map.expansion?.relic ?? patrolSites(map).northBridge;
     this.navigation = new QuestNavigation(finder, map);
     this.panel = new VillagePanel(hud, send);
-    this.journal.className = 'relic-journal'; this.summary.textContent = '北境桥物资争夺';
+    this.journal.className = 'relic-journal'; this.summary.textContent = '北二桥物资争夺';
     this.progress.setAttribute('aria-label','物资交互进度');
     const actions = document.createElement('div'); actions.className = 'quest-story-actions';
     actions.append(this.take, this.pickup, this.deliver, this.drop, this.exchange, this.cancel);
@@ -68,7 +68,7 @@ export class RelicView {
     for (const at of points) {
       if (this.crates.has(at.id)) continue;
       const root = new THREE.Group(); root.position.set(at.x, 0, at.z); this.scene.add(root);
-      const sign = document.createElement('span'); sign.className = 'landmark-sign'; sign.textContent = at.id === 'depot' ? '北境桥物资箱' : '封印物资';
+      const sign = document.createElement('span'); sign.className = 'landmark-sign'; sign.textContent = at.id === 'depot' ? '北二桥物资箱' : '封印物资';
       const label = new CSS2DObject(sign); label.position.y = 1.1; root.add(label);
       this.crates.set(at.id, { ...at, id: this.nextId--, root, cargo: at.id === 'depot' ? undefined : at.id });
     }
@@ -148,7 +148,7 @@ export class RelicView {
     // 停在服务端当前位置，先撤销在途寻路，再让同一连接发起交互。
     this.stop();
     if (v.action === 'exchange') { this.panel.open('merit'); return; }
-    if (v.action === 'take' && this.state?.guard) { this.props.notify('先击败北境桥遗迹守卫，再开启物资箱。'); return; }
+    if (v.action === 'take' && this.state?.guard) { this.props.notify('先击败北二桥遗迹守卫，再开启物资箱。'); return; }
     const msg: RelicRequest = v.action === 'pickup' ? { t: 'relic', action: 'pickup', cargo: v.cargo! } : { t: 'relic', action: v.action };
     this.awaitingChannel = true;
     if (!this.send(msg)) this.awaitingChannel = false;
@@ -190,12 +190,12 @@ export class RelicView {
     const { stock, guard, nextRefill } = this.state;
     const left = Math.max(0, Math.ceil((nextRefill - now) / 1000));
     const warning = stock < RELIC.stock && left <= RELIC.warningMs / 1000;
-    this.summary.textContent = '北境桥物资争夺' + (warning ? ' · 即将补给 ' + left + '秒' : '');
+    this.summary.textContent = '北二桥物资争夺' + (warning ? ' · 即将补给 ' + left + '秒' : '');
     const c = this.channel;
     const held = this.carriedUntil > now;
     const text = c?.action ? ({ take: '正在开启物资箱', pickup: '正在拾取物资', deliver: '正在交付物资' }[c.action]) +
       ' · ' + Math.max(0, Math.ceil((c.until-now)/1000)) + ' 秒' : this.awaitingChannel ? '等待服务器确认…' :
-      this.target ? '正在前往' + (this.target.action === 'take' ? '北境桥' : this.target.action === 'pickup' ? '封印物资' :
+      this.target ? '正在前往' + (this.target.action === 'take' ? '北二桥' : this.target.action === 'pickup' ? '封印物资' :
         this.target.action === 'warehouse' ? '仓库管理员' : '本村导师') :
       held ? '携带封印物资 · 剩余 ' + Math.ceil((this.carriedUntil-now)/1000) + ' 秒。回村找导师交付。' :
       '库存 ' + stock + '/2 · ' + (guard ? '遗迹守卫在场' : '守卫已击败') + (stock < RELIC.stock ? ' · 补给倒计时 ' + left + ' 秒' : '') +
@@ -203,7 +203,7 @@ export class RelicView {
     if (this.description.textContent !== text) this.description.textContent = text;
     this.progress.hidden = !c;
     if (c) { this.progress.max = c.action === 'take' ? RELIC.takeMs : RELIC.pickupMs; this.progress.value = this.progress.max - (c.until-now); }
-    this.take.textContent = this.near(this.site) ? '开启物资箱' : '前往北境桥';
+    this.take.textContent = this.near(this.site) ? '开启物资箱' : '前往北二桥';
     const interacting = this.awaitingChannel || !!c;
     this.take.hidden = held; this.take.disabled = dead || this.level < RELIC.minLevel || interacting;
     this.pickup.hidden = held || !this.nearbyCargo();

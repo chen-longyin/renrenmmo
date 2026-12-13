@@ -8,6 +8,7 @@ import { DROP_LIFETIME_MS, totalXpForLevel } from '@mmo/shared';
 import { Pool } from 'pg';
 import { connectRedis, KEY_PREFIX } from '../src/redis';
 import { loadConfig } from '../src/config';
+import { meetsScenarioGoal } from './capacityGoals';
 
 const { values } = parseArgs({ options: {
   url: { type: 'string', default: 'ws://127.0.0.1:8080/ws' },
@@ -211,8 +212,7 @@ async function stage(count: number, seconds: number, scenario: string): Promise<
       !failedFlushes && (!values.mages || scenario === 'village' ||
         result.fractionalManaUpdates > 0 && (result.spellsCompleted ?? 0) > 0 && (result.spellHits ?? 0) > 0) &&
       (!values.pistols || scenario === 'village' || result.pistolShots > 0 && result.reloadsCompleted > 0) &&
-      (scenario === 'mixed' ? result.hits > 0 && result.pickups > 0 :
-        result.atRally >= count * .7 && (scenario !== 'battle' || result.pvpHits > 0));
+      meetsScenarioGoal(result);
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
     console.log('[容量] ' + JSON.stringify({ ...result, ok, loopback,
       withinEgressBudget: bandwidth > 0 ? result.peakMbps < bandwidth * .7 : null }));

@@ -445,7 +445,7 @@ function defineItems(): Record<ItemId, ItemDef> {
 
   trade('sealed_scroll', '封印卷轴', 'rare', 5, 22, '蜡封仍然完整，没人知道里面记载了什么。');
   trade('royal_vase', '王庭彩釉瓶', 'rare', 5, 28, '保存完好的王庭陈设，十分罕见。');
-  const dragon = { quality: 'legendary', tier: 8, sellPrice: 185, description: '南境桥远古巨龙专属战利品。' } as const;
+  const dragon = { quality: 'legendary', tier: 8, sellPrice: 185, description: '南三桥远古巨龙专属战利品。' } as const;
   add('dragon_blade', '烬冠誓刃', { ...dragon, slot: 'mainHand', weapon: { kind: 'blade', damage: MELEE_BONUS.blade[7], interval: 700 } });
   add('dragon_axe', '断翼龙斧', { ...dragon, slot: 'mainHand', weapon: { kind: 'axe', damage: MELEE_BONUS.axe[7], interval: 900, brokenMonsterBonus: .1 } });
   add('dragon_hammer', '封印雷锤', { ...dragon, slot: 'mainHand', weapon: { kind: 'hammer', damage: MELEE_BONUS.hammer[7], interval: 1100 } });

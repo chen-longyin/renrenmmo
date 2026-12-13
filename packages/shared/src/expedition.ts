@@ -1,3 +1,4 @@
+import { bridgeById, bridgeCenter } from './worldLayout';
 import { MONSTER_AGGRO_RADIUS } from './constants';
 import type { GameMap } from './map';
 import type { Point } from './pathfinding';
@@ -93,13 +94,16 @@ export function expeditionSites(map: GameMap, faction: Faction): ExpeditionPoint
   const outpost = map.landmarks.find((landmark) => landmark.kind === 'outpost');
   if (!ruins || !outpost || map.bridges.length < 3) return [];
   const east = faction === 'stonewatch';
-  const origin = map.expansion?.core.x ?? 0;
-  const basis = map.expansion?.core.w ?? map.size;
-  const side = origin + Math.round(basis * (east ? 0.785 : 0.607)) + 0.5;
+  const north = bridgeById(map, 'north1'), south = bridgeById(map, 'south1');
+  if (!north || !south) return [];
+  const fire = (b: typeof north) => ({
+    x: map.expansion ? bridgeCenter(b).x + (east ? 22 : -22) + .5 : Math.round(map.size * (east ? .785 : .607)) + .5,
+    z: bridgeCenter(b).z,
+  });
   return [
-    { id: 'outer', name: east ? '遗迹西门' : '哨站外沿', x: east ? ruins.x - 7.5 : origin + Math.floor(basis * 0.64) + 0.5, z: ruins.z + 0.5 },
+    { id: 'outer', name: east ? '遗迹西门' : '哨站外沿', x: east ? ruins.x - 7.5 : map.expansion ? outpost.x + 11.5 : Math.floor(map.size * 0.64) + .5, z: ruins.z + 0.5 },
     { id: 'inner', name: east ? '遗迹内庭' : '旧哨站', x: east ? ruins.x + 7.5 : outpost.x + 0.5, z: east ? ruins.z - 5.5 : outpost.z + 0.5 },
-    { id: 'north', name: '北桥火台', x: side, z: map.bridges[0].z + 2.5 },
-    { id: 'south', name: '南桥火台', x: side, z: map.bridges[2].z + 2.5 },
+    { id: 'north', name: '北一桥火台', ...fire(north) },
+    { id: 'south', name: '南一桥火台', ...fire(south) },
   ];
 }

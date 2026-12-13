@@ -31,3 +31,4 @@ export * from './relics';
 export * from './runes';
 export * from './sets';
 export * from './threat';
+export * from './worldLayout';

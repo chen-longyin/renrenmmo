@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ANCIENT_DRAGON, decodeSnapshot, defaultAppearance, DRAGON_LEGENDARIES, dragonLevelFor, dragonStats, dragonWindowStart, emptyMap,
+  ANCIENT_DRAGON, decodeSnapshot, defaultAppearance, DRAGON_LEGENDARIES, dragonLevelFor, dragonStats, dragonWindowStart, emptyMap, generateMap,
   ITEMS, MAX_TOTAL_XP, nextDragonSpawnAt, questSnapshot, readQuestState, TICK_MS, totalXpForLevel,
 } from '@mmo/shared';
 import type { ItemId, ServerMsg } from '@mmo/shared';
@@ -42,7 +42,15 @@ function acceptDragonBounty(world: World, id: number) {
   return p;
 }
 
-describe('中桥巨龙挑战', () => {
+describe('南三桥巨龙挑战', () => {
+  it('标准世界的巨龙与物资守卫各用指定的桥，打乱桥梁数组不影响位置', () => {
+    const valley = generateMap(20261127);
+    const world = new World({ ...valley, bridges: [...valley.bridges].reverse() }, () => .5);
+    const id = world.spawnWorldBoss()!;
+    expect(world.getMonster(id)).toMatchObject({ x: 512, z: 912.5 });
+    expect(world.relics.site).toEqual({ x: 512, z: 240.5 });
+  });
+
   it('世界难度取在线玩家前五名平均并夹到 20-30，数值按等级查表', () => {
     expect(dragonLevelFor([])).toBe(20);
     expect(dragonLevelFor([1, 5, 9])).toBe(20);
@@ -340,7 +348,7 @@ describe('中桥巨龙挑战', () => {
     world.tick(nextSpawnAt);
     world.tick(nextSpawnAt + 50);
     const [notice] = notices(fighter);
-    expect(notice).toMatchObject({ t: 'systemNotice', channel: 'system', text: '远古巨龙已在南境桥刷新（20 级）。' });
+    expect(notice).toMatchObject({ t: 'systemNotice', channel: 'system', text: '远古巨龙已在南三桥刷新（20 级）。' });
     for (const conn of [fighter, west, east]) expect(notices(conn)).toEqual([notice]);
     expect(notices(offline)).toEqual([]);
     for (const conn of [west, east]) {

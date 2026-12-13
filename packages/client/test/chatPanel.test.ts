@@ -217,7 +217,7 @@ it('系统公告与聊天按顺序显示一次，切换只读系统频道仍保�
   edit('正在集合');
   const fromPlayer = { t: 'chatMessage' as const, channel: 'world' as const, from: '信使',
     faction: 'tidebound' as const, time: 1, text: '收到' };
-  const notice: SystemNotice = { t: 'systemNotice', channel: 'system', id: 2, time: 2, text: '远古巨龙已在中桥重生。' };
+  const notice: SystemNotice = { t: 'systemNotice', channel: 'system', id: 2, time: 2, text: '远古巨龙已在南三桥重生。' };
   chat.receive({ ...fromPlayer, id: 1 });
   chat.receive(notice);
   chat.receive(notice);

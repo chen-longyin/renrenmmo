@@ -27,43 +27,28 @@ export function riverCentres(bounds: readonly ({ left: number; right: number } |
   return centres;
 }
 
-function riverStrip({ size, terrain }: GameMap) {
-  const spans = Array.from({ length: size }, (_, z) => {
-    let left = size;
-    let right = 0;
-    for (let x = 0; x < size; x++) {
-      if (terrain[z * size + x] !== Terrain.Water) continue;
-      left = Math.min(left, x);
-      right = x + 1;
-    }
-    return left < right ? { left, right } : null;
-  });
+function riverStrip({ size, terrain, expansion }: GameMap) {
+  // 湖、池和主河在同一行时，各自只绘制水域条带，避免把整片陆地也送进水面着色器。
   const positions: number[] = [];
-  let minX = size;
-  let maxX = 0;
-  let start = 0;
-  for (let row = 0; row <= size; row++) {
-    const span = spans[row];
-    if (span) {
-      if (minX === size) start = row;
-      minX = Math.min(minX, span.left);
-      maxX = Math.max(maxX, span.right);
-    } else if (minX < maxX) {
-      const left = Math.max(0, minX - BANK_PADDING);
-      const right = Math.min(size, maxX + BANK_PADDING);
-      const front = Math.max(0, start - BANK_PADDING);
-      const back = Math.min(size, row + BANK_PADDING);
+  const spans: ({ left: number; right: number } | null)[] = [];
+  for (let row = 0; row < size; row++) {
+    spans.push(null);
+    for (let x = 0; x < size;) {
+      if (terrain[row * size + x] !== Terrain.Water) { x++; continue; }
+      const start = x;
+      while (x < size && terrain[row * size + x] === Terrain.Water) x++;
+      spans[row] = { left: start, right: x };
+      const left = start - BANK_PADDING, right = x + BANK_PADDING;
+      const front = row, back = row + 1;
       positions.push(left, SURFACE_Y, front, left, SURFACE_Y, back, right, SURFACE_Y, front,
         right, SURFACE_Y, front, left, SURFACE_Y, back, right, SURFACE_Y, back);
-      minX = size;
-      maxX = 0;
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.computeVertexNormals();
 
-  const centres = riverCentres(spans);
+  const centres = expansion?.riverCenters ?? riverCentres(spans);
   const origin = Math.min(...centres);
   const range = Math.max(1, Math.max(...centres) - origin);
   const data = new Uint8Array(size * 4);

@@ -100,13 +100,13 @@ async function main(): Promise<void> {
   const staticFiles = config.staticDir ? loadStaticFiles(config.staticDir) : undefined;
 
   const pool = createPool(config.databaseUrl);
-  const migrated = await migrate(pool).catch((err: unknown) => {
+  const map = generateMap(config.mapSeed);
+  const migrated = await migrate(pool, map).catch((err: unknown) => {
     throw new Error(`PostgreSQL 初始化失败：${errorText(err)}`, { cause: err });
   });
   if (migrated.length > 0) console.log(`[db] 执行了迁移：${migrated.join(', ')}`);
   const redis = await connectRedis(config.redisUrl);
 
-  const map = generateMap(config.mapSeed);
   const auth = new Auth(pool, redis);
   const characters = new CharacterStore(pool);
   const findChatCharacter = (name: string) => characters.findChatCharacterId(name);

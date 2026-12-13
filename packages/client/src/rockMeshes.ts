@@ -152,8 +152,12 @@ export function rockMaterial(surface: THREE.Texture, low: boolean): THREE.MeshSt
       varying vec3 vRockPosition;
       varying vec3 vRockDirection;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRockPosition = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
-        mat3 rockBasis = mat3(modelMatrix * instanceMatrix);
+        mat4 rockModel = modelMatrix;
+        #ifdef USE_INSTANCING
+          rockModel = rockModel * instanceMatrix;
+        #endif
+        vRockPosition = (rockModel * vec4(position, 1.0)).xyz;
+        mat3 rockBasis = mat3(rockModel);
         vec3 rockScaleSquared = vec3(dot(rockBasis[0], rockBasis[0]), dot(rockBasis[1], rockBasis[1]), dot(rockBasis[2], rockBasis[2]));
         vRockDirection = rockBasis * (normal / rockScaleSquared);
       `);

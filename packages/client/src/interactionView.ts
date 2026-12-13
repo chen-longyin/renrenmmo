@@ -251,7 +251,9 @@ export class InteractionView {
           const camp = pack === 'camp';
           const anchor = this.targets.find(({ object }) =>
             object.kind === (camp ? 'campfire' : 'forge') && Math.hypot(x - object.x, z - object.z) < (camp ? 6 : 32));
-          const area = anchor?.object.id ?? Math.floor(x / 16) + ':' + Math.floor(z / 16);
+          const discovery = camp && !anchor ? this.map.expansion?.discoveries.find(
+            site => Math.abs(site.x - x) <= 3 && Math.abs(site.z - z) <= 3) : undefined;
+          const area = anchor?.object.id ?? discovery?.name ?? Math.floor(x / 16) + ':' + Math.floor(z / 16);
           this.decorations.push({ root, x, z, area });
         };
         if (pack === 'camp')

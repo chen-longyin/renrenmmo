@@ -7,7 +7,7 @@ import {
   MAP_SIZE,
   MAX_TRADE_COUNT,
   maxBuy,
-  merchantPosition,
+  merchantPosition, villagePosition,
   nearMerchant,
   SAFE_ZONE_RADIUS,
   sellProblem,
@@ -22,7 +22,8 @@ const SWORD = ITEMS.sword.buyPrice as number;
 describe('商人的位置', () => {
   it('在安全区里，他周围能买卖的范围都在出生点的空地里，不会有墙', () => {
     const m = merchantPosition(MAP_SIZE);
-    const fromCenter = Math.hypot(m.x - MAP_SIZE / 2, m.z - MAP_SIZE / 2);
+    const home = villagePosition(MAP_SIZE, 'stonewatch');
+    const fromCenter = Math.hypot(m.x - home.x, m.z - home.z);
     expect(fromCenter).toBeLessThan(SAFE_ZONE_RADIUS);
     expect(fromCenter + SHOP_RANGE).toBeLessThan(SPAWN_CLEAR_RADIUS);
   });

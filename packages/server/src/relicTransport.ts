@@ -82,7 +82,7 @@ export class RelicTransport {
     }
     if (this.hasOrAcquiring(p)) return '每人只能携带一份物资。';
     if (action === 'take') {
-      if (!this.host.near(p, this.site)) return '请靠近北境桥的物资箱。';
+      if (!this.host.near(p, this.site)) return '请靠近北二桥的物资箱。';
       if (!this.depot.stock) return '物资已被取完，请等待补充。';
       if (this.depot.guard) return '请先击败遗迹守卫。';
     } else {
@@ -168,13 +168,13 @@ export class RelicTransport {
     const cargo: Cargo = { id: old?.id ?? randomUUID(), revision: (old?.revision ?? 0) + 1,
       owner: p.characterId, faction, expires: old?.expires ?? now + RELIC.lifetimeMs, ...pointOf(p) };
     const notice = !old || old.faction !== faction ? FACTION_NAMES[faction] + '的' + p.name + '在' +
-      (old ? this.region(p) + '夺得了' : '北境桥取得了') + '封印物资。' : undefined;
+      (old ? this.region(p) + '夺得了' : '北二桥取得了') + '封印物资。' : undefined;
     this.commit({ cargo, notice, stock: this.depot!.stock - (old ? 0 : 1) }, p);
   }
   private region(p: Point): string {
-    if (Math.hypot(p.x - this.site.x, p.z - this.site.z) < 10) return '北境桥附近';
-    const regions = [...this.map.landmarks, ...this.map.bridges.map((b,i) =>
-      ({ x: b.x+b.w/2, z: b.z+b.d/2, name: ['北桥','中桥','南桥','北境桥','南境桥'][i] ?? '河桥' }))];
+    if (Math.hypot(p.x - this.site.x, p.z - this.site.z) < 10) return '北二桥附近';
+    const regions = [...this.map.landmarks, ...this.map.bridges.map(b =>
+      ({ x: b.x+b.w/2, z: b.z+b.d/2, name: b.name ?? '河桥' }))];
     const distance = (at: Point) => Math.hypot(p.x-at.x, p.z-at.z);
     return (regions.sort((a,b) => distance(a)-distance(b))[0]?.name ?? '河谷') + '附近';
   }

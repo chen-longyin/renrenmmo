@@ -5,7 +5,7 @@ import { bossStatusHeading, bossStatusRelevant } from '../src/game';
 const map = generateMap(20261127);
 const bridge = map.expansion!.dragon;
 
-it('离南境桥巨龙 30 米内才显示首领栏，两村里不显示', () => {
+it('离南三桥巨龙 30 米内才显示首领栏，两村里不显示', () => {
   expect(bossStatusRelevant(bridge.x, bridge.z, bridge, false)).toBe(true);
   expect(bossStatusRelevant(bridge.x - 29.9, bridge.z, bridge, false)).toBe(true);
   expect(bossStatusRelevant(bridge.x - 30.1, bridge.z, bridge, false)).toBe(false);

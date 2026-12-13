@@ -1,44 +1,66 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bridgeById, bridgeCenter, LAKES, MOUNTAINS, PASS_OFFSETS, patrolSites, PONDS,
   expeditionSites, FACTIONS, generateMap, guideLampPosition, inStarterRegion, isWalkable, LEGACY_MAP_SIZE,
   MAP_SIZE, merchantPosition, Pathfinder, riverBank, SHOP_RANGE, SPAWN_CLEAR_RADIUS, Terrain, villageAt, villagePositions,
 } from '../src/index';
 import type { GameMap } from '../src/index';
 
-function reachable({ size, blocked }: GameMap, start: number, canVisit = (i: number) => blocked[i] === 0): Set<number> {
-  const visited = new Set<number>([start]);
-  const queue = [start];
+function reachable({ size, blocked }: GameMap, start: number, canVisit = (i: number) => blocked[i] === 0) {
+  const visited = new Uint8Array(size * size);
+  const queue = new Uint32Array(size * size);
+  let count = 0;
   const visit = (i: number) => {
-    if (!canVisit(i) || visited.has(i)) return;
-    visited.add(i);
-    queue.push(i);
+    if (visited[i] || !canVisit(i)) return;
+    visited[i] = 1;
+    queue[count++] = i;
   };
-  for (const i of queue) {
+  visit(start);
+  for (let index = 0; index < count; index++) {
+    const i = queue[index];
     const x = i % size;
     if (x > 0) visit(i - 1);
     if (x < size - 1) visit(i + 1);
     if (i >= size) visit(i - size);
     if (i < size * (size - 1)) visit(i + size);
   }
-  return visited;
+  return { size: count, has: (i: number) => visited[i] === 1 };
 }
 
 describe('探索地图', () => {
-  it.each([1, 99, 12345, 20261127])('种子 %i 的空地都能从村庄到达', (seed) => {
+  it.each([20261127, 99, 12345, 777, 11057, ...Array.from({ length: 16 }, (_, i) => i)])('种子 %i 的空地都能从村庄到达', (seed) => {
     const map = generateMap(seed);
     const c = map.size / 2;
     const land = map.blocked.reduce((total, value) => total + (value === 0 ? 1 : 0), 0);
-    expect(reachable(map, c * map.size + c).size).toBe(land);
+    const walkable = reachable(map, c * map.size + 352);
+    expect(walkable.size).toBe(land);
+    const { discoveries, elevation, biomes } = map.expansion!;
+    expect(discoveries).toHaveLength(24);
+    expect(new Set(discoveries.map(p => p.name)).size).toBe(24);
+    expect(new Set(biomes).size).toBe(8);
+    for (const site of discoveries) expect(walkable.has(site.z * map.size + site.x), site.name).toBe(true);
+    for (const [x, z] of [...PONDS, ...LAKES.map(l => [l.x, l.z])]) {
+      expect(map.terrain[z * map.size + x]).toBe(Terrain.Water);
+    }
+    const finder = new Pathfinder(map);
+    for (const m of MOUNTAINS) {
+      expect(elevation[m.z * (map.size + 1) + m.x]).toBeGreaterThanOrEqual(8 * 8);
+      expect(isWalkable(map, m.x, m.z)).toBe(false);
+      for (const dx of PASS_OFFSETS) {
+        expect(finder.lineOfSight(m.x + dx, m.z - 40, m.x + dx, m.z + 40), m.name).toBe(true);
+      }
+    }
   });
 
-  it('五座五格宽的桥分别连通河岸，桥外的水面不可走', () => {
+  it('中桥十五格宽，南北各三座五格宽的桥分别连通河岸，桥外的水面不可走', () => {
     const map = generateMap(20261127);
     const c = map.size / 2;
     const pathfinder = new Pathfinder(map);
-    expect(map.bridges).toHaveLength(5);
-    expect(map.bridges.map((b) => b.z)).toEqual([433, 510, 586, 238, 910]);
-    for (const { x, z, w, d } of map.bridges) {
-      expect(d).toBe(5);
+    expect(map.bridges).toHaveLength(7);
+    expect(map.bridges.map(b => b.z + Math.floor(b.d / 2))).toEqual([112, 240, 384, 512, 640, 784, 912]);
+    expect(map.bridges.map(b => b.name)).toEqual(['北三桥', '北二桥', '北一桥', '中桥', '南一桥', '南二桥', '南三桥']);
+    for (const { x, z, w, d, id } of map.bridges) {
+      expect(d).toBe(id === 'middle' ? 15 : 5);
       for (let row = z; row < z + d; row++) {
         expect(pathfinder.lineOfSight(x + 0.5, row + 0.5, x + w - 0.5, row + 0.5)).toBe(true);
         for (let col = x; col < x + w; col++) expect(map.terrain[row * map.size + col]).toBe(Terrain.Bridge);
@@ -46,8 +68,31 @@ describe('探索地图', () => {
     }
     const badWater = map.terrain.findIndex((surface, i) => surface === Terrain.Water && map.blocked[i] === 0);
     expect(badWater).toBe(-1);
-    const westBank = reachable(map, c * map.size + c, (i) => map.blocked[i] === 0 && map.terrain[i] !== Terrain.Bridge);
-    expect(westBank.has(c * map.size + map.size - 1)).toBe(false);
+    const westBank = reachable(map, c * map.size + 352, (i) => map.blocked[i] === 0 && map.terrain[i] !== Terrain.Bridge);
+    expect(westBank.has(c * map.size + 352)).toBe(true);
+    expect(westBank.has(c * map.size + 672)).toBe(false);
+  });
+
+  it('中桥两侧各 25 米的桥头道路从十五格渐缩到七格，南三桥东西两岸都有集结空间', () => {
+    const map = generateMap(20261127);
+    const middle = bridgeById(map, 'middle')!, dragon = bridgeById(map, 'south3')!;
+    for (const east of [false, true]) {
+      const widths: number[] = [];
+      for (let i = 0; i < 25; i++) {
+        const col = east ? middle.x + middle.w + i : middle.x - i - 1;
+        let width = 0;
+        for (let z = 505; z <= 519; z++) {
+          if (map.terrain[z * map.size + col] === Terrain.Road && isWalkable(map, col, z)) width++;
+        }
+        widths.push(width);
+      }
+      expect(widths[0]).toBe(15);
+      expect(widths[24]).toBe(7);
+      expect(widths).toEqual([...widths].sort((a, b) => b - a));
+      for (let x = 0; x < 25; x++) for (let z = dragon.z; z < dragon.z + dragon.d; z++) {
+        expect(isWalkable(map, east ? dragon.x + dragon.w + x : dragon.x - 1 - x, z)).toBe(true);
+      }
+    }
   });
 
   it('主路连接村庄、林地、遗迹和草甸，也通往每座桥', () => {
@@ -55,33 +100,34 @@ describe('探索地图', () => {
     const c = map.size / 2;
     expect(map.size).toBe(MAP_SIZE);
     expect(map.landmarks.map((site) => site.kind)).toEqual([
-      'village', 'forest', 'ruins', 'meadow', 'village', 'outpost', 'outpost', 'outpost',
+      'village', 'village', 'forest', 'meadow', 'ruins', 'outpost', 'outpost', 'outpost',
     ]);
     const roads = reachable(map, c * map.size + c, (i) =>
       map.blocked[i] === 0 && (map.terrain[i] === Terrain.Road || map.terrain[i] === Terrain.Bridge));
-    for (const site of map.landmarks.slice(0, 6)) expect(roads.has(site.z * map.size + site.x), site.name).toBe(true);
-    for (const bridge of map.bridges.slice(0, 3)) expect(roads.has(bridge.z * map.size + bridge.x)).toBe(true);
-    for (const site of map.landmarks.slice(6))
-      expect(new Pathfinder(map).findPath(c, c, site.x, site.z, 65536), site.name).not.toBeNull();
+    for (const site of map.landmarks) expect(roads.has(site.z * map.size + site.x), site.name).toBe(true);
+    for (const bridge of map.bridges) expect(roads.has(bridge.row! * map.size + bridge.x)).toBe(true);
     for (const kind of ['tree', 'rock', 'house', 'stall', 'fence', 'wall']) {
       expect(map.obstacles.some((o) => o.kind === kind), kind).toBe(true);
     }
   });
 
-  it.each([1, 99, 12345, 20261127])('种子 %i 保留旧图全部格子与阻挡，整块作为按河分岸的新手区域', seed => {
-    const old = generateMap(seed, LEGACY_MAP_SIZE);
-    const map = generateMap(seed);
-    const core = map.expansion!.core;
-    expect(core).toEqual({ x: 384, z: 384, w: 256, d: 256 });
-    for (let z = 0; z < LEGACY_MAP_SIZE; z++) {
-      const begin = (z + core.z) * MAP_SIZE + core.x;
-      expect(map.terrain.subarray(begin, begin + LEGACY_MAP_SIZE)).toEqual(old.terrain.subarray(z * LEGACY_MAP_SIZE, (z + 1) * LEGACY_MAP_SIZE));
-      expect(map.blocked.subarray(begin, begin + LEGACY_MAP_SIZE)).toEqual(old.blocked.subarray(z * LEGACY_MAP_SIZE, (z + 1) * LEGACY_MAP_SIZE));
+  it('两块新手区分居两岸，重排桥梁不会改变巡逻、运输或巨龙地点', () => {
+    const map = generateMap(20261127);
+    expect(generateMap(map.seed, LEGACY_MAP_SIZE).bridges).toHaveLength(3);
+    expect(map.expansion!.starters).toEqual([
+      { x: 224, z: 384, w: 256, d: 256, faction: 'stonewatch' },
+      { x: 544, z: 384, w: 256, d: 256, faction: 'tidebound' },
+    ]);
+    for (const [i, v] of villagePositions(map.size).entries()) {
+      expect(inStarterRegion(map, v.x, v.z)).toBe(true);
+      expect(riverBank(map, v.x, v.z)).toBe(i ? 'east' : 'west');
+      expect(Math.abs(v.x - map.expansion!.riverCenters[v.z])).toBe(160);
     }
-    expect(inStarterRegion(map, 512, 512)).toBe(true);
-    expect(inStarterRegion(map, 800, 800)).toBe(false);
-    expect(riverBank(map, 512, 512)).toBe('west');
-    expect(riverBank(map, 623, 512)).toBe('east');
+    expect(inStarterRegion(map, 512, 512)).toBe(false);
+    const shuffled = { ...map, bridges: [...map.bridges].reverse() };
+    expect(patrolSites(shuffled)).toEqual(patrolSites(map));
+    expect(map.expansion!.relic).toEqual(bridgeCenter(bridgeById(shuffled, 'north2')!));
+    expect(map.expansion!.dragon).toEqual(bridgeCenter(bridgeById(shuffled, 'south3')!));
   });
 
   it('出生区域和商人的交易范围留空', () => {

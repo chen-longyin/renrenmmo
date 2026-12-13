@@ -12,7 +12,7 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('真实存档重试、重启落地�
   if (new URL(url).searchParams.get('options') !== '-c search_path=dev') throw Error('仅限开发库');
   const db = new Client({connectionString:url});
   await db.connect();
-  const key = '北桥验收' + randomUUID();
+  const key = '北一桥验收' + randomUUID();
   let account: number | undefined;
   try {
     const {rows:[a]} = await db.query(`WITH a AS (INSERT INTO accounts (username,password_hash) VALUES ($1,$2) RETURNING id)

@@ -134,9 +134,9 @@ describe('地图精细模型', () => {
     buildings.dispose();
   });
 
-  it('外围区块优先加载镜头照到的远端，移出视野后释放且不加载核心区', () => {
+  it('全图区块优先加载镜头照到的远端，移出视野后释放，原核心区也动态加载', () => {
     const loaded = new Map<string, Scenery>();
-    const chunks = new LandscapeChunks(512, { x: 128, z: 128, w: 64, d: 64 }, (x, z) => {
+    const chunks = new LandscapeChunks(512, (x, z) => {
       const scenery = new Scenery();
       loaded.set(`${x}:${z}`, scenery);
       return scenery;
@@ -156,7 +156,8 @@ describe('地图精细模型', () => {
     const release = vi.spyOn(loaded.get('4:0')!, 'dispose');
     chunks.update(look(160, 160), player);
     expect(release).toHaveBeenCalledOnce();
-    expect(loaded.has('2:2')).toBe(false);
+    expect(loaded.has('2:2')).toBe(true);
+    chunks.update(look(32, 32), player);
     expect(loaded.has('0:0')).toBe(true);
     chunks.dispose();
   });

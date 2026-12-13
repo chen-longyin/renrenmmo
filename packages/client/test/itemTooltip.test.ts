@@ -38,7 +38,7 @@ describe('物品属性提示数据', () => {
   });
   it('稀有与传奇武器明示附魔，传奇护甲只标品质和真实来源', () => {
     const blade = buildItemTooltip({ item: 'dragon_blade' });
-    expect(blade).toMatchObject({ quality: 'legendary', meta: '传奇 · 8 阶 · 主手', description: '南境桥远古巨龙专属战利品。' });
+    expect(blade).toMatchObject({ quality: 'legendary', meta: '传奇 · 8 阶 · 主手', description: '南三桥远古巨龙专属战利品。' });
     expect(blade.stats).toContainEqual({ label: '附魔', value: '烬冠流金' });
     expect(buildItemTooltip({ item: 'pistol_5' }).stats).toContainEqual({ label: '附魔', value: '星纹' });
     for (const item of ['dragon_plate', 'pistol_3'] as const) {

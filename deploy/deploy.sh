@@ -191,7 +191,11 @@ git -C "$REPO_DIR" archive --format=tar "$commit" | tar -x -C "$release"
 echo "$commit" > "$release/REVISION"
 rollback_target="$previous"
 if [ "$migrating" = 1 ]; then rollback_target="$legacy_current"; fi
-if [ -f "$release/packages/server/migrations/025_fractional_mana.sql" ] &&
+if [ -f "$release/packages/server/migrations/026_river_valley.sql" ] &&
+   [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
+   [ ! -f "$rollback_target/packages/server/migrations/026_river_valley.sql" ]; then
+  incompatible_migration="七桥河谷坐标"
+elif [ -f "$release/packages/server/migrations/025_fractional_mana.sql" ] &&
    [ -n "$rollback_target" ] && [ -f "$rollback_target/packages/server/migrations/019_mage_class.sql" ] &&
    [ ! -f "$rollback_target/packages/server/migrations/025_fractional_mana.sql" ]; then
   incompatible_migration="小数法力"
@@ -263,7 +267,7 @@ rm -f "$unit_tmp"
 # ---- 切换并重启 ----
 
 # 旧服关停时写库失败仍会退出。首次切换前跨两个自动存档周期检查，不能靠重启清除积压。
-if [ "$incompatible_migration" = "小数法力" ] &&
+if [ -n "$incompatible_migration" ] &&
    { systemctl is-active --quiet "$SERVICE" || [ "$legacy_active" = 1 ]; }; then
   say "检查旧服存档是否已经写入…"
   for round in 1 2 3; do

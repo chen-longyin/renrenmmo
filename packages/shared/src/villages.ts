@@ -1,3 +1,4 @@
+import { HOME_X } from './worldLayout';
 import { LEGACY_MAP_SIZE, MAP_SIZE, SAFE_ZONE_RADIUS } from './constants';
 import type { Point } from './pathfinding';
 
@@ -18,9 +19,9 @@ export interface Village extends Point {
 
 export function villagePosition(size: number, faction: Faction): Village {
   const center = Math.floor(size / 2);
-  const oldOrigin = size === MAP_SIZE ? (size - LEGACY_MAP_SIZE) / 2 : 0;
+  if (size === MAP_SIZE) return { faction, name: VILLAGE_NAMES[faction], x: HOME_X[faction], z: center };
   return { faction, name: VILLAGE_NAMES[faction],
-    x: faction === 'tidebound' && size >= LEGACY_MAP_SIZE ? oldOrigin + LEGACY_MAP_SIZE - 17 : center, z: center };
+    x: faction === 'tidebound' && size >= LEGACY_MAP_SIZE ? LEGACY_MAP_SIZE - 17 : center, z: center };
 }
 
 export function villagePositions(size: number): Village[] {

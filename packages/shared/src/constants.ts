@@ -1,7 +1,7 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本；README 中的版本号必须同步。 */
-export const GAME_VERSION = '0.26.0';
+export const GAME_VERSION = '0.27.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
 export const GAME_PROTOCOL_VERSION = 36;
 
@@ -41,13 +41,13 @@ export const MANUAL_ATTACK_TIMEOUT_MS = 1200;
 export const LEGACY_MAP_SIZE = 256;
 export const MAP_SIZE = 1024;
 /** 地图布局改变时递增，让旧页面在建角和预测移动前刷新。 */
-export const MAP_LAYOUT_VERSION = 11;
-/** 只有宝箱布局改变才更新；剧情调查点不能重置已经落库的轮次和冷却。 */
+export const MAP_LAYOUT_VERSION = 12;
+/** 宝箱身份或存档语义改变才更新，随地标搬迁沿用原键；剧情调查点不能重置已经落库的轮次和冷却。 */
 export const CHEST_LAYOUT_VERSION = 8;
 export function chestWorldKey(seed: number): string { return `${seed}:${CHEST_LAYOUT_VERSION}`; }
-/** 地图中心这个半径内不生成障碍物，留作出生点。 */
+/** 村庄中心这个半径内不生成障碍物，留作出生点。 */
 export const SPAWN_CLEAR_RADIUS = 14;
-/** 新玩家出生在地图中心这个半径内。 */
+/** 新玩家出生在村庄中心这个半径内。 */
 export const SPAWN_RADIUS = 10;
 
 /** 服务端每秒模拟的 tick 数。 */
@@ -317,7 +317,7 @@ export const APPEARANCE_CHANGE_COOLDOWN_MS = 10000;
 
 export const MERCHANT_NAME = '商人';
 /**
- * 商人站在地图中心偏这么远的地方。他不会动，位置对所有人都一样，所以不是服务器下发的实体，
+ * 商人站在各自村庄中心偏这么远的地方。他不会动，位置对所有人都一样，所以不是服务器下发的实体，
  * 客户端和服务器各自从地图大小算出来（见 shop.ts 的 merchantPosition）。
  * 这个位置加上 SHOP_RANGE 必须还在出生点的空地（SPAWN_CLEAR_RADIUS）里面，这样他周围不会有墙。
  */

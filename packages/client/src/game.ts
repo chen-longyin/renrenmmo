@@ -286,7 +286,7 @@ export class Game {
   private selfHp = PLAYER_MAX_HP;
   private selfMaxHp = PLAYER_MAX_HP;
   private bossStatus: BossStatus | null = null;
-  /** 巨龙守在扩建区南境桥；首领栏按与它的距离决定是否显示。 */
+  /** 巨龙守在扩建区南三桥；首领栏按与它的距离决定是否显示。 */
   private readonly dragonPoint: Point;
   /** 预计复活的本地时间，只用来显示倒计时；真正的复活以服务器的消息为准。 */
   private respawnAt = 0;
@@ -1273,7 +1273,7 @@ export class Game {
       const percent = dragonLegendaryPercent(status.level);
       const reward = percent === 100 ? '必出传奇' : percent ? `传奇 ${percent}%`
         : `伤害${ANCIENT_DRAGON.reward.contributionRatio * 100}%或贡献${CONTRIBUTION_ELIGIBLE_RATIO * 100}%`;
-      this.hud.setBossStatus(`南境桥 · ${status.level} 级 · ${reward}`, title, true, enraged);
+      this.hud.setBossStatus(`南三桥 · ${status.level} 级 · ${reward}`, title, true, enraged);
       return;
     }
     if (status.phase === 'settling') {

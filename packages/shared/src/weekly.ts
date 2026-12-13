@@ -15,7 +15,7 @@ export const PATROL_SITE_IDS = ['forest', 'meadow', 'ruins', 'outpost', 'northBr
 export type PatrolSiteId = (typeof PATROL_SITE_IDS)[number];
 export const SITE_NAMES: Record<PatrolSiteId, string> = {
   forest: '松影林', meadow: '南风草甸', ruins: '东岸遗迹', outpost: '西岸旧哨站',
-  northBridge: '北桥', middleBridge: '中桥', southBridge: '南桥',
+  northBridge: '北一桥', middleBridge: '中桥', southBridge: '南一桥',
 };
 /** 征集与补给委托共用的普通杂物；都不在商店出售，只能靠掉落和宝箱。 */
 export const SUPPLY_ITEMS: readonly ItemId[] = ['carrot', 'old_book', 'scroll', 'bottle', 'pouch', 'rope', 'whetstone'];
