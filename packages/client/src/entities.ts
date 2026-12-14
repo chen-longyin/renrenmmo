@@ -1815,7 +1815,7 @@ export class EntityView {
   private refreshAction(now = performance.now()): void {
     const pistol = this.weaponKind === 'pistol';
     const motions = this.heldMotions;
-    // 斧锤共用双手动作包。只有战士的双手斧在非战斗状态替换右臂。
+    // 斧锤共用动作包。战士双手斧有独立的单手携行与双手戒备跑姿，锤沿用原动作。
     const axe = this.player && !this.mage && this.weaponKind === 'axe' ? motions : undefined;
     const relaxed = this.combatStance ? undefined : axe;
     const standing = relaxed?.carry(this.idle) ?? motions?.idle.full ??
@@ -1850,7 +1850,7 @@ export class EntityView {
     const mageAction = casting ? staff?.full ?? this.mageActions.get(mageClip) : undefined;
     // 直线前跑直接使用完整持杖动作。转向、侧移和移动施法保留分层播放。
     const staffRun = this.runDirection === 'forward' && !this.runningTurn ? motions?.run : undefined;
-    const carryRun = this.moving ? relaxed?.carry(run) : null;
+    const carryRun = this.moving ? axe?.carry(run, this.combatStance ? 'double' : 'single') : null;
     const sittingDown = this.sittingDown && !!this.restEnter;
     let rest = sittingDown ? this.restEnter : this.restLoop;
     if (this.resting && axe) rest = axe.carry(rest) ?? rest;
@@ -1873,13 +1873,14 @@ export class EntityView {
     const rollToRun = previous === roll && this.moving && toRun;
     const fade = rollToRun ? DODGE_RUN_FADE_SECONDS : next === roll || previous === roll ||
       (toRun && previous === this.combatActions.get(JUMP_LANDING.clip)) ? .08 : FADE_SECONDS;
+    this.motionSets.get('two-hand')?.blendGrip(previous, axe && !nextOverlay ? next : null, fade);
     if (previous !== next) {
       previous?.fadeOut(fade);
       next?.reset().fadeIn(previous ? fade : 0).play();
       // 换方向、切换上下身动作时沿用步频，脚不会反复从第一帧迈起。
       const isRun = (action: THREE.AnimationAction | null | undefined) => !!action &&
         ([this.run, this.runTurnLeft, this.runTurnRight, this.runBackward, this.runLeft, this.runRight].includes(action) ||
-          action === this.motionSets.get('staff')?.run || action.getClip().name.startsWith('Axe_1H_Run') || [...this.lowerRuns.values()].includes(action));
+          action === this.motionSets.get('staff')?.run || /^Axe_[12]H_Run/.test(action.getClip().name) || [...this.lowerRuns.values()].includes(action));
       if (previous && next && isRun(previous) && isRun(next))
         next.time = (previous.time / previous.getClip().duration % 1) * next.getClip().duration;
       // 坐下、起身时动作包可能刚加载完，也可能中途换装，必须接续原动作的进度。

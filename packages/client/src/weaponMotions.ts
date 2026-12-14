@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isTwoHandedMelee, ITEMS } from '@mmo/shared';
 import type { Equipment, WeaponKind } from '@mmo/shared';
 import axeCarry from './axeCarry.json';
+import axeGuard from './axeGuard.json';
 
 export type MotionStyle = 'staff' | 'two-hand';
 export type MotionPair = { full: THREE.AnimationAction; upper: THREE.AnimationAction };
@@ -9,6 +10,7 @@ export type MotionPair = { full: THREE.AnimationAction; upper: THREE.AnimationAc
 const carryByBase = new Map(Object.entries(axeCarry));
 carryByBase.set('Jog_Fwd_LeanL_Loop', axeCarry.Jog_Fwd_Loop);
 carryByBase.set('Jog_Fwd_LeanR_Loop', axeCarry.Jog_Fwd_Loop);
+const guardByBase = new Map(Object.entries(axeGuard));
 
 export function motionStyle(gear: Equipment): MotionStyle | undefined {
   // 兼容旧档上已经装备的斧盾、锤盾，保留单手姿势，换装时由服务端处理互斥。
@@ -33,14 +35,16 @@ export class WeaponMotions {
   readonly idle: MotionPair;
   readonly run?: THREE.AnimationAction;
   readonly scale: number;
-  private readonly arms = new Map<string, THREE.AnimationClip>();
+  private readonly layers = new Map<string, THREE.AnimationClip>();
   private readonly carried = new Map<THREE.AnimationAction, THREE.AnimationAction>();
+  private readonly guarded = new Map<THREE.AnimationAction, THREE.AnimationAction>();
+  private gripChange?: THREE.AnimationAction;
   constructor(readonly style: MotionStyle, body: THREE.Object3D, mixer: THREE.AnimationMixer,
     source: THREE.Object3D, clips: THREE.AnimationClip[], upper: Map<string, THREE.AnimationClip>) {
     const staff = style === 'staff';
     const required = staff ? ['Staff_Idle', 'Staff_Fireball_Release', 'Staff_Burst', 'Staff_Recover', 'Staff_Shield']
       : ['Axe_2H_Idle', 'Axe_2H_Chop', 'Axe_2H_Swing', 'Axe_2H_Heavy'];
-    for (const name of staff ? required : [...required, ...Object.values(axeCarry)])
+    for (const name of staff ? required : [...required, ...Object.values(axeCarry), ...Object.values(axeGuard)])
       if (!upper.has(name) || !clips.some(clip => clip.name === name)) throw Error('缺少持械动作 ' + name);
     const markerFor = (name: string) => {
       const marker = source.getObjectByName(name);
@@ -52,8 +56,9 @@ export class WeaponMotions {
     const guide = staff ? markerFor('MagicHand_L') : undefined;
     this.socket = socket.node;
     this.scale = this.socket.userData.scale;
-    if (!(this.scale > 0) || (!staff && required.slice(1).some(n => !(this.socket.userData.impacts?.[n] > 0))))
-      throw Error('持械动作缺少尺寸或命中帧');
+    if (!(this.scale > 0) || (!staff && (!this.socket.userData.gripArc ||
+      required.slice(1).some(n => !(this.socket.userData.impacts?.[n] > 0)))))
+      throw Error('持械动作缺少尺寸、换手过渡或命中帧');
     socket.parent.add(this.socket);
     if (guide) {
       this.guide = guide.node;
@@ -61,8 +66,8 @@ export class WeaponMotions {
     }
     const idleName = required[0];
     for (const clip of clips) {
-      if (clip.name.startsWith('Axe_1H_')) {
-        this.arms.set(clip.name, clip);
+      if (clip.name.startsWith('Axe_1H_') || clip.name.startsWith('Axe_2H_Run')) {
+        this.layers.set(clip.name, clip);
         continue;
       }
       // 前跑自带完整步态和握姿，保留混合器默认的全身循环。
@@ -82,24 +87,51 @@ export class WeaponMotions {
     this.idle = this.actions.get(idleName)!;
   }
 
-  /** 只替换右臂，保留各方向跑步、左手摆动、呼吸和坐姿。每种基础动作只绑定一次。 */
-  carry(base: THREE.AnimationAction | null): THREE.AnimationAction | null {
+  /** 单手只替换右臂，双手跑动替换整个上身。与原步态合成一段循环，共用播放进度。 */
+  carry(base: THREE.AnimationAction | null, grip: 'single' | 'double' = 'single'): THREE.AnimationAction | null {
     if (!base) return null;
-    const cached = this.carried.get(base);
+    const cache = grip === 'double' ? this.guarded : this.carried;
+    const cached = cache.get(base);
     if (cached) return cached;
     const original = base.getClip();
-    const name = carryByBase.get(original.name);
+    const name = (grip === 'double' ? guardByBase : carryByBase).get(original.name);
     if (!name) return null;
-    const arm = this.arms.get(name)!;
-    const replaced = new Set(arm.tracks.map(track => track.name));
+    const layer = this.layers.get(name)!;
+    const replaced = new Set(layer.tracks.map(track => track.name));
     const tracks = original.tracks.filter(track => !replaced.has(track.name));
-    tracks.push(...arm.tracks);
+    tracks.push(...layer.tracks);
     const clip = new THREE.AnimationClip(name, original.duration, tracks);
     const action = base.getMixer().clipAction(clip).setEffectiveTimeScale(base.timeScale);
     action.setLoop(base.loop, base.repetitions);
     action.clampWhenFinished = base.clampWhenFinished;
-    this.carried.set(base, action);
+    cache.set(base, action);
     return action;
+  }
+
+  /** 直接混合两种握姿会让柄尾穿过腿甲。只在换手期间沿素材库的弧线抬肘。 */
+  blendGrip(from: THREE.AnimationAction | null, to: THREE.AnimationAction | null, fade: number): void {
+    const before = from?.getClip().name ?? '', after = to?.getClip().name ?? '';
+    const guard = (name: string) => name === 'Axe_2H_Idle' || name.startsWith('Axe_2H_Run');
+    if (!guard(after) && !after.startsWith('Axe_1H_')) {
+      this.gripChange?.stop();
+      return;
+    }
+    // 受击时左手暂时松开。从坐姿直接起跑，右臂要绕过尚未放下的膝盖。
+    const lift = (before.startsWith('Axe_1H_') || before.startsWith('Hit_')) && guard(after);
+    const lower = guard(before) && after.startsWith('Axe_1H_');
+    const stand = before === 'Axe_1H_Rest' && after.startsWith('Axe_1H_Run');
+    if (!lift && !lower && !stand) return;
+    if (!this.gripChange) {
+      const times = Array.from({ length: 9 }, (_, i) => i / 8);
+      const tracks = ['upperarm_r', 'lowerarm_r'].map(bone => {
+        const peak = new THREE.Quaternion().fromArray(this.socket.userData.gripArc[bone]);
+        const values = times.flatMap(t => new THREE.Quaternion().slerp(peak, Math.sin(Math.PI * t)).toArray());
+        return new THREE.QuaternionKeyframeTrack(bone + '.quaternion', times, values);
+      });
+      const clip = new THREE.AnimationClip('Axe_GripChange', 1, tracks, THREE.AdditiveAnimationBlendMode);
+      this.gripChange = this.idle.full.getMixer().clipAction(clip).setLoop(THREE.LoopOnce, 1);
+    }
+    this.gripChange.reset().setEffectiveWeight(stand ? .6 : 1).setDuration(fade).play();
   }
 
   /** 普攻交替斜斩与横扫，重击和破甲单独使用蓄力动作。 */

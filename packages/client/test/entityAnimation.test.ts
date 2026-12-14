@@ -507,7 +507,11 @@ function heldFixture(style: 'staff' | 'two-hand') {
   const scene = node('spine_01'), left = node('hand_l'), right = node('hand_r');
   scene.add(left, right);
   const socket = node(style === 'staff' ? 'StaffSocket' : 'AxeSocket');
-  socket.userData = { scale: 1, impacts: { Axe_2H_Chop: .4, Axe_2H_Swing: .56, Axe_2H_Heavy: .86 } };
+  socket.userData = {
+    scale: 1, impacts: { Axe_2H_Chop: .4, Axe_2H_Swing: .56, Axe_2H_Heavy: .86 },
+    gripArc: { upperarm_r: [0, 0, 0, 1], lowerarm_r: [0, 0, 0, 1] },
+  };
+  scene.add(node('upperarm_r'), node('lowerarm_r'));
   right.add(socket);
   if (style === 'staff') left.add(node('MagicHand_L'));
   const { clips } = manifest.assets.find(a => a.file === style + '/human_male_regular.glb')!;
@@ -599,7 +603,7 @@ describe('持械时的全身与上身衔接', () => {
     expect(current()).toBe('Staff_Idle');
   });
 
-  it('双手斧跑动中进出战斗保持步频和挂点，切换方向后仍单手跑动', async () => {
+  it('双手斧六向跑动中进出战斗，单手携行与双手持斧接续步频和挂点', async () => {
     const { view, current, action } = heldFixture('two-hand');
     view.setEquipment({ mainHand: 'axe_3' });
     view.setPose(0, 1, true, 0);
@@ -619,8 +623,9 @@ describe('持械时的全身与上身衔接', () => {
       expect(current()).toBe(carry);
       expect(view['overlay']).toBeNull();
       view.setCombatStance(true);
-      expect(current()).toBe('Jog_' + direction + '_Loop_lower');
-      expect(action().getClip().name).toBe('Axe_2H_Idle_upper');
+      expect(current()).toBe('Axe_2H_Run' + (direction === 'Bwd' ? 'Back' : direction));
+      expect(view['overlay']).toBeNull();
+      expect(action().timeScale).toBe(view['run']!.timeScale);
       expect(phase()).toBeCloseTo(step);
       view.setCombatStance(false);
       expect(phase()).toBeCloseTo(step);
@@ -630,6 +635,10 @@ describe('持械时的全身与上身衔接', () => {
     for (const yaw of [.6, -.6]) {
       view.setPose(0, 0, true, yaw);
       expect(current()).toBe('Axe_1H_Run');
+      view.setCombatStance(true);
+      expect(current()).toBe(yaw > 0 ? 'Axe_2H_RunLeanR' : 'Axe_2H_RunLeanL');
+      expect(phase()).toBeCloseTo(step);
+      view.setCombatStance(false);
       expect(phase()).toBeCloseTo(step);
     }
     view.setPose(0, 0, false);
@@ -638,6 +647,27 @@ describe('持械时的全身与上身衔接', () => {
     expect(current()).toBe('Axe_2H_Chop');
     for (let i = 0; i < 60; i++) view.update(1 / 60);
     expect(current()).toBe('Axe_1H_Idle');
+  });
+
+  it('战斗前跑衔接移动挥击，收招时继续双手跑动且脚步不停顿', async () => {
+    const { view, current, action } = heldFixture('two-hand');
+    view.setEquipment({ mainHand: 'axe_3' });
+    view.setCombatStance(true);
+    view.setPose(0, 1, true, 0);
+    await Promise.resolve();
+    expect(current()).toBe('Axe_2H_Run');
+    const run = action();
+    view.update(.25);
+    const time = run.time;
+    view.attack(0, 4);
+    expect(current()).toBe('Jog_Fwd_Loop_lower');
+    expect(action().getClip().name).toBe('Axe_2H_Chop_upper');
+    expect(view['current']!.time).toBeCloseTo(time);
+    for (let i = 0; i < 60; i++) view.update(1 / 60);
+    expect(action()).toBe(run);
+    expect(run.time).toBeCloseTo((time + run.timeScale) % run.getClip().duration);
+    view.setPose(0, 1, false);
+    expect(current()).toBe('Axe_2H_Idle');
   });
 
   it('营火坐下和起身使用单手过渡，战斗中死亡清理握姿，双手锤仍双手待机', async () => {
@@ -660,6 +690,10 @@ describe('持械时的全身与上身衔接', () => {
     expect(current()).toBe('Axe_1H_Idle');
     view.setEquipment({ mainHand: 'hammer_3' });
     expect(current()).toBe('Axe_2H_Idle');
+    view.setCombatStance(true);
+    view.setPose(0, 1, true, 0);
+    expect(current()).toBe('Jog_Fwd_Loop_lower');
+    expect(action().getClip().name).toBe('Axe_2H_Idle_upper');
   });
 
   it('迟到的持斧动作和中途换装不会重播坐下或起身，跳跃翻滚仍优先', async () => {
@@ -687,7 +721,7 @@ describe('持械时的全身与上身衔接', () => {
     view.setCombatStance(true);
     expect(current()).toBe('Jump_Start');
     view.cancelJumpPrediction();
-    expect(action().getClip().name).toBe('Axe_2H_Idle_upper');
+    expect(current()).toBe('Axe_2H_Run');
     now.mockReturnValue(2000);
     view.startDodgePrediction(2000);
     view.setCombatStance(false);

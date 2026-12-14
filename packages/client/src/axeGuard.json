@@ -1,0 +1,8 @@
+{
+  "Jog_Fwd_Loop": "Axe_2H_Run",
+  "Jog_Fwd_LeanL_Loop": "Axe_2H_RunLeanL",
+  "Jog_Fwd_LeanR_Loop": "Axe_2H_RunLeanR",
+  "Jog_Left_Loop": "Axe_2H_RunLeft",
+  "Jog_Right_Loop": "Axe_2H_RunRight",
+  "Jog_Bwd_Loop": "Axe_2H_RunBack"
+}

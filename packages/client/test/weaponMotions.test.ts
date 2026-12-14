@@ -8,6 +8,7 @@ import { defaultAppearance } from '@mmo/shared';
 import { readCombatPack } from '../combatPack';
 import manifest from '../combat-manifest.json';
 import axeCarry from '../src/axeCarry.json';
+import axeGuard from '../src/axeGuard.json';
 import { CharacterAssets } from '../src/entities';
 import { WeaponMotions, motionStyle } from '../src/weaponMotions';
 import type { MotionStyle } from '../src/weaponMotions';
@@ -31,7 +32,7 @@ describe('持械动作包', () => {
           file: directory + '/human_' + body + '.glb', retargeted: false, sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
         });
         if (directory === 'staff') expect(asset?.clips).toContain('Staff_Run');
-        else expect(asset?.clips).toEqual(expect.arrayContaining(Object.values(axeCarry)));
+        else expect(asset?.clips).toEqual(expect.arrayContaining([...Object.values(axeCarry), ...Object.values(axeGuard)]));
       }
     }
   });
@@ -161,6 +162,66 @@ describe('持械动作包', () => {
           expect(Math.sqrt(gap) / motions.scale, name).toBeGreaterThan(.14);
           if (!swing.isEmpty()) expect(swing.max.z - swing.min.z, name).toBeGreaterThan(source === 'Jog_Fwd_Loop' ? .36 : .24);
           action.stop();
+        }
+        for (const [source, name] of Object.entries(axeGuard)) {
+          const guard = animations.find(c => c.name === name)!;
+          const base = mixer.clipAction(baseClips.find(c => c.name === source)!);
+          const action = motions.carry(base, 'double')!;
+          expect(action).toBe(motions.carry(base, 'double'));
+          expect(action).not.toBe(motions.carry(base));
+          expect(action.getClip().name).toBe(name);
+          expect(base.getClip().duration).toBeCloseTo(guard.duration, 5);
+          const lower = (track: THREE.KeyframeTrack) => !bones.has(track.name.split('.')[0]);
+          expect(guard.tracks.some(lower)).toBe(false);
+          expect(action.getClip().tracks.filter(lower)).toEqual(base.getClip().tracks.filter(lower));
+          // 测量实际合成动作，排除骨盆位移。半帧采样也要保持双手贴合。
+          const pos = (id: string) => body.getObjectByName(id)!.getWorldPosition(new THREE.Vector3());
+          const torso = new THREE.Box3();
+          let max = 0;
+          action.play();
+          for (let frame = 0; frame < guard.duration * 60; frame++) {
+            mixer.setTime(frame / 60);
+            const axis = pos('neck_01').sub(pos('pelvis'));
+            const left = pos('upperarm_l'), right = pos('upperarm_r');
+            torso.expandByPoint(new THREE.Vector3(
+              THREE.MathUtils.radToDeg(Math.atan2(axis.z, axis.y)),
+              (left.z - right.z) / motions.scale,
+              (pos('AxeSocket').y - (right.y + left.y) / 2) / motions.scale,
+            ));
+            for (const [i, hand] of hands.entries()) {
+              hand.localToWorld(palm.fromArray(palms[i]));
+              socket.localToWorld(grip.set(0, i ? 0 : spacing, 0));
+              max = Math.max(max, palm.distanceTo(grip));
+            }
+          }
+          expect(max, name).toBeLessThan(.003);
+          const { x: lean, y: turn, z: bounce } = torso.getSize(new THREE.Vector3());
+          expect(lean, name).toBeGreaterThan(1);
+          expect(turn, name).toBeGreaterThan(.04);
+          expect(bounce, name).toBeGreaterThan(.02);
+          if (name === 'Axe_2H_Run') {
+            expect(torso.min.x).toBeGreaterThan(8);
+            expect(torso.max.x).toBeLessThan(22);
+          }
+          action.stop();
+          // 换握时脚步保持同一进度，柄尾从右腿外侧绕过。覆盖前摆和回摆两种起点。
+          const single = motions.carry(base)!;
+          for (const [from, to] of [[single, action], [action, single]] as const) {
+            const fade = .15;
+            from.play().fadeOut(fade);
+            to.play().fadeIn(fade);
+            from.time = to.time = from === single ? 0 : guard.duration / 2;
+            motions.blendGrip(from, to, fade);
+            let gap = Infinity;
+            for (let i = 0; i < 9; i++) {
+              mixer.update(fade / 9);
+              const [hip, knee] = leg.map(joint => socket.worldToLocal(joint.getWorldPosition(new THREE.Vector3())));
+              gap = Math.min(gap, shaft.distanceSqToSegment(hip, knee));
+            }
+            expect(Math.sqrt(gap) / motions.scale, name).toBeGreaterThan(.14);
+            from.stop();
+            to.stop();
+          }
         }
         for (const { full, upper: part } of motions.actions.values()) {
           for (const action of [full, part]) {
