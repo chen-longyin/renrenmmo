@@ -139,6 +139,8 @@ describe('持械动作包', () => {
           expect(motions.carry(base)).toBe(action);
           action.play();
           let max = 0, gap = Infinity;
+          const shoulder = body.getObjectByName('upperarm_r')!;
+          const swing = new THREE.Box3();
           for (let frame = 0; frame < arm.duration * 60; frame++) {
             mixer.setTime(frame / 60);
             hands[0].localToWorld(palm.fromArray(palms[0]));
@@ -146,9 +148,18 @@ describe('持械动作包', () => {
             max = Math.max(max, palm.distanceTo(grip));
             const [hip, knee, foot] = leg.map(joint => socket.worldToLocal(joint.getWorldPosition(new THREE.Vector3())));
             gap = Math.min(gap, shaft.distanceSqToSegment(hip!, knee!), shaft.distanceSqToSegment(knee!, foot!));
+            if (source.startsWith('Jog_')) {
+              const wrist = hands[0].getWorldPosition(new THREE.Vector3());
+              const elbow = hands[0].parent!.getWorldPosition(new THREE.Vector3());
+              const pivot = shoulder.getWorldPosition(new THREE.Vector3());
+              const bend = elbow.clone().sub(pivot).angleTo(wrist.clone().sub(elbow));
+              expect(THREE.MathUtils.radToDeg(bend), name).toBeGreaterThan(20);
+              swing.expandByPoint(wrist.sub(pivot).divideScalar(motions.scale));
+            }
           }
           expect(max, name).toBeLessThan(.003);
           expect(Math.sqrt(gap) / motions.scale, name).toBeGreaterThan(.14);
+          if (!swing.isEmpty()) expect(swing.max.z - swing.min.z, name).toBeGreaterThan(source === 'Jog_Fwd_Loop' ? .36 : .24);
           action.stop();
         }
         for (const { full, upper: part } of motions.actions.values()) {
