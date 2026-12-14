@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import {
-  MONSTERS, appearanceSeed, sameAppearance, skinToneFor, SKIN_TONES, PISTOL_RELOAD_MS,
+  MONSTERS, MOVE_SPEED, appearanceSeed, sameAppearance, skinToneFor, SKIN_TONES, PISTOL_RELOAD_MS,
   JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, JUMP_REPLY_GRACE_MS, SKILLS,
   AVATAR_BODY_SCALES, AVATAR_HAIR_ANCHORS, bodyAvailable, defaultAppearance, EQUIP_SLOTS, FACTION_NAMES, ITEMS,
 } from '@mmo/shared';
@@ -26,6 +26,8 @@ import { WeaponTrail } from './meleeEffects';
 import { motionStyle, STAFF_BOLT_MS, WeaponMotions } from './weaponMotions';
 import type { MotionStyle } from './weaponMotions';
 import { FootContacts } from './footprints';
+import runGaits from './runGaits.json';
+import { StridePose } from './stridePose';
 import type { JumpLanding, Stamp } from './footprints';
 import { SpeechBubble } from './speechBubble';
 import { updateSkinTint } from './skinTint';
@@ -81,6 +83,10 @@ const inverseFacing = new THREE.Quaternion();
 const projectedSpeaker = new THREE.Vector3();
 const FADE_SECONDS = 0.15;
 const TURN_SHARPNESS = 14;
+const RUN_TURN_SHARPNESS = 21;
+/** 锁敌时在每个 90° 扇区两侧各留 6° 的换向余量。 */
+const RUN_DIRECTION_COS = Math.cos((45 + 6) * Math.PI / 180);
+const RUN_BEARING = { forward: 0, backward: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
 // Roll 素材最后约 20% 是已经站直的收尾；位移仍在继续时播放它会像脚下打滑。
 const DODGE_ROLL_ACTIVE_FRACTION = 0.8;
 // 位移结束后的下一帧才会接回普通跑步；短暂保留翻滚，避免中间插入待机。
@@ -130,9 +136,6 @@ const SWING_RATE = 1.45;
 const SWING_START = 0.12;
 /** 拿着武器打完一下之后，保持戒备姿势这么久，没有再打就放松下来。 */
 const GUARD_SECONDS = 2.5;
-/** 跑步动作的播放速度：玩家跑得快，怪物慢一些，脚步和移动速度大致对得上。 */
-const PLAYER_RUN_RATE = 1.2;
-const MONSTER_RUN_RATE = 0.85;
 const TALK_SECONDS = 4.5;
 
 interface MotionClips { upper: Map<string, THREE.AnimationClip>; lower: Map<string, THREE.AnimationClip> }
@@ -172,7 +175,6 @@ interface Look {
   plainSkin?: boolean;
   /** 眼睛发光的颜色。 */
   eyeGlow?: number;
-  runRate: number;
 }
 
 const HAIR_COLORS = [0x3a2a1c, 0x1c1815, 0x6b4a2a, 0xb08a4e, 0x7a3b1e];
@@ -186,7 +188,6 @@ const MONSTER_LOOK: Look = {
   bald: true,
   plainSkin: true,
   eyeGlow: 0xff2010,
-  runRate: MONSTER_RUN_RATE,
 };
 
 /** NPC 保留花白头发与身高；农夫服未就绪时沿用完整的紫色基础衣物。 */
@@ -195,7 +196,6 @@ const MERCHANT_LOOK: Look = {
   size: 1.08,
   colors: { Skin: 0xeccfb8, Shirt: 0x7a4fb0, Pants: 0x4a3a78, Boots: 0x2a1c12, Hair: 0xd8d4cc },
   fallbackColor: 0x7a4fb0,
-  runRate: 1,
 };
 
 /** 造型与肤色使用存档；未指定肤色的旧角色和发色沿用名字映射。 */
@@ -210,7 +210,6 @@ function playerLook(name: string, appearance?: Appearance): Look {
       Hair: HAIR_COLORS[(hash >>> 3) % HAIR_COLORS.length],
     },
     fallbackColor: new THREE.Color(0xc79878).multiply(new THREE.Color(skin)).getHex(),
-    runRate: PLAYER_RUN_RATE,
   };
 }
 
@@ -458,7 +457,12 @@ export class EntityView {
   private runRight: THREE.AnimationAction | null = null;
   private readonly lowerRuns = new Map<THREE.AnimationAction, THREE.AnimationAction>();
   private runningTurn: -1 | 0 | 1 = 0;
-  private runDirection: 'forward' | 'backward' | 'left' | 'right' = 'forward';
+  private runDirection: keyof typeof RUN_BEARING = 'forward';
+  private stridePose: StridePose | null = null;
+  private strideTarget = 0;
+  private strideAngle = 0;
+  /** 当前步态在正常移速下的倍率。0 表示当前没有播放跑步循环。 */
+  private runRate = 0;
   private talk: THREE.AnimationAction | null = null;
   private drinkAction: THREE.AnimationAction | null = null;
   private castAction: THREE.AnimationAction | null = null;
@@ -598,6 +602,11 @@ export class EntityView {
   get inForeground(): boolean { return this.foreground; }
 
   get alive(): boolean { return !this.dead; }
+
+  /** 当前跑步循环的单步时长，供本人的脚步声使用。 */
+  get stepSeconds(): number | undefined {
+    if (this.runRate && this.current) return this.current.getClip().duration / (2 * this.current.timeScale);
+  }
 
   get characterAppearance(): Appearance { return { ...this.appearance }; }
 
@@ -826,6 +835,7 @@ export class EntityView {
       this.pistolSocket = model.getObjectByName('Pistol_R') ?? null;
       this.shieldSocket = model.getObjectByName('Shield_L') ?? null;
       this.shieldPose = ShieldGripPose.fromModel(model);
+      if (this.player) this.stridePose = StridePose.fromModel(model);
       this.bindPose = source.scene;
       this.attachRelicBag();
       this.refreshBaseLayers();
@@ -857,11 +867,9 @@ export class EntityView {
       this.runRight = clip(CLIP_RUN_RIGHT);
       for (const run of [this.run, this.runTurnLeft, this.runTurnRight, this.runBackward, this.runLeft, this.runRight]) {
         if (!run) continue;
-        run.setEffectiveTimeScale(look.runRate);
         const lower = split.lower.get(run.getClip().name);
         if (lower) {
           const action = mixer.clipAction(lower);
-          action.setEffectiveTimeScale(look.runRate);
           this.lowerRuns.set(run, action);
         }
       }
@@ -1004,21 +1012,30 @@ export class EntityView {
   }
 
   /** 更新位置、移动方向和战斗朝向。锁定敌人时跑步方向与面朝方向可以不同。 */
-  setPose(x: number, z: number, moving: boolean, facing?: number, combatFacing?: number): void {
+  setPose(x: number, z: number, moving: boolean, facing?: number, combatFacing?: number, correcting = false): void {
     const dx = x - this.root.position.x;
     const dz = z - this.root.position.z;
-    if (this.monsterKind) this.motionDistance += Math.hypot(dx, dz);
+    const travelling = moving && !correcting;
+    if (this.monsterKind || (this.player && travelling)) this.motionDistance += Math.hypot(dx, dz);
     const jumping = this.combatPose?.skill === 'jump';
     if (combatFacing !== undefined && !jumping) this.targetYaw = combatFacing;
     else if (facing !== undefined) this.targetYaw = facing;
-    else if (dx * dx + dz * dz > 1e-6) this.targetYaw = Math.atan2(dx, dz);
+    // 停步后的快照对齐只修正坐标。几毫米的反向补差也会算出 180° 的转身。
+    else if ((travelling || !this.player) && dx * dx + dz * dz > 1e-6) this.targetYaw = Math.atan2(dx, dz);
     let direction = this.runDirection;
-    if (!moving || combatFacing === undefined) direction = 'forward';
-    else if (dx * dx + dz * dz > 1e-6) {
+    if (!moving || combatFacing === undefined) {
+      direction = 'forward';
+      this.strideTarget = 0;
+    } else if (travelling && dx * dx + dz * dz > 1e-6) {
       const angle = Math.atan2(Math.sin(Math.atan2(dx, dz) - combatFacing), Math.cos(Math.atan2(dx, dz) - combatFacing));
-      // 朝 +Z 时角色左侧是 +X；角度为正表示向角色左侧移动。
-      direction = Math.abs(angle) > Math.PI * .75 ? 'backward' : angle > Math.PI * .25 ? 'left' :
-        angle < -Math.PI * .25 ? 'right' : 'forward';
+      // 斜跑时敌人的小幅移动不应让侧跑与前后跑在 45° 分界处反复切换。
+      if (!this.moving || Math.cos(angle - RUN_BEARING[direction]) < RUN_DIRECTION_COS) {
+        direction = Math.abs(angle) > Math.PI * .75 ? 'backward' : angle > Math.PI * .25 ? 'left' :
+          angle < -Math.PI * .25 ? 'right' : 'forward';
+      }
+      // 基础片段负责步频与抬腿，剩余的夹角仅作用于下身。跨过 ±π 时走短弧。
+      const offset = angle - RUN_BEARING[direction];
+      this.strideTarget = Math.atan2(Math.sin(offset), Math.cos(offset));
     }
     // 位置快照只描述地面路线；腾空高度由服务端动作时间决定。
     this.root.position.x = x;
@@ -1183,7 +1200,6 @@ export class EntityView {
     void this.assets.loadWeaponMotions(appearance, style).then(addon => {
       if (!addon || this.disposed || this.model !== body || this.mixer !== mixer || request !== this.motionRequest) return;
       const motions = new WeaponMotions(style, body, mixer, addon.scene, addon.animations, splitMotionClips(addon).upper);
-      motions.run?.setEffectiveTimeScale(PLAYER_RUN_RATE);
       this.motionSets.set(style, motions);
       if (this.weaponObject && this.weaponKind) motions.mount(this.weaponObject, this.weaponKind);
       this.refreshAction();
@@ -1654,7 +1670,17 @@ export class EntityView {
         this.refreshAction(now);
       } else if (this.combatPose.skill === 'jump') this.refreshAction(now);
     }
-    if (this.monsterKind && this.monsterKind !== 'ancientDragon' && dt > 0) {
+    if (this.player) {
+      // 按本帧实际走过的距离调节双腿，携带物资或受减速时仍与地面同步。
+      // 远端位置存在快照量化误差，过滤抖动。校正、传送和技能位移不能加速上身动作。
+      if (!this.moving || !this.runRate) this.motionRatio = 1;
+      else if (dt > 0 && this.motionDistance > 0) {
+        const ratio = THREE.MathUtils.clamp(this.motionDistance / (MOVE_SPEED * dt), .65, 1);
+        this.motionRatio += (ratio - this.motionRatio) * (this.remotePlayer ? 1 - Math.exp(-16 * dt) : 1);
+      }
+      this.motionDistance = 0;
+      if (this.runRate) this.current?.setEffectiveTimeScale(this.runRate * this.motionRatio);
+    } else if (this.monsterKind && this.monsterKind !== 'ancientDragon' && dt > 0) {
       const ratio = Math.min(1.5, this.motionDistance / dt / MONSTERS[this.monsterKind].speed);
       this.motionDistance = 0;
       this.motionRatio += (ratio - this.motionRatio) * (1 - Math.exp(-10 * dt));
@@ -1667,7 +1693,8 @@ export class EntityView {
     if (!this.dead) {
       // 沿最短的方向转向目标朝向。
       const diff = Math.atan2(Math.sin(this.targetYaw - this.yaw), Math.cos(this.targetYaw - this.yaw));
-      this.yaw += diff * (1 - Math.exp(-TURN_SHARPNESS * dt));
+      const sharpness = this.player && this.moving && !this.combatPose ? RUN_TURN_SHARPNESS : TURN_SHARPNESS;
+      this.yaw += diff * (1 - Math.exp(-sharpness * dt));
       this.root.rotation.y = this.yaw;
     }
     // 从头顶沿屏幕向上留空。标签挂在角色身上，要抵消角色转身，否则俯视时血条会转到身体前面。
@@ -1758,6 +1785,9 @@ export class EntityView {
     this.setGlow = null;
     this.shieldPose?.restore();
     this.shieldPose = null;
+    this.stridePose?.restore();
+    this.stridePose = null;
+    this.strideAngle = this.strideTarget = 0;
     this.shieldSocket = null;
     this.trail?.dispose();
     this.trail = null;
@@ -1781,6 +1811,7 @@ export class EntityView {
       this.punch = this.transient = null;
     this.overlay = this.punchUpper = this.runTurnLeft = this.runTurnRight = this.runBackward = this.runLeft = this.runRight = null;
     this.lowerRuns.clear();
+    this.runRate = 0;
     this.runningTurn = 0;
     this.runDirection = 'forward';
     this.pistolIdle = this.pistolReload = this.pistolReloadUpper = null;
@@ -1870,18 +1901,26 @@ export class EntityView {
     const previous = this.current, previousOverlay = this.overlay;
     const roll = this.combatActions.get(COMBAT_CLIPS.dodge);
     const toRun = !!next && (next === carryRun || next === staffRun || next === run || (run && next === this.lowerRuns.get(run)));
+    const wasRunning = this.runRate > 0;
+    this.runRate = 0;
+    if (this.player && toRun && next) {
+      // 持杖前跑有独立的腿部轨道，分层施法与持斧则沿用身体原步态。
+      const body = this.mountedAppearance ?? this.appearance;
+      const rates = runGaits[body.model][body.body === 'teen' ? 'teen' : 'adult'];
+      this.runRate = next === staffRun ? rates.staff : this.runDirection === 'forward' ? rates.forward :
+        this.runDirection === 'backward' ? rates.backward : rates.side;
+      next.setEffectiveTimeScale(this.runRate * this.motionRatio);
+    }
     const rollToRun = previous === roll && this.moving && toRun;
+    const startOrStop = this.player && ((toRun && previous === standing) || (wasRunning && next === standing));
     const fade = rollToRun ? DODGE_RUN_FADE_SECONDS : next === roll || previous === roll ||
-      (toRun && previous === this.combatActions.get(JUMP_LANDING.clip)) ? .08 : FADE_SECONDS;
+      startOrStop || (toRun && previous === this.combatActions.get(JUMP_LANDING.clip)) ? .08 : FADE_SECONDS;
     this.motionSets.get('two-hand')?.blendGrip(previous, axe && !nextOverlay ? next : null, fade);
     if (previous !== next) {
       previous?.fadeOut(fade);
       next?.reset().fadeIn(previous ? fade : 0).play();
       // 换方向、切换上下身动作时沿用步频，脚不会反复从第一帧迈起。
-      const isRun = (action: THREE.AnimationAction | null | undefined) => !!action &&
-        ([this.run, this.runTurnLeft, this.runTurnRight, this.runBackward, this.runLeft, this.runRight].includes(action) ||
-          action === this.motionSets.get('staff')?.run || /^Axe_[12]H_Run/.test(action.getClip().name) || [...this.lowerRuns.values()].includes(action));
-      if (previous && next && isRun(previous) && isRun(next))
+      if (previous && next && wasRunning && toRun)
         next.time = (previous.time / previous.getClip().duration % 1) * next.getClip().duration;
       // 坐下、起身时动作包可能刚加载完，也可能中途换装，必须接续原动作的进度。
       const transition = this.restTransition(previous);
@@ -1889,8 +1928,10 @@ export class EntityView {
         next.time = previous.time;
     }
     if (previousOverlay !== nextOverlay) {
-      previousOverlay?.fadeOut(FADE_SECONDS);
-      nextOverlay?.reset().fadeIn(previousOverlay || previous ? FADE_SECONDS : 0).play();
+      // 起停时上下身同步淡入淡出，避免全身待机先消失、上身短暂回到绑定姿势。
+      const overlayFade = startOrStop ? fade : FADE_SECONDS;
+      previousOverlay?.fadeOut(overlayFade);
+      nextOverlay?.reset().fadeIn(previousOverlay || previous ? overlayFade : 0).play();
     }
     // 跑动开始或停止时，挥击和装填仍从同一帧接着播放。
     if (this.punching && this.punch && this.punchUpper) {
@@ -1927,8 +1968,18 @@ export class EntityView {
   }
 
   private updateAnimation(dt: number): void {
+    this.stridePose?.restore();
     this.shieldPose?.restore();
     this.mixer?.update(dt);
+    if (this.stridePose) {
+      // 90° 换向与两段跑步片段的交叉淡化同步，停止时回到原始站姿。
+      const limit = Math.PI / 2 * dt / FADE_SECONDS;
+      const target = this.runRate ? this.strideTarget : 0;
+      this.strideAngle = this.combatPose || this.dead ? 0 :
+        this.strideAngle + THREE.MathUtils.clamp(target - this.strideAngle, -limit, limit);
+      const carry = this.current?.getClip().name.startsWith('Axe_1H_Run') ? this.current.getEffectiveWeight() : 0;
+      this.stridePose.apply(this.strideAngle, carry);
+    }
     this.shieldPose?.apply(dt, this.worn.has('offHand'), FADE_SECONDS);
   }
 

@@ -234,4 +234,42 @@ describe('World', () => {
     runTicks(world, 60, TICK_MS * 3);
     expect(world.getPlayer(id)).toMatchObject({ x: 100, z: 90, moving: false });
   });
+
+  it.each([false, true])('直达短目标在下一步换向，仍按固定速度且只取最后一次输入（后台寻路 %s）', threaded => {
+    const workers = { hasPaths: true, pathCapacity: 0, submit() { throw Error('直线不需要后台任务'); } };
+    const world = new World(emptyMap(), Math.random, undefined, threaded ? workers : undefined);
+    const id = world.join('a', new FakeConn(), 0, { x: 100.5, z: 100.5 });
+    world.moveTo(id, 100.5, 96.5);
+    world.tick(TICK_MS);
+    const before = world.getPlayer(id)!;
+    expect(before.z).toBeCloseTo(100.2);
+    world.moveTo(id, 96.5, before.z);
+    world.moveTo(id, 104.5, before.z);
+    world.tick(TICK_MS * 2);
+    expect(world.getPlayer(id)!.x).toBeCloseTo(100.8);
+    expect(world.getPlayer(id)!.z).toBeCloseTo(100.2);
+    expect(world.stats.pathfinds).toBe(2);
+    world.moveTo(id, 100.8, 100.2);
+    world.tick(TICK_MS * 3);
+    expect(world.getPlayer(id)!.moving).toBe(false);
+  });
+
+  it.each([false, true])('隔墙短目标仍按普通寻路间隔排队（后台寻路 %s）', threaded => {
+    const map = emptyMap();
+    map.blocked[100 * map.size + 102] = 1;
+    let jobs = 0;
+    const workers = { hasPaths: true, pathCapacity: 1, submit() { jobs++; } };
+    const world = new World(map, Math.random, undefined, threaded ? workers : undefined);
+    const id = world.join('a', new FakeConn(), 0, { x: 100.5, z: 100.5 });
+    world.moveTo(id, 100.5, 96.5);
+    world.tick(TICK_MS);
+    world.moveTo(id, 104.5, 100.5);
+    world.tick(TICK_MS * 2);
+    expect(world.stats.pathfinds).toBe(1);
+    expect(world.getPlayer(id)!.x).toBe(100.5);
+    expect(jobs).toBe(0);
+    world.tick(TICK_MS * 3);
+    expect(world.stats.pathfinds).toBe(2);
+    expect(jobs).toBe(threaded ? 1 : 0);
+  });
 });

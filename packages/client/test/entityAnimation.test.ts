@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { defaultAppearance, JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, SKILLS } from '@mmo/shared';
 import { CharacterAssets, EntityView } from '../src/entities';
 import { KeyboardMovement } from '../src/keyboardMovement';
+import runGaits from '../src/runGaits.json';
 import manifest from '../combat-manifest.json';
 
 class ElementStub {
@@ -77,6 +78,88 @@ function fixture(creature = false, skeleton?: THREE.Object3D) {
 }
 
 describe('角色单次动作衔接', () => {
+  it('松开 W 后坐标向后补差，角色保持前进朝向，站定仍可面向选中目标', () => {
+    const { view } = fixture(), keys = new KeyboardMovement();
+    keys.press('KeyW');
+    const d = keys.direction(45)!;
+    for (let i = 1; i <= 30; i++) {
+      view.setPose(d.x * i / 10, d.z * i / 10, true);
+      view.update(1/60);
+    }
+    const expected = Math.atan2(d.x, d.z);
+    // 迟到快照导致沿原路回拉，仍在移动也不应触发掉头。
+    view.setPose(d.x * 2.4, d.z * 2.4, true, undefined, undefined, true);
+    view.update(.25);
+    expect(view.root.rotation.y).toBeCloseTo(expected, 3);
+    for (const back of [.00187, .01, .1, .2]) {
+      view.setPose(d.x * (3 - back), d.z * (3 - back), false);
+      view.update(.25);
+      expect(view.root.rotation.y).toBeCloseTo(expected, 3);
+    }
+    view.setPose(d.x * 2.8, d.z * 2.8, false, undefined, 0);
+    view.update(.5);
+    expect(view.root.rotation.y).toBeCloseTo(0);
+  });
+
+  it('携带物资和减速时按移动距离放慢步频，松键后停止脚步声', () => {
+    const { view } = fixture();
+    view.setPose(0, .1, true); view.update(1/60);
+    const period = view.stepSeconds!;
+    expect(period).toBeCloseTo(.5 / runGaits.male.adult.forward);
+    view.setPose(0, .185, true); view.update(1/60);
+    expect(view.stepSeconds).toBeCloseTo(period / .85);
+    view.setPose(0, .185, false); view.update(1/60);
+    expect(view.stepSeconds).toBeUndefined();
+  });
+
+  it('锁敌时斜跑跨过 45° 分界的小幅波动不会反复切换动作', () => {
+    const { view, current } = fixture();
+    let x = 0, z = 0;
+    const step = (degrees: number) => {
+      const angle = degrees * Math.PI / 180;
+      view.setPose(x += .1 * Math.sin(angle), z += .1 * Math.cos(angle), true, undefined, 0);
+      view.update(1/60);
+      return current();
+    };
+    expect(step(40)).toBe('Jog_Fwd_Loop');
+    expect(step(47)).toBe('Jog_Fwd_Loop');
+    expect(step(55)).toBe('Jog_Left_Loop');
+    expect(step(44)).toBe('Jog_Left_Loop');
+    expect(step(33)).toBe('Jog_Fwd_Loop');
+  });
+
+  it('锁敌斜跑补足基础动作剩余的角度，换向平滑，停步、校正和攻击不扭动上身', () => {
+    const pelvis = Object.assign(new THREE.Bone(), { name: 'pelvis' });
+    const spine = Object.assign(new THREE.Bone(), { name: 'spine_01' });
+    spine.add(Object.assign(new THREE.Bone(), { name: 'hand_r' }));
+    pelvis.add(spine);
+    const { view, advance, current } = fixture(false, pelvis);
+    const yaw = (bone: string) => {
+      const q = view.root.getObjectByName(bone)!.getWorldQuaternion(new THREE.Quaternion());
+      return new THREE.Euler().setFromQuaternion(q).y;
+    };
+    view.setPose(.1, .1, true, undefined, 0);
+    advance(.2);
+    expect(yaw('pelvis')).toBeCloseTo(Math.PI / 4);
+    expect(yaw('spine_01')).toBeCloseTo(0);
+    view.setPose(-.1, -.1, true, undefined, 0, true);
+    advance(.2);
+    expect(yaw('pelvis')).toBeCloseTo(Math.PI / 4);
+    view.setPose(0, -.05, true, undefined, 0);
+    advance(1 / 60);
+    expect(current()).toBe('Jog_Left_Loop');
+    expect(yaw('pelvis')).toBeGreaterThan(0);
+    advance(.2);
+    expect(yaw('pelvis')).toBeCloseTo(-Math.atan(.5));
+    view.attack(0, 1);
+    advance(.2);
+    expect(yaw('spine_01')).toBeCloseTo(0);
+    expect(yaw('pelvis')).toBeCloseTo(-Math.atan(.5));
+    view.setPose(0, -.05, false, undefined, 0);
+    advance(.2);
+    expect(yaw('pelvis')).toBeCloseTo(0);
+  });
+
   it('锁定敌人时依据移动方向选择侧跑和倒跑，面朝敌人', () => {
     const { view, current } = fixture();
     view.setPose(0, 0, true, undefined, 0);
@@ -539,10 +622,11 @@ describe('持械时的全身与上身衔接', () => {
     expect(view['overlay']).toBeNull();
     expect(phase()).toBeCloseTo(step);
     expect(action().loop).toBe(THREE.LoopRepeat);
-    expect(action().timeScale).toBe(view['run']!.timeScale);
+    const rate = runGaits.male.adult.staff * (5 / 6);
+    expect(action().timeScale).toBeCloseTo(rate);
     for (let i = 0; i < 68; i++) view.update(1/60);
     const afterLoop = phase();
-    expect(afterLoop).toBeCloseTo((step + 68/60 * view['run']!.timeScale) % 1);
+    expect(afterLoop).toBeCloseTo((step + 68/60 * rate) % 1);
     view.setPose(1, 2, true, .5);
     expect(current()).toBe('Jog_Fwd_LeanR_Loop_lower');
     expect(action().getClip().name).toBe('Staff_Idle_upper');
@@ -621,11 +705,13 @@ describe('持械时的全身与上身衔接', () => {
       view.setPose(x, z, true, undefined, 0);
       const carry = 'Axe_1H_Run' + (direction === 'Bwd' ? 'Back' : direction);
       expect(current()).toBe(carry);
+      const rate = action().timeScale;
+      expect(rate).toBeCloseTo((direction === 'Bwd' ? runGaits.male.adult.backward : runGaits.male.adult.side) * (4 / 6));
       expect(view['overlay']).toBeNull();
       view.setCombatStance(true);
       expect(current()).toBe('Axe_2H_Run' + (direction === 'Bwd' ? 'Back' : direction));
       expect(view['overlay']).toBeNull();
-      expect(action().timeScale).toBe(view['run']!.timeScale);
+      expect(action().timeScale).toBe(rate);
       expect(phase()).toBeCloseTo(step);
       view.setCombatStance(false);
       expect(phase()).toBeCloseTo(step);

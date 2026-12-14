@@ -2,6 +2,7 @@ import {
   CLIENT_MOVE_DISTANCE,
   CORRECTION_THRESHOLD,
   isValidMoveTarget,
+  isWalkable,
   MOVE_SPEED,
   Pathfinder,
   setPath,
@@ -21,8 +22,9 @@ const TRAIL_SPACING = 0.25;
 /** 跟随服务端位置时的平滑程度。 */
 const FOLLOW_SHARPNESS = 10;
 const SETTLED_DISTANCE = 0.05;
-/** 位置快照精确到厘米，停步校正最后半厘米可以直接对齐。 */
-const STOP_SNAP_DISTANCE = 0.005;
+/** 快照坐标按两厘米取整，停步不必花多帧追赶一个量化单位。 */
+const STOP_SNAP_DISTANCE = 0.02;
+const STOP_SHARPNESS = 16;
 
 /**
  * 本地玩家：点击后不等服务器，立刻按同一套寻路规则开始走（本地预测）。
@@ -81,6 +83,10 @@ export class LocalPlayer implements Mover {
   private readonly pathfinder: Pathfinder;
   private trail: TrailPoint[] = [];
   private following = false;
+  private correctionPath: Point[] | null = null;
+  private correctionIndex = 1;
+  /** 纠正坐标时保留上一次的主动朝向，避免把回拉当成反向输入。 */
+  get correcting(): boolean { return this.following; }
   private serverX = 0;
   private serverZ = 0;
   private serverMoving = false;
@@ -137,18 +143,32 @@ export class LocalPlayer implements Mover {
   /** 收到快照里自己的权威位置。 */
   onServerState(x: number, z: number, moving: boolean, sampleTime = Infinity): void {
     if (this.motion || sampleTime < this.motionUntil) return;
+    // 贴着格子边缘的坐标可能向上取整进墙。只在快照的半个量化单位内向原格回退。
+    if (!isWalkable(this.map, x, z)) {
+      const dx = x - STOP_SNAP_DISTANCE / 2, dz = z - STOP_SNAP_DISTANCE / 2;
+      if (isWalkable(this.map, dx, z)) x = dx;
+      else if (isWalkable(this.map, x, dz)) z = dz;
+      else if (isWalkable(this.map, dx, dz)) { x = dx; z = dz; }
+      else return;
+    }
+    const changed = x !== this.serverX || z !== this.serverZ;
     this.serverX = x;
     this.serverZ = z;
     this.serverMoving = moving;
-    if (this.following) return;
-    // 服务器收到停步时可能已经多走了一小步。等停步后的静止快照，再对齐真正的终点。
-    const stopped = this.stopRequestedAt !== undefined && sampleTime >= this.stopRequestedAt &&
-      !moving && !this.hasMovement && (x !== this.x || z !== this.z);
-    if (stopped || this.distanceToPrediction(x, z) > CORRECTION_THRESHOLD) {
+    if (this.following) {
+      if (!changed) return;
+    } else {
+      // 服务器收到停步时可能已经多走了一小步。等停步后的静止快照，再对齐真正的终点。
+      const stopped = this.stopRequestedAt !== undefined && sampleTime >= this.stopRequestedAt &&
+        !moving && !this.hasMovement && (x !== this.x || z !== this.z);
+      if (!stopped && this.distanceToPrediction(x, z) <= CORRECTION_THRESHOLD) return;
       this.following = true;
       this.path = null;
       this.corrections++;
     }
+    // 最多在快照变化时寻路一次，独立于玩家主动提交的移动路线。
+    this.correctionPath = this.pathfinder.findPath(this.x, this.z, x, z);
+    this.correctionIndex = 1;
   }
 
   update(dt: number, now: number, jumpGoal?: Point | null): void {
@@ -167,25 +187,39 @@ export class LocalPlayer implements Mover {
         }
       }
     } else if (this.following) {
-      const dx = this.serverX - this.x;
-      const dz = this.serverZ - this.z;
-      const k = 1 - Math.exp(-FOLLOW_SHARPNESS * dt);
-      this.x += dx * k;
-      this.z += dz * k;
       const aligningStop = this.stopRequestedAt !== undefined && !this.serverMoving;
-      const settled = Math.hypot(dx, dz) < (aligningStop ? STOP_SNAP_DISTANCE : SETTLED_DISTANCE);
+      const settled = this.followServer(dt, aligningStop);
       this.moving = !settled && !aligningStop;
-      // 追上了而且服务端也停了：回到正常的预测模式。
-      if (settled && !this.serverMoving) {
-        this.following = false;
-        if (this.stopRequestedAt !== undefined) { this.x = this.serverX; this.z = this.serverZ; }
-      }
+      if (settled && !this.serverMoving) this.following = false;
     } else {
       this.moving = stepMover(this, MOVE_SPEED * this.speedFactor * dt);
     }
     if (!this.path) this.jumpRunPath = null;
     this.recordTrail(now);
     this.display.update(this, now);
+  }
+
+  private followServer(dt: number, stopping: boolean): boolean {
+    const route = this.correctionPath;
+    const corner = route && this.correctionIndex < route.length - 1 ? route[this.correctionIndex] : null;
+    const distance = Math.hypot(this.serverX - this.x, this.serverZ - this.z);
+    // 不连通的权威位置只能直接重置，不能插值穿墙。
+    if (!route || (!corner && distance < (stopping ? STOP_SNAP_DISTANCE : SETTLED_DISTANCE))) {
+      this.x = this.serverX; this.z = this.serverZ;
+      return true;
+    }
+    const k = 1 - Math.exp(-(stopping ? STOP_SHARPNESS : FOLLOW_SHARPNESS) * dt);
+    const dx = (corner?.x ?? this.serverX) - this.x, dz = (corner?.z ?? this.serverZ) - this.z;
+    // 一帧最多到下一个折点。即便低帧率也不把拐角两侧用一条直线连起来。
+    const length = Math.hypot(dx, dz);
+    const step = corner ? Math.max(distance * k, MOVE_SPEED * dt) : distance * k;
+    if (corner && length <= step) {
+      this.x = corner.x; this.z = corner.z;
+      this.correctionIndex++;
+    } else {
+      this.x += dx * (step / length); this.z += dz * (step / length);
+    }
+    return false;
   }
 
   private recordTrail(now: number): void {

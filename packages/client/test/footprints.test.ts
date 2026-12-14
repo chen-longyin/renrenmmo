@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
-import { emptyMap, Terrain } from '@mmo/shared';
+import { emptyMap, MOVE_SPEED, Terrain } from '@mmo/shared';
+import runGaits from '../src/runGaits.json';
+import { StridePose } from '../src/stridePose';
 import { FootContacts, Footprints, footprintSurface } from '../src/footprints';
 import type { Stamp } from '../src/footprints';
 import { groundShader, sole } from '../src/assets/landscape/ground.generated';
@@ -32,8 +34,10 @@ describe('地表和足印的资源与动画', () => {
       const mixer = new THREE.AnimationMixer(scene);
       const jogs = animations.filter(a => a.name.startsWith('Jog_'));
       expect(jogs).toHaveLength(6);
+      const scale = body.endsWith('teen') ? .86 : 1;
+      const rates = runGaits[body.startsWith('female') ? 'female' : 'male'][scale === 1 ? 'adult' : 'teen'];
       for (const clip of jogs) {
-        const contacts = new FootContacts(scene, body.endsWith('teen') ? .86 : 1);
+        const contacts = new FootContacts(scene, scale);
         const steps = vi.fn<Stamp>();
         const action = mixer.clipAction(clip).play();
         // 横移、倒退时仍然面朝 +Z。
@@ -53,6 +57,49 @@ describe('地表和足印的资源与动画', () => {
           if (clip.name === 'Jog_Bwd_Loop') expect(Math.cos(yaw)).toBeGreaterThan(0);
         }
         action.stop();
+      }
+      // 用游戏发布的 GLB 量脚掌相对地面的净滑移，左右脚分别统计，不能让相反偏差抵消。
+      const toe = new THREE.Vector3();
+      const feet = ['ball_l', 'ball_r'].map(name => scene.getObjectByName(name)!);
+      const stride = StridePose.fromModel(scene)!;
+      for (const [name, rate, bearing] of [
+        ['Jog_Fwd_Loop', rates.forward, 0], ['Jog_Bwd_Loop', rates.backward, 180],
+        ['Jog_Left_Loop', rates.side, 90], ['Jog_Right_Loop', rates.side, -90],
+      ] as const) {
+        const clip = THREE.AnimationClip.findByName(jogs, name);
+        if (!clip) throw new Error(`缺少跑步动作 ${name}`);
+        for (const degrees of [-45, 0, 45]) {
+          const angle = THREE.MathUtils.degToRad(bearing + degrees);
+          const dx = Math.sin(angle), dz = Math.cos(angle);
+          const action = mixer.clipAction(clip).setEffectiveTimeScale(rate).play();
+          const samples = feet.map(() => ({ start: new THREE.Vector3(), end: new THREE.Vector3(), frames: 0, drift: 0, count: 0 }));
+          for (let i = 0; i < 240; i++) {
+            stride.restore();
+            mixer.update(1/120);
+            stride.apply(THREE.MathUtils.degToRad(degrees));
+            scene.position.set(dx * i * MOVE_SPEED / 120, 0, dz * i * MOVE_SPEED / 120);
+            feet.forEach((foot, index) => {
+              const s = samples[index];
+              foot.getWorldPosition(toe);
+              if (toe.y <= .069 * scale) {
+                s.end.set(toe.x, 0, toe.z);
+                if (s.frames++ === 0) s.start.copy(s.end);
+              } else {
+                if (s.frames >= 10 && i > s.frames) {
+                  s.count++;
+                  s.drift += s.end.distanceTo(s.start);
+                }
+                s.frames = 0;
+              }
+            });
+          }
+          for (const s of samples) {
+            expect(s.count, name).toBeGreaterThan(0);
+            expect(s.drift / s.count, name + ' 偏转 ' + degrees).toBeLessThan(.05);
+          }
+          stride.restore();
+          action.stop();
+        }
       }
     });
 

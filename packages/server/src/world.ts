@@ -63,6 +63,7 @@ import {
   monsterMaxHp,
   monsterXpMilli, XP_SCALE, storyXp, canEquip, duplicateSetChance,
   MOVE_MIN_INTERVAL_MS,
+  SHORT_DIRECT_MOVE_RANGE,
   MOVE_SPEED,
   runningJumpWaypoint,
   merchantPosition,
@@ -2567,13 +2568,16 @@ export class World {
         continue;
       }
       const due = now - p.lastPathAt >= MOVE_MIN_INTERVAL_MS;
+      // 按键改向可以在下一个模拟步替换直线路径。同一玩家只检查最后一个落点，
+      // 隔墙、超距或检查额度用尽时仍按原间隔排队，不能借此增加 A* 次数。
+      const short = !due && Math.hypot(target.x - p.x, target.z - p.z) <= SHORT_DIRECT_MOVE_RANGE;
       // 同一掉落旁有许多人重复点脚下时，这些停步不占其他人的直线或绕墙额度。
-      let direct = threaded && target.x === p.x && target.z === p.z;
-      if (threaded && due && !direct && directBudget > 0) {
+      let direct = target.x === p.x && target.z === p.z;
+      if (!direct && directBudget > 0 && ((threaded && due) || short)) {
         directBudget--;
         direct = this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z);
       }
-      if (!due || (threaded ? !direct && capacity === 0 : budget === 0)) {
+      if ((!due && !direct) || (threaded ? !direct && capacity === 0 : budget === 0)) {
         this.stats.deferredPathfinds++;
         this.pathQueue.push(p);
         continue;

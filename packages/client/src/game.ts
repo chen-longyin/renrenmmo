@@ -80,7 +80,7 @@ import type { HoverPoint } from './input';
 import { SnapshotBuffer } from './interpolation';
 import type { Sample } from './interpolation';
 import { LocalPlayer } from './localPlayer';
-import { DIRECTIONAL_PATH_MAX_EXPANSIONS, directionalMovePlan, KeyboardMovement, isMoveKey, shouldRefreshKeyboardGoal } from './keyboardMovement';
+import { DIRECTIONAL_PATH_MAX_EXPANSIONS, directionalMovePlan, KeyboardMovement, isMoveKey, sameHeading, shouldRefreshKeyboardGoal } from './keyboardMovement';
 import type { Net } from './net';
 import { pickDropLabel, pickEntity, screenPickCandidate } from './picking';
 import type { PickCandidate } from './picking';
@@ -166,10 +166,8 @@ const KEY_INTERACT_RANGE = 4.2;
 const SHOP_CLOSE_MARGIN = 0.6;
 /** 离商人超过这么远就不画他了。和服务器的视野差不多大，画面里本来也看不到那么远。 */
 const MERCHANT_VISIBLE_DISTANCE = AOI_CELL_SIZE * 1.5;
-/** 自己跑步时两次脚步声的间隔：跑步动作一个来回（0.933 秒，播放速度 1.2）迈两步。 */
-const STEP_SECONDS = 0.39;
-/** 起步之后过这么久响第一声。 */
-const FIRST_STEP_SECONDS = 0.12;
+/** 起步后约三成步长响第一声，后续跟随实际跑步循环。 */
+const FIRST_STEP = .3;
 const PARTY_ERRORS: Record<PartyErrorReason, string> = {
   unavailable: '对方当前不可组队。',
   alreadyInParty: '你已经在队伍里。',
@@ -221,6 +219,7 @@ export class Game {
   private joystickDirection: Point | null = null;
   private get movementActive(): boolean { return this.keyboard.active || !!this.joystickDirection; }
   private keyboardGoal: Point | null = null;
+  private keyboardRemaining?: Point[];
   private keyboardDirection: Point | null = null;
   private keyboardLastAt = -Infinity;
   private readonly targeting: Targeting;
@@ -306,7 +305,7 @@ export class Game {
   private lastSkillError?: { text: string; until: number };
   private readonly castVersions = new Map<number, number>();
   /** 再过多久响下一声脚步。 */
-  private stepIn = FIRST_STEP_SECONDS;
+  private stepIn = FIRST_STEP;
   private lastFrameAt = performance.now();
 
   constructor(
@@ -1375,7 +1374,7 @@ export class Game {
     const wasActive = this.movementActive;
     this.joystickDirection = direction;
     if (direction && !wasActive) this.beginKeyboard();
-    if (direction) this.updateKeyboard(performance.now(), true);
+    if (direction) this.updateKeyboard(performance.now());
     else if (wasActive && !this.movementActive) this.stopKeyboardOrder();
   }
 
@@ -1383,6 +1382,7 @@ export class Game {
     this.keyboard.clear();
     this.joystickDirection = null;
     this.joystick?.cancel();
+    this.keyboardRemaining = undefined;
     this.keyboardGoal = this.keyboardDirection = null;
     this.keyboardLastAt = -Infinity;
   }
@@ -1395,6 +1395,7 @@ export class Game {
         manual: this.manualTarget || undefined });
       this.autoAttack.manual(performance.now());
     }
+    this.keyboardRemaining = undefined;
     this.keyboardGoal = this.keyboardDirection = null;
     this.keyboardLastAt = -Infinity;
     this.moveGoal = null;
@@ -1427,6 +1428,7 @@ export class Game {
     this.net.send({ t: 'cancelInteraction' });
     this.quest?.interrupt();
     this.marker.hide();
+    this.keyboardRemaining = undefined;
     this.keyboardGoal = this.keyboardDirection = null;
     this.keyboardLastAt = -Infinity;
   }
@@ -1445,33 +1447,59 @@ export class Game {
     if (!direction) { this.stopKeyboardOrder(); return; }
     if (this.local.display.dodgeInputBlocked) return;
     if (this.local.inCombatMotion && !this.local.jumping) {
+      this.keyboardRemaining = undefined;
       this.keyboardGoal = this.keyboardDirection = null;
       return;
     }
     const from = this.local.steeringOrigin;
-    if (!shouldRefreshKeyboardGoal(this.keyboardGoal, this.keyboardDirection, this.keyboardLastAt,
-      from, direction, now, keyChanged)) return;
-    let goal: Point | null;
-    let path: Point[] | null;
-    const plan = directionalMovePlan(from, direction, (x, z) => this.local.findMovePath(x, z, undefined, DIRECTIONAL_PATH_MAX_EXPANSIONS),
-      (ax, az, bx, bz) => this.pathfinder.lineOfSight(ax, az, bx, bz));
-    goal = plan?.goal ?? null;
-    path = plan?.path ?? null;
-    if (!goal || !path) {
-      this.stopKeyboardOrder();
-      this.keyboardLastAt = now;
-      return;
+    const bend = this.keyboardGoal;
+    const refresh = shouldRefreshKeyboardGoal(bend, this.keyboardDirection, this.keyboardLastAt,
+      from, direction, now, keyChanged && !this.joystickDirection);
+    if (this.local.correcting) this.keyboardRemaining = undefined;
+    const next = this.keyboardRemaining?.[0];
+    if (!refresh && !next) return;
+
+    const current = this.local.path?.[this.local.pathIndex] ?? from;
+    const continuing = bend && this.keyboardDirection && sameHeading(this.keyboardDirection, direction) &&
+      !this.local.inCombatMotion && !this.local.display.awaitingReply && !this.local.correcting &&
+      current.x === bend.x && current.z === bend.z;
+    const forward = next && (next.x - from.x) * direction.x + (next.z - from.z) * direction.z >= -1e-6;
+    if (refresh) {
+      const plan = directionalMovePlan(from, direction,
+        (x, z) => this.local.findMovePath(x, z, undefined, DIRECTIONAL_PATH_MAX_EXPANSIONS),
+        (ax, az, bx, bz) => this.pathfinder.lineOfSight(ax, az, bx, bz));
+      // 贴墙的直线落点不能替换仍能走的绕行路线。无新路时让两端走完已提交的路段。
+      if (continuing && (!plan || (plan.fallback && forward))) {
+        this.keyboardLastAt = now;
+      } else if (!plan) {
+        this.stopKeyboardOrder();
+        this.keyboardDirection = direction;
+        this.keyboardLastAt = now;
+        return;
+      } else {
+        if (!this.sendKeyboardStep(plan.path[0], plan.path[1])) return;
+        this.keyboardRemaining = plan.path.length > 2 ? plan.path.slice(2) : undefined;
+        this.keyboardDirection = direction;
+        this.keyboardLastAt = now;
+        return;
+      }
     }
+    // 短拐角可能在节流期内走完。沿刚算好的路线续一段，只验直线，不重新寻路。
+    if (!continuing || !forward || Math.hypot(bend.x - from.x, bend.z - from.z) > .35 ||
+      !this.pathfinder.lineOfSight(from.x, from.z, next.x, next.z)) return;
+    if (this.sendKeyboardStep({ x: from.x, z: from.z }, next)) this.keyboardRemaining?.shift();
+  }
+
+  /** 只提交当前可见的拐点，避免两端因起点相差半步而各自从障碍物的不同侧绕行。 */
+  private sendKeyboardStep(from: Point, goal: Point): boolean {
     if (this.local.display.awaitingReply && !this.local.jumping) {
       this.jumpInput = 'pending';
     } else {
-      if (!this.net.send({ t: 'moveTo', x: goal.x, z: goal.z })) return;
-      if (!this.local.jumping) this.local.followMovePath(path);
+      if (!this.net.send({ t: 'moveTo', x: goal.x, z: goal.z })) return false;
+      if (!this.local.jumping) this.local.followMovePath([from, goal]);
     }
-    this.moveGoal = goal;
-    this.keyboardGoal = goal;
-    this.keyboardDirection = direction;
-    this.keyboardLastAt = now;
+    this.moveGoal = this.keyboardGoal = goal;
+    return true;
   }
 
   private readonly onKeyUp = (ev: KeyboardEvent): void => {
@@ -1682,6 +1710,7 @@ export class Game {
     if (id === this.selfId) {
       if (this.selfDead || this.selfName === null || motion.start <= this.lastSelfMotionStart) return;
       this.lastSelfMotionStart = motion.start;
+      this.keyboardRemaining = undefined;
       // 起跳后重选同一个点也算新指令，只有沿用旧路线时才检查是否已经到达。
       const goal = this.moveGoal;
       const resume = motion.skill === 'jump' && (this.movementActive || !this.targeting.targetId) && goal &&
@@ -2302,16 +2331,16 @@ export class Game {
     }
   }
 
-  /** 自己跑动时按固定的间隔响脚步声。别人和怪物的脚步不响，人一多就成了一片噪声。 */
+  /** 同一个动作周期迈两步。变速或换方向时保留到下一步的进度。 */
   private updateSteps(dt: number): void {
-    if (!this.local.moving || this.local.display.yaw !== undefined) {
-      this.stepIn = FIRST_STEP_SECONDS;
+    const seconds = this.selfView?.stepSeconds;
+    if (!seconds || !this.local.moving || this.local.display.yaw !== undefined) {
+      this.stepIn = FIRST_STEP;
       return;
     }
-    this.stepIn -= dt;
+    this.stepIn -= dt / seconds;
     if (this.stepIn > 0) return;
-    // 多走过的那一点时间算进下一步里，帧率低的时候脚步也不会越来越慢、和跑步的动作错开。
-    this.stepIn += STEP_SECONDS;
+    this.stepIn += 1;
     this.sound.play('step');
   }
 
@@ -2373,16 +2402,16 @@ export class Game {
       this.local.update(dt, now, this.moveGoal);
       if (!this.local.display.preparing) this.releasePendingJumpMove();
       this.acquireAutoTarget(now);
-      this.updateSteps(dt);
     }
     const display = this.local.display;
     if (this.selfView) {
       this.selfView.setPose(display.x, display.z, this.local.moving, display.yaw,
-        this.combatFacing(this.targeting.targetId, display.x, display.z));
+        this.combatFacing(this.targeting.targetId, display.x, display.z), this.local.correcting);
       if (this.selfRestAt && !this.local.moving && !this.selfDead) {
         this.selfView.setResting(true); this.selfView.turnTo(this.selfRestAt.x, this.selfRestAt.z);
       }
       this.selfView.update(dt, this.rig.screenUp);
+      this.updateSteps(dt);
     }
 
     // 其他实体显示的是稍早一点的状态，这样总有前后两个快照可以插值。

@@ -1,0 +1,10 @@
+{
+  "male": {
+    "adult": { "forward": 0.96, "backward": 1.42, "side": 1.70, "staff": 1.20 },
+    "teen":  { "forward": 1.13, "backward": 1.67, "side": 1.76, "staff": 1.27 }
+  },
+  "female": {
+    "adult": { "forward": 1.00, "backward": 1.49, "side": 1.70, "staff": 1.21 },
+    "teen":  { "forward": 1.16, "backward": 1.72, "side": 1.76, "staff": 1.28 }
+  }
+}

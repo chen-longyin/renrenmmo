@@ -13,7 +13,8 @@ const MIN_DISTANCE = 16;
 const MAX_DISTANCE = 60;
 const DEFAULT_DISTANCE = 34;
 /** 跟随的平滑程度，越大跟得越紧。 */
-const FOLLOW_SHARPNESS = 8;
+const FOLLOW_SHARPNESS = 18;
+const ZOOM_SHARPNESS = 8;
 /** 双击中键或 Alt 回正的时间。缓入缓出比直接跳转更容易看清方向变化。 */
 const RESET_DURATION = 0.45;
 /**
@@ -137,7 +138,7 @@ export class CameraRig {
     const k = 1 - Math.exp(-FOLLOW_SHARPNESS * dt);
     this.target.x += (x - this.target.x) * k;
     this.target.z += (z - this.target.z) * k;
-    this.distance += (this.targetDistance - this.distance) * k;
+    this.distance += (this.targetDistance - this.distance) * (1 - Math.exp(-ZOOM_SHARPNESS * dt));
     this.apply();
   }
 

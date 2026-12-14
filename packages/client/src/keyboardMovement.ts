@@ -86,24 +86,43 @@ export function straightMoveGoal(
 export function directionalMovePlan(
   from: Point, direction: Point, findPath: (x: number, z: number) => Point[] | null,
   lineOfSight: (ax: number, az: number, bx: number, bz: number) => boolean,
-): { goal: Point; path: Point[] } | null {
+): { goal: Point; path: Point[]; fallback: boolean } | null {
   const ahead = { x: from.x + direction.x * LOOK_AHEAD, z: from.z + direction.z * LOOK_AHEAD };
   const perpendicular = { x: -direction.z, z: direction.x };
   for (const lateral of [0, 1, -1, 2, -2]) {
-    const goal = {
+    let goal = {
       x: ahead.x + perpendicular.x * lateral,
       z: ahead.z + perpendicular.z * lateral,
     };
     const path = findPath(goal.x, goal.z);
-    if (!path) continue;
+    if (!path || path.length < 2) continue;
+    // A* 的最后两格相邻时，原始终点可能太贴墙，无法从拐点直达。改试同一格的中心。
+    if (path.length > 2) {
+      const bend = path[path.length - 2];
+      if (!lineOfSight(bend.x, bend.z, goal.x, goal.z)) {
+        goal = { x: Math.floor(goal.x) + .5, z: Math.floor(goal.z) + .5 };
+        if (!lineOfSight(bend.x, bend.z, goal.x, goal.z)) continue;
+        path[path.length - 1] = goal;
+      }
+    }
+    // 屋内的近路有时要先掉头出门。允许平移绕开树干，但整条路线都不能逆着输入走。
     let length = 0;
-    for (let i = 1; i < path.length; i++)
-      length += Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z);
-    if (length <= LOOK_AHEAD * 2) return { goal, path };
+    for (let i = 1; i < path.length; i++) {
+      const dx = path[i].x - path[i - 1].x, dz = path[i].z - path[i - 1].z;
+      if (dx * direction.x + dz * direction.z < -1e-6) { length = Infinity; break; }
+      length += Math.hypot(dx, dz);
+    }
+    if (length <= LOOK_AHEAD * 2) return { goal, path, fallback: false };
   }
   const goal = straightMoveGoal(from, direction, lineOfSight);
   const path = goal && findPath(goal.x, goal.z);
-  return goal && path ? { goal, path } : null;
+  return goal && path ? { goal, path, fallback: true } : null;
+}
+
+/** 摇杆向量还包含推杆幅度，按夹角判断是否改向。 */
+export function sameHeading(a: Point, b: Point): boolean {
+  const delta = Math.atan2(a.x * b.z - a.z * b.x, a.x * b.x + a.z * b.z);
+  return Math.abs(delta) < HEADING_CHANGE;
 }
 
 /** 接近或跳过短目标时续行，镜头改向时按 150 毫秒节流。 */
@@ -111,15 +130,13 @@ export function shouldRefreshKeyboardGoal(
   lastGoal: Point | null, lastDirection: Point | null, lastAt: number,
   from: Point, direction: Point, now: number, keyChanged = false,
 ): boolean {
+  // 按键边沿只来一次。相反方向的输入必须能立刻脱离墙面，即使上次寻路失败。
+  if (keyChanged && lastDirection &&
+    (Math.abs(direction.x - lastDirection.x) > 1e-3 || Math.abs(direction.z - lastDirection.z) > 1e-3)) return true;
   if (now - lastAt < RENEW_INTERVAL_MS) return false;
   if (!lastGoal || !lastDirection) return true;
-  const delta = Math.atan2(
-    lastDirection.x * direction.z - lastDirection.z * direction.x,
-    lastDirection.x * direction.x + lastDirection.z * direction.z,
-  );
-  if (keyChanged && Math.abs(delta) > 1e-3) return true;
   const remainingX = lastGoal.x - from.x, remainingZ = lastGoal.z - from.z;
   // 跳跃可能越过四米短目标；目标在身后时不能再等“接近目标”才续跑。
-  return Math.abs(delta) >= HEADING_CHANGE || remainingX * direction.x + remainingZ * direction.z <= 0 ||
+  return !sameHeading(lastDirection, direction) || remainingX * direction.x + remainingZ * direction.z <= 0 ||
     Math.hypot(remainingX, remainingZ) <= RENEW_DISTANCE;
 }

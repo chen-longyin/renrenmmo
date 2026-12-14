@@ -10,7 +10,7 @@ import { KeyboardMovement } from '../src/keyboardMovement';
 import { Targeting } from '../src/targeting';
 import { InteractionView } from '../src/interactionView';
 import { DuelSession } from '../src/duelSession';
-import { FACTIONS, INTERP_DELAY_MS, villagePositions } from '@mmo/shared';
+import { FACTIONS, generateMap, INTERP_DELAY_MS, STATE_MOVING, villagePositions } from '@mmo/shared';
 
 const self = { x: 100.5, z: 100.5 };
 const melee = attackProfile({}), pistol = attackProfile({ mainHand: 'pistol_1' });
@@ -730,6 +730,102 @@ describe('桌面鼠标战斗指令', () => {
 });
 
 describe('键盘移动接入', () => {
+  function runForward(x: number, z: number, yawDegrees: number, frames: number, joystick = false) {
+    const map = generateMap(20261127), pathfinder = new Pathfinder(map);
+    const s = gameSetup(), local = new LocalPlayer(map), world = new World(map, () => .5);
+    const keyboard = new KeyboardMovement();
+    let now = 0, stops = 0, peak = 0, backward = 0, stopOrders = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    local.place(x, z);
+    const id = world.join('走位', { send(msg) {
+      if (msg.t !== 'snap') return;
+      for (const [who, sx, sz, state] of msg.entities) {
+        if (who === id) local.onServerState(Math.round(sx * 50) / 50, Math.round(sz * 50) / 50, state === STATE_MOVING, msg.time);
+      }
+    } }, 0, { x, z });
+    const send = (m: ClientMsg) => {
+      if (m.t === 'moveTo') {
+        expect(pathfinder.lineOfSight(local.x, local.z, m.x, m.z)).toBe(true);
+        return world.moveTo(id, m.x, m.z, now);
+      }
+      if (m.t === 'target') {
+        if (m.stopMove) stopOrders++;
+        world.setTarget(id, m.id, m.seq, m.stopMove, m.manual);
+      }
+      return true;
+    };
+    Object.assign(s.game, { map, local, keyboard, pathfinder, rig: { yawDegrees }, net: { send } });
+    if (joystick) s.call('onJoystickChange', { x: 0, z: -1 });
+    else {
+      keyboard.press('KeyW');
+      s.call('beginKeyboard');
+      s.call('updateKeyboard', 0, true);
+    }
+    const yaw = yawDegrees * Math.PI / 180;
+    for (let i = 1; i <= frames; i++) {
+      now = i * 1000 / 60;
+      s.call('updateKeyboard', now);
+      if (i % 3 === 0) world.tick(now);
+      const { x: ax, z: az } = local;
+      local.update(1 / 60, now);
+      const server = world.getPlayer(id)!;
+      if (!local.moving) stops++;
+      const progress = (x - local.display.x) * Math.sin(yaw) + (z - local.display.z) * Math.cos(yaw);
+      peak = Math.max(peak, progress);
+      backward = Math.max(backward, peak - progress);
+      expect(pathfinder.lineOfSight(ax, az, local.display.x, local.display.z)).toBe(true);
+      expect(Math.hypot(server.x - local.x, server.z - local.z)).toBeLessThan(.6);
+    }
+    expect(local.corrections).toBe(0);
+    expect(stopOrders).toBe(1); // 只有接管旧移动时的停步，不能在绕行或接近墙面时提前截断。
+    return { peak, stops, backward };
+  }
+
+  it.each([[247.5, 333.5], [258.5, 331.5], [192.5, 325.5]])(
+    '在 (%s, %s) 按住 W 连续绕障，同步可见拐点，预测与服务端不分道', (x, z) => {
+      expect(runForward(x, z, 45, 210).stops).toBe(0);
+    });
+
+  it.each([
+    [220.04, 152.28, 45, false], [545.5, 111.5, 225, false],
+    [210.03, 149.36, 309, false], [220.04, 152.28, 45, true],
+  ] as const)('在 (%s, %s) 连续绕行，贴墙落点不会覆盖有效路线（镜头 %s°，摇杆 %s）', (x, z, yaw, joystick) => {
+    const result = runForward(x, z, yaw, 300, joystick);
+    expect(result.peak).toBeGreaterThan(27);
+    expect(result.stops).toBe(0);
+    expect(result.backward).toBeLessThan(.02);
+  });
+
+  it.each([[367.77, 141.32, 45], [113.5, 65.5, 225]])(
+    '在 (%s, %s) 按住 W 靠墙，走完最后一段后停稳，不被静止快照拉回', (x, z, yaw) => {
+      const result = runForward(x, z, yaw, 180);
+      expect(result.peak).toBeGreaterThan(1.5);
+      expect(result.stops).toBeGreaterThan(30);
+      expect(result.backward).toBeLessThan(.02);
+    });
+
+  it('一次寻路保留多个短拐点，逐段发送，改向后不再续走旧路线', () => {
+    const s = gameSetup(), keys = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
+    const first = { x: self.x + .2, z: self.z }, second = { x: self.x + .4, z: self.z - .1 };
+    const third = { x: self.x + .4, z: self.z - .3 }, end = { x: self.x, z: self.z - 4 };
+    const find = vi.spyOn(s.local, 'findMovePath').mockReturnValueOnce([self, first, second, third, end]);
+    keys.press('KeyW');
+    s.call('beginKeyboard');
+    for (const [i, goal] of [first, second, third].entries()) {
+      s.call('updateKeyboard', i * 30);
+      expect(s.messages.at(-1)).toEqual({ t: 'moveTo', ...goal });
+      s.local.update(.03, i * 30 + 30);
+    }
+    expect(find).toHaveBeenCalledTimes(1);
+    keys.release('KeyW');
+    keys.press('KeyS');
+    s.call('updateKeyboard', 90, true);
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: s.local.x, z: s.local.z + 4 });
+    s.call('updateKeyboard', 120);
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(s.messages.filter(m => m.t === 'moveTo')).toHaveLength(4);
+  });
+
   it.each([['KeyQ', -1], ['KeyE', 1]] as const)('按 %s 沿屏幕斜前方移动并保留目标', (code, side) => {
     const s = gameSetup();
     vi.stubGlobal('HTMLInputElement', class {});
@@ -800,6 +896,36 @@ describe('键盘移动接入', () => {
     expect(s.local.z).toBeLessThan(self.z - 8);
   });
 
+  it('脚步声跟着跑步周期，改向保留半步进度，停下后不再响', () => {
+    const s = gameSetup(), play = vi.fn();
+    const view = Reflect.get(s.game, 'selfView');
+    Reflect.set(s.game, 'sound', { play });
+    s.call('updateSteps', .01);
+    view.stepSeconds = .5;
+    s.local.moving = true;
+    s.call('updateSteps', .15);
+    expect(play).toHaveBeenCalledWith('step');
+    s.call('updateSteps', .25);
+    view.stepSeconds = .3;
+    s.call('updateSteps', .14);
+    expect(play).toHaveBeenCalledTimes(1);
+    s.call('updateSteps', .02);
+    expect(play).toHaveBeenCalledTimes(2);
+    s.local.moving = false;
+    s.call('updateSteps', .5);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('W 按住时快速按下和松开 D，两次改向都立即替换原路线', () => {
+    const s = gameSetup(), keys = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
+    keys.press('KeyW'); s.call('beginKeyboard'); s.call('updateKeyboard', 0, true);
+    keys.press('KeyD'); s.call('updateKeyboard', 20, true);
+    expect(s.messages.at(-1)).toMatchObject({ t: 'moveTo', x: self.x + 4 * Math.SQRT1_2 });
+    keys.release('KeyD'); s.call('updateKeyboard', 45, true);
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: self.x, z: self.z - 4 });
+    expect(s.messages.filter(m => m.t === 'moveTo')).toHaveLength(3);
+  });
+
   it.each(['手机摇杆', 'WASD'])('%s 持续按住会绕过树或房屋，所有路段均可通行且松开即停', input => {
     const s = gameSetup(), finder = new Pathfinder(s.map);
     for (let x = 102; x <= 104; x++)
@@ -836,8 +962,7 @@ describe('键盘移动接入', () => {
     expect(find).toHaveBeenCalledTimes(5);
     expect(s.local.hasMovement).toBe(false);
     if (input === '手机摇杆') s.call('onJoystickChange', { x: -1, z: 0 });
-    else { keyboard.release('KeyD'); keyboard.press('KeyA'); }
-    s.call('updateKeyboard', 300);
+    else { keyboard.release('KeyD'); keyboard.press('KeyA'); s.call('updateKeyboard', 149, true); }
     s.local.update(.1, 300);
     expect(s.local.x).toBeLessThan(101.9);
   });

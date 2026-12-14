@@ -5,7 +5,7 @@
 //
 // 按素材库的分类读取人物，贴图来源通过清单核对。
 // --complete 使用 Source 人物和 Pro 动作库，检查六个体型和三十二个发型导出。
-// --bodies-only 只更新身体分区，不重建发型和共享造型目录。
+// --bodies-only 更新身体和配套步频表，不重建发型和共享造型目录。
 // 身体和发型分别输出为 GLB，浏览器可以共用配件。
 
 import fs from 'node:fs';
@@ -92,7 +92,7 @@ function bodySpecs() {
       // 源包把这一张贴图命名为 Ligh。
       const skin = characterTexture(name === 'Superhero_Male' ? 'T_Superhero_Male_Ligh.png' : `T_${name}_Light_BaseColor.png`);
       const out = body === 'superhero' ? `human_${modelSeries}.glb` : `human_${modelSeries}_${body}.glb`;
-      specs.push({ id: `${modelSeries}-${body}`, modelSeries, body, file, skin, out: `characters-v2/${out}` });
+      specs.push({ id: `${modelSeries}-${body}`, name, modelSeries, body, file, skin, out: `characters-v2/${out}` });
     }
   }
   return specs;
@@ -394,7 +394,7 @@ function addWeaponSocket(doc) {
  *   人物的旋转 = A · 动作库的旋转 · B
  * A 和 B 是由两边站立姿势算出来的常量。
  */
-function copyAnimations(doc, source, clips = CLIPS) {
+function copyAnimations(doc, source, clips = CLIPS, sideSteps) {
   const buffer = doc.getRoot().listBuffers()[0];
   const targets = nodesByName(doc);
   const globalRest = (node) => (node ? node.getWorldRotation() : [0, 0, 0, 1]);
@@ -416,15 +416,26 @@ function copyAnimations(doc, source, clips = CLIPS) {
       if (sourceSampler.getInterpolation() === 'CUBICSPLINE') throw new Error('不支持三次样条插值的动作');
 
       const output = sourceSampler.getOutput();
+      const leg = targetPath === 'rotation' ? sideSteps?.[sourceAnimation.getName()]?.[name] : undefined;
       // 跑动转向、侧移和待机张望由平滑插值衔接，隔帧取样可守住六种身体的下载预算。
       const sourceCount = output.getCount();
       const sampleIndices = [];
-      const stride = REDUCED_CLIPS.get(sourceAnimation.getName()) ?? 1;
+      const stride = leg ? 1 : REDUCED_CLIPS.get(sourceAnimation.getName()) ?? 1;
       for (let i = 0; i < sourceCount; i += stride) sampleIndices.push(i);
       if (sampleIndices.at(-1) !== sourceCount - 1) sampleIndices.push(sourceCount - 1);
       const count = sampleIndices.length;
       let values;
-      if (targetPath === 'rotation') {
+      if (leg) {
+        // 素材库已按身体骨长解算支撑脚，保留完整采样，不能再做一次骨架重定向。
+        if (leg.length !== count * 4 || count !== gaits.frames + 1) throw Error(`横移轨道帧数不一致：${name}`);
+        values = new Float32Array(leg.length);
+        for (let i = 0; i < leg.length; i += 4) {
+          const q = leg.slice(i, i + 4);
+          const length = Math.hypot(...q);
+          if (Math.abs(length - 32767) > 2) throw Error(`横移轨道旋转无效：${name}`);
+          values.set(q.map(v => v / length), i);
+        }
+      } else if (targetPath === 'rotation') {
         const a = multiply(conjugate(globalRest(node.getParentNode())), globalRest(sourceNode.getParentNode()));
         const b = multiply(conjugate(globalRest(sourceNode)), globalRest(node));
         largestCorrection = Math.max(largestCorrection, angleBetween(b, [0, 0, 0, 1]));
@@ -523,7 +534,7 @@ async function buildCharacter(spec, animationSource, referenceHeads) {
 
   addHairSockets(doc, referenceHeads, head);
   addWeaponSocket(doc);
-  const largestCorrection = copyAnimations(doc, animationSource);
+  const largestCorrection = copyAnimations(doc, animationSource, CLIPS, gaits.rigs[spec.name]);
   addShieldSocket(doc);
 
   await doc.transform(
@@ -588,7 +599,21 @@ for (const modelSeries of AVATAR_MODELS) {
   }
 }
 const animationSource = await io.read(ANIMATIONS);
+const viewer = path.dirname(sourceDir);
+const gaits = JSON.parse(fs.readFileSync(path.join(viewer, 'generated/side-steps.json'), 'utf8'));
+const rateData = fs.readFileSync(path.join(viewer, 'src/lib/runGaits.json'));
+if (gaits.fps !== 30 || gaits.frames !== 28 || JSON.stringify(gaits.rates) !== JSON.stringify(JSON.parse(rateData)))
+  throw Error('横移数据与步频不一致，请在素材库运行 npm run generate:gaits');
+for (const spec of bodies) for (const clip of ['Jog_Left_Loop', 'Jog_Right_Loop']) {
+  const tracks = gaits.rigs[spec.name]?.[clip];
+  for (const limb of ['thigh', 'calf', 'foot']) for (const side of ['l', 'r']) {
+    if (!tracks?.[limb + '_' + side]) throw Error(`${spec.name} 缺少横移轨道 ${clip} ${limb}_${side}`);
+  }
+}
 for (const spec of bodies) await buildCharacter(spec, animationSource, referenceHeads);
+const client = localOut ? models : materialOutput(sourceDir, new URL('../../packages/client/src', import.meta.url));
+client.write('runGaits.json', rateData);
+client.write('stridePose.ts', fs.readFileSync(path.join(viewer, 'src/lib/stridePose.ts')));
 if (!bodiesOnly) {
   for (const spec of hairs) await buildHair(spec);
   const catalog = localOut ? models : materialOutput(sourceDir, new URL('../../packages/shared/src', import.meta.url));

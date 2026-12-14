@@ -82,11 +82,13 @@ export const INTERP_DELAY_MS = 150;
 export const MAX_MOVE_DISTANCE = 60;
 /** 客户端允许点击的最远距离。比服务端略小，因为服务端的位置比本地预测稍慢。 */
 export const CLIENT_MOVE_DISTANCE = 56;
-/** 同一玩家两次寻路的最小间隔。 */
+/** 同一玩家两次常规寻路的最小间隔。 */
 export const MOVE_MIN_INTERVAL_MS = 100;
+/** 方向落点最远约 4.47 米，再给客户端与服务器之间的预测误差留 1.5 米。 */
+export const SHORT_DIRECT_MOVE_RANGE = 6;
 /** 每个 tick 最多做几次寻路，超出的排到后面的 tick。 */
 export const MAX_PATHFINDS_PER_TICK = 16;
-/** 开启寻路线程时，一个模拟步内最多检查这么多条直线路径。 */
+/** 每步的直线快速检查上限，后台寻路和短途改向共用。 */
 export const MAX_DIRECT_MOVES_PER_TICK = 512;
 /** 单次 A* 最多展开的格子数，超出视为找不到路。 */
 export const MAX_PATH_EXPANSIONS = 4000;

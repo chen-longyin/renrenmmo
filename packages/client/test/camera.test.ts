@@ -54,6 +54,16 @@ describe('narrowScreenScale', () => {
 });
 
 describe('CameraRig', () => {
+  it.each([30, 60, 120])('每秒 %i 帧匀速跑动时镜头紧跟，停步后快速收尾', fps => {
+    const rig = new CameraRig(dom, 16 / 9);
+    const start = rig.camera.position.clone();
+    for (let i = 1; i <= fps; i++) rig.update(6 * i / fps, 0, 1 / fps);
+    const gap = () => 6 - (rig.camera.position.x - start.x);
+    expect(gap()).toBeGreaterThan(0);
+    expect(gap()).toBeLessThan(.34);
+    for (let i = 0; i < fps / 4; i++) rig.update(6, 0, 1 / fps);
+    expect(gap()).toBeLessThan(.01);
+  });
   it('较远的初始镜头仍保留手动缩放，转屏与回正不重置距离', () => {
     const rig = new CameraRig(dom, 16 / 9, 40);
     expect(distanceOf(rig)).toBeCloseTo(40);

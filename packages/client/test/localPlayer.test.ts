@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLIENT_MOVE_DISTANCE, emptyMap, MOVE_SPEED } from '@mmo/shared';
+import { CLIENT_MOVE_DISTANCE, emptyMap, isWalkable, MOVE_SPEED, Pathfinder } from '@mmo/shared';
 import { LocalPlayer } from '../src/localPlayer';
 
 const FRAME = 1 / 60;
@@ -15,6 +15,53 @@ function runFrames(player: LocalPlayer, frames: number, startMs = 0): number {
 }
 
 describe('LocalPlayer', () => {
+  it.each([FRAME, .15])('迟到的快照在墙另一侧时逐段对齐，显示位置不穿墙（帧间隔 %s）', dt => {
+    const map = emptyMap();
+    for (let z = 78; z <= 82; z++) map.blocked[z * map.size + 81] = 1;
+    const local = new LocalPlayer(map), paths = new Pathfinder(map);
+    local.place(80.5, 80.5);
+    local.onServerState(82.5, 80.5, true);
+    expect(local.correcting).toBe(true);
+    for (let i = 1; i <= 150 && local.correcting; i++) {
+      const { x, z } = local;
+      local.onServerState(82.5, 80.5, false);
+      local.update(dt, i * dt * 1000);
+      expect(isWalkable(map, local.display.x, local.display.z)).toBe(true);
+      expect(paths.lineOfSight(x, z, local.display.x, local.display.z)).toBe(true);
+    }
+    expect(local).toMatchObject({ x: 82.5, z: 80.5, corrections: 1, correcting: false, moving: false });
+  });
+
+  it('快照在格线被取整进墙时回到可走侧，新输入立即接管校正', () => {
+    const map = emptyMap(), local = new LocalPlayer(map);
+    map.blocked[80 * map.size + 81] = 1;
+    local.place(78.5, 80.5);
+    local.onServerState(81, 80.5, false);
+    runFrames(local, 60);
+    expect(local.x).toBeCloseTo(80.99);
+    expect(isWalkable(map, local.x, local.z)).toBe(true);
+    local.onServerState(77, 80.5, true);
+    expect(local.correcting).toBe(true);
+    expect(local.requestMove(80.99, 83.5)).toBe(true);
+    runFrames(local, 60, 1000);
+    expect(local).toMatchObject({ correcting: false, x: 80.99, z: 83.5 });
+  });
+
+  it('松键后的微小补差一次对齐，明显偏差短暂收敛且不再起跑', () => {
+    for (const offset of [.002, -.019, -.2]) {
+      const local = new LocalPlayer(emptyMap());
+      local.place(80, 80);
+      local.stopMovement();
+      local.onServerState(80 + offset, 80, false);
+      local.update(FRAME, 1);
+      if (Math.abs(offset) <= .02) expect(local.x).toBe(80 + offset);
+      else expect(local.x).toBeGreaterThan(80 + offset);
+      expect(local.moving).toBe(false);
+      runFrames(local, 10);
+      expect(local.hasMovement).toBe(false);
+      expect(local.x).toBe(80 + offset);
+    }
+  });
   it('刚点击但还没渲染下一帧，以及服务器纠正期间，都不能算站定', () => {
     const player = new LocalPlayer(emptyMap());
     player.place(80.5, 80.5);

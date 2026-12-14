@@ -86,6 +86,7 @@ describe('屏幕方向键盘移动', () => {
       (ax, az, bx, bz) => pathfinder.lineOfSight(ax, az, bx, bz));
     expect(plan).not.toBeNull();
     expect(plan!.goal).toEqual({ x: 5.5, z: 1.5 });
+    expect(plan!.fallback).toBe(false);
     expect(plan!.path.length).toBeGreaterThan(2);
     expect(plan!.path[plan!.path.length - 1]).toEqual(plan!.goal);
   });
@@ -113,18 +114,42 @@ describe('屏幕方向键盘移动', () => {
       (ax, az, bx, bz) => pathfinder.lineOfSight(ax, az, bx, bz));
     expect(plan).not.toBeNull();
     expect(plan!.goal.x).toBeLessThan(5);
+    expect(plan!.fallback).toBe(true);
     expect(plan!.path).toHaveLength(2);
   });
 
-  it('直跑临近目标才续行，镜头和按键改向都有发送节流', () => {
+  it('最后一段太贴墙时试用同格中心，仍然无法直达就换另一条路线', () => {
+    const from = { x: 1.85, z: 1.25 }, bend = { x: 4.5, z: 1.5 };
+    const find = (x: number, z: number) => [from, bend, { x, z }];
+    const centered = directionalMovePlan(from, { x: 1, z: 0 }, find, (_x, _z, x) => x === 5.5);
+    expect(centered?.goal).toEqual({ x: 5.5, z: 1.5 });
+    expect(centered?.path.at(-1)).toEqual(centered?.goal);
+    const alternate = directionalMovePlan(from, { x: 1, z: 0 }, find, (_x, _z, _tx, z) => z > 2);
+    expect(alternate?.goal).toEqual({ x: 5.85, z: 2.25 });
+  });
+
+  it('房门和障碍旁不接受先后退或者中途折返的路线，允许纯侧移绕障', () => {
+    const from = { x: 10, z: 10 };
+    const plan = directionalMovePlan(from, { x: 1, z: 0 }, (x, z) => {
+      if (z === 10) return [from, { x: 9.5, z: 10 }, { x, z }];
+      if (z === 11) return [from, { x: 11, z: 10 }, { x: 10.5, z: 11 }, { x, z }];
+      return [from, { x: 10, z }, { x, z }];
+    }, () => true);
+    expect(plan?.goal).toEqual({ x: 14, z: 9 });
+  });
+
+  it('直跑临近目标才续行，键盘改向立即响应，镜头和摇杆连续采样仍节流', () => {
     const goal = { x: 0, z: 4 }, forward = { x: 0, z: 1 };
     const turned = { x: Math.sin(.2), z: Math.cos(.2) };
     expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, forward, 1100)).toBe(false);
     expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 2.6 }, forward, 1149)).toBe(false);
     expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 2.6 }, forward, 1150)).toBe(true);
     expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, turned, 1100)).toBe(false);
-    expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, turned, 1100, true)).toBe(false);
+    expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, turned, 1100, true)).toBe(true);
+    expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, forward, 1100, true)).toBe(false);
+    expect(shouldRefreshKeyboardGoal(null, forward, 1000, { x: 0, z: 1 }, { x: 0, z: -1 }, 1001, true)).toBe(true);
     expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, turned, 1150, true)).toBe(true);
+    expect(shouldRefreshKeyboardGoal(goal, forward, 1000, { x: 0, z: 1 }, { x: 0, z: .4 }, 1150)).toBe(false);
   });
 
   it.each([

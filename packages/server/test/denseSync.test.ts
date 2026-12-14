@@ -135,6 +135,21 @@ describe('单世界同步', () => {
     expect(w.getVitals(last)!.x).toBeGreaterThan(70.5);
   });
 
+  it('同一步内的快速改向共用直线检查额度，超额的下一步再处理', () => {
+    const workers: WorldCompute = { hasPaths: true, pathCapacity: 0, submit() { throw new Error('不应提交绕墙任务'); } };
+    const w = new World(emptyMap(), Math.random, undefined, workers);
+    const ids = Array.from({ length: MAX_DIRECT_MOVES_PER_TICK + 1 }, (_, i) =>
+      w.join(String(i), { send() {} }, 0, { x: 70.5, z: 70.5 }));
+    for (const id of ids) w.moveTo(id, 70.5, 70.5);
+    w.tick(50);
+    for (const id of ids) w.moveTo(id, 74.5, 70.5);
+    w.tick(100);
+    const moved = () => ids.filter(id => w.getVitals(id)!.x > 70.5).length;
+    expect(moved()).toBe(MAX_DIRECT_MOVES_PER_TICK);
+    w.tick(150);
+    expect(moved()).toBe(ids.length);
+  });
+
   it('新移动意图或顶号使旧的后台绕墙结果失效', () => {
     const map = emptyMap(); map.blocked[70 * map.size + 72] = 1;
     let release!: () => void;
