@@ -100,86 +100,134 @@
     },
     {
       "file": "two-hand/human_male_regular.glb",
-      "bytes": 248336,
+      "bytes": 301692,
       "source": "TwoHandAxe/Regular_Male",
       "retargeted": false,
-      "sourceSha256": "880842db68c6adb8f84771dc75fbcc2697c8a52b1b4775542f85f11fa703340e",
-      "sha256": "f0af77005e1f1b90d0481893a307bd9437a9a46e6d02594a4aba8c21a1a9c0e3",
+      "sourceSha256": "465b0d828a820c0e7511838218e9f71f06c7d2ee963d31233ae7ac32d99ad6c7",
+      "sha256": "d0a76e93fa5871b287a67a64cebfe1e4948abb8076005cd437567af3c79504c7",
       "clips": [
         "Axe_2H_Idle",
         "Axe_2H_Chop",
         "Axe_2H_Swing",
-        "Axe_2H_Heavy"
+        "Axe_2H_Heavy",
+        "Axe_1H_Idle",
+        "Axe_1H_Run",
+        "Axe_1H_RunLeft",
+        "Axe_1H_RunRight",
+        "Axe_1H_RunBack",
+        "Axe_1H_Rest",
+        "Axe_1H_Enter",
+        "Axe_1H_Exit"
       ]
     },
     {
       "file": "two-hand/human_female_regular.glb",
-      "bytes": 248900,
+      "bytes": 301380,
       "source": "TwoHandAxe/Regular_Female",
       "retargeted": false,
-      "sourceSha256": "b4f8eb8ac416ae95cb1435227057df43048dcdfa5159e8af10cfe816e3fa0284",
-      "sha256": "9407a006c56690cf849a06e0214a7ea72d534acae473d96a23ef03e9869322f5",
+      "sourceSha256": "d406aa037c15a55a64b23d2e0c10e3c390fdf5dd79feef6e8d0de6a38d61e71c",
+      "sha256": "c0e404b4e3cbf23673bb762d964aad58f1f08b077738f64e0b8e51d7e88b000d",
       "clips": [
         "Axe_2H_Idle",
         "Axe_2H_Chop",
         "Axe_2H_Swing",
-        "Axe_2H_Heavy"
+        "Axe_2H_Heavy",
+        "Axe_1H_Idle",
+        "Axe_1H_Run",
+        "Axe_1H_RunLeft",
+        "Axe_1H_RunRight",
+        "Axe_1H_RunBack",
+        "Axe_1H_Rest",
+        "Axe_1H_Enter",
+        "Axe_1H_Exit"
       ]
     },
     {
       "file": "two-hand/human_male_teen.glb",
-      "bytes": 249272,
+      "bytes": 301688,
       "source": "TwoHandAxe/Teen_Male",
       "retargeted": false,
-      "sourceSha256": "88c5a40bae45de7297411a4f45b834ea65871fac29868f82a17a419e4d9966ee",
-      "sha256": "c6a9b310d2b3780f57507b4bca55cd5e53d6d98a48667fb4c6df858685729564",
+      "sourceSha256": "163e6fe5ffb8ec7c4a2d81cdcaeb7891732a72235a398276cafdedc492c8a830",
+      "sha256": "c99f76d1d396c744c12b2f3d25774ce023e1b1e2002c5773285e8e52f7e0c7b2",
       "clips": [
         "Axe_2H_Idle",
         "Axe_2H_Chop",
         "Axe_2H_Swing",
-        "Axe_2H_Heavy"
+        "Axe_2H_Heavy",
+        "Axe_1H_Idle",
+        "Axe_1H_Run",
+        "Axe_1H_RunLeft",
+        "Axe_1H_RunRight",
+        "Axe_1H_RunBack",
+        "Axe_1H_Rest",
+        "Axe_1H_Enter",
+        "Axe_1H_Exit"
       ]
     },
     {
       "file": "two-hand/human_female_teen.glb",
-      "bytes": 248408,
+      "bytes": 300884,
       "source": "TwoHandAxe/Teen_Female",
       "retargeted": false,
-      "sourceSha256": "c4b9d57ad73494461cc12cfc0e8782d7e65178bb52e63fd4a69e406e022bb88a",
-      "sha256": "5e1ca0d834bccb2d3bc7c834282da4aaa930ad922246bc2166594e41895f6c06",
+      "sourceSha256": "ebe93b2c8fd05ffaa6f26f84f5d984fbaaf327f5d0f2babc285952644526d2b5",
+      "sha256": "a69f56f5f394975f63188d7156c923d2154034333e79739b06c7985665fe8e5a",
       "clips": [
         "Axe_2H_Idle",
         "Axe_2H_Chop",
         "Axe_2H_Swing",
-        "Axe_2H_Heavy"
+        "Axe_2H_Heavy",
+        "Axe_1H_Idle",
+        "Axe_1H_Run",
+        "Axe_1H_RunLeft",
+        "Axe_1H_RunRight",
+        "Axe_1H_RunBack",
+        "Axe_1H_Rest",
+        "Axe_1H_Enter",
+        "Axe_1H_Exit"
       ]
     },
     {
       "file": "two-hand/human_male.glb",
-      "bytes": 249148,
+      "bytes": 301656,
       "source": "TwoHandAxe/Superhero_Male",
       "retargeted": false,
-      "sourceSha256": "d1852d42a53046d03ce5273d404568c4be542edbc37f9b56d957dd61a1300253",
-      "sha256": "327ccc1f04adf99b5dfbfb8f0b21a24d5cf1339a361e2ff467400e898f69a56e",
+      "sourceSha256": "8e12886812c21c100d165703a34ecdd0a61a766796673095f08d0074387c747a",
+      "sha256": "65496249980752fa74a0b7ea742292ee1f2212e873336904b996f95ad2d837cc",
       "clips": [
         "Axe_2H_Idle",
         "Axe_2H_Chop",
         "Axe_2H_Swing",
-        "Axe_2H_Heavy"
+        "Axe_2H_Heavy",
+        "Axe_1H_Idle",
+        "Axe_1H_Run",
+        "Axe_1H_RunLeft",
+        "Axe_1H_RunRight",
+        "Axe_1H_RunBack",
+        "Axe_1H_Rest",
+        "Axe_1H_Enter",
+        "Axe_1H_Exit"
       ]
     },
     {
       "file": "two-hand/human_female.glb",
-      "bytes": 248900,
+      "bytes": 301376,
       "source": "TwoHandAxe/Superhero_Female",
       "retargeted": false,
-      "sourceSha256": "e97805a4ccc0d404a628ba892e0ecb8b4d2f8a6f33382fb601ed593610b9304d",
-      "sha256": "37678bac3286773117dac55d153c79e99912f65e4e306367fd7da1b7099b1f1d",
+      "sourceSha256": "cdb252a862bdc83d8fdf2e2b55539a517f01f378d1c9208cd8ff01f3df372339",
+      "sha256": "ec1ea56d389cf8634e7229b3e93dcf664fbe1c62c462dcd0065e68732cf2d26b",
       "clips": [
         "Axe_2H_Idle",
         "Axe_2H_Chop",
         "Axe_2H_Swing",
-        "Axe_2H_Heavy"
+        "Axe_2H_Heavy",
+        "Axe_1H_Idle",
+        "Axe_1H_Run",
+        "Axe_1H_RunLeft",
+        "Axe_1H_RunRight",
+        "Axe_1H_RunBack",
+        "Axe_1H_Rest",
+        "Axe_1H_Enter",
+        "Axe_1H_Exit"
       ]
     }
   ]

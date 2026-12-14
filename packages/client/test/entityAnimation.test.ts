@@ -599,11 +599,109 @@ describe('持械时的全身与上身衔接', () => {
     expect(current()).toBe('Staff_Idle');
   });
 
+  it('双手斧跑动中进出战斗保持步频和挂点，切换方向后仍单手跑动', async () => {
+    const { view, current, action } = heldFixture('two-hand');
+    view.setEquipment({ mainHand: 'axe_3' });
+    view.setPose(0, 1, true, 0);
+    view.update(.25);
+    const phase = () => view['current']!.time / view['current']!.getClip().duration;
+    const step = phase();
+    await Promise.resolve();
+    expect(current()).toBe('Axe_1H_Run');
+    expect(action().loop).toBe(THREE.LoopRepeat);
+    expect(action().timeScale).toBe(view['run']!.timeScale);
+    expect(phase()).toBeCloseTo(step);
+    const held = view.root.getObjectByName('item_axe_3')!;
+    expect(held.parent?.name).toBe('AxeSocket');
+    for (const [x, z, direction] of [[1, 1, 'Left'], [1, 0, 'Bwd'], [0, 0, 'Right']] as const) {
+      view.setPose(x, z, true, undefined, 0);
+      const carry = 'Axe_1H_Run' + (direction === 'Bwd' ? 'Back' : direction);
+      expect(current()).toBe(carry);
+      expect(view['overlay']).toBeNull();
+      view.setCombatStance(true);
+      expect(current()).toBe('Jog_' + direction + '_Loop_lower');
+      expect(action().getClip().name).toBe('Axe_2H_Idle_upper');
+      expect(phase()).toBeCloseTo(step);
+      view.setCombatStance(false);
+      expect(phase()).toBeCloseTo(step);
+      expect(current()).toBe(carry);
+      expect(view.root.getObjectByName('item_axe_3')).toBe(held);
+    }
+    for (const yaw of [.6, -.6]) {
+      view.setPose(0, 0, true, yaw);
+      expect(current()).toBe('Axe_1H_Run');
+      expect(phase()).toBeCloseTo(step);
+    }
+    view.setPose(0, 0, false);
+    expect(current()).toBe('Axe_1H_Idle');
+    view.attack(0, 4);
+    expect(current()).toBe('Axe_2H_Chop');
+    for (let i = 0; i < 60; i++) view.update(1 / 60);
+    expect(current()).toBe('Axe_1H_Idle');
+  });
+
+  it('营火坐下和起身使用单手过渡，战斗中死亡清理握姿，双手锤仍双手待机', async () => {
+    const { view, current, action } = heldFixture('two-hand');
+    view.setEquipment({ mainHand: 'dragon_axe' });
+    await Promise.resolve();
+    view.setResting(true);
+    expect(current()).toBe('Axe_1H_Enter');
+    expect(action().loop).toBe(THREE.LoopOnce);
+    for (let i = 0; i < 65; i++) view.update(1 / 60);
+    expect(current()).toBe('Axe_1H_Rest');
+    expect(action().loop).toBe(THREE.LoopRepeat);
+    view.setResting(false);
+    expect(current()).toBe('Axe_1H_Exit');
+    for (let i = 0; i < 65; i++) view.update(1 / 60);
+    expect(current()).toBe('Axe_1H_Idle');
+    view.setCombatStance(true);
+    view.setDead(true);
+    view.setDead(false);
+    expect(current()).toBe('Axe_1H_Idle');
+    view.setEquipment({ mainHand: 'hammer_3' });
+    expect(current()).toBe('Axe_2H_Idle');
+  });
+
+  it('迟到的持斧动作和中途换装不会重播坐下或起身，跳跃翻滚仍优先', async () => {
+    const { view, current, action } = heldFixture('two-hand');
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    view.setEquipment({ mainHand: 'axe_3' });
+    view.setResting(true);
+    view.update(.3);
+    expect(current()).toBe('GroundSit_Enter');
+    await Promise.resolve();
+    expect(current()).toBe('Axe_1H_Enter');
+    expect(action().time).toBeCloseTo(.3);
+    view.update(.8);
+    view.setResting(false);
+    view.update(.35);
+    view.setEquipment({});
+    expect(current()).toBe('GroundSit_Exit');
+    expect(action().time).toBeCloseTo(.35);
+    view.setEquipment({ mainHand: 'axe_3' });
+    expect(current()).toBe('Axe_1H_Exit');
+    expect(action().time).toBeCloseTo(.35);
+    view.setPose(0, 1, true);
+    view.startJumpPrediction(1000);
+    expect(current()).toBe('Jump_Start');
+    view.setCombatStance(true);
+    expect(current()).toBe('Jump_Start');
+    view.cancelJumpPrediction();
+    expect(action().getClip().name).toBe('Axe_2H_Idle_upper');
+    now.mockReturnValue(2000);
+    view.startDodgePrediction(2000);
+    view.setCombatStance(false);
+    expect(current()).toBe('Roll');
+    view.cancelDodgePrediction();
+    expect(current()).toBe('Axe_1H_Run');
+  });
+
   it('双手普攻交替出招，起跑不重播，重击与破甲用重斩，已带盾的旧档使用单手', async () => {
     const { view, current, action, load } = heldFixture('two-hand');
     view.setEquipment({ mainHand: 'axe_3', offHand: 'shield_1' });
     expect(load).not.toHaveBeenCalled();
     view.setEquipment({ mainHand: 'axe_3' });
+    view.setCombatStance(true);
     await Promise.resolve();
     expect(current()).toBe('Axe_2H_Idle');
     for (const [name, fx] of [['Chop', undefined], ['Swing', undefined], ['Heavy', { chargedStrike: true }], ['Heavy', { armorBreak: true }]] as const) {

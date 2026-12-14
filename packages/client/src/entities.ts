@@ -439,6 +439,7 @@ export class EntityView {
   private magePose: 'simple' | 'double' | 'bolt' | 'recover' | null = null;
   private mageStart = 0;
   private readonly motionSets = new Map<MotionStyle, WeaponMotions>();
+  private combatStance = false;
   private motionRequest = 0;
   private get heldMotions(): WeaponMotions | undefined {
     const style = motionStyle(this.equipment);
@@ -944,7 +945,7 @@ export class EntityView {
         once.clampWhenFinished = true;
       }
       mixer.addEventListener('finished', (ev) => {
-        if (ev.action === this.restEnter && this.resting) {
+        if (this.resting && ev.action === this.current && this.restTransition(ev.action) === 'enter') {
           this.sittingDown = false;
           this.refreshAction();
         }
@@ -1079,6 +1080,7 @@ export class EntityView {
     this.dead = dead;
     this.contacts?.reset();
     if (dead) {
+      this.combatStance = false;
       this.magePose = null;
       this.reloadDeadline = null;
       this.combatPose = undefined;
@@ -1494,6 +1496,13 @@ export class EntityView {
     this.playTransient(this.hitActions[this.idleCount++ % this.hitActions.length]);
   }
 
+  /** 和选敌及攻击动画独立，空挥、跳跃、翻滚均不续期。 */
+  setCombatStance(active: boolean): void {
+    if (this.combatStance === active) return;
+    this.combatStance = active;
+    this.refreshAction();
+  }
+
   /** 服务器确认的营火状态驱动坐姿；移动和战斗可以立即抢占，不等待起身动画。 */
   setResting(resting: boolean, interrupted = false): void {
     if (resting && (this.dead || this.moving || this.punching)) return;
@@ -1796,13 +1805,22 @@ export class EntityView {
     this.creatureMaterials.clear();
   }
 
+  private restTransition(action: THREE.AnimationAction | null): 'enter' | 'exit' | undefined {
+    if (!action) return;
+    if (action === this.restEnter || action.getClip().name === 'Axe_1H_Enter') return 'enter';
+    if (action === this.restExit || action.getClip().name === 'Axe_1H_Exit') return 'exit';
+  }
+
   /** 按当前状态选出应该播放的动作，和正在播放的不同时渐变过去。 */
   private refreshAction(now = performance.now()): void {
-    // 拿着武器刚打完的一小段时间里，站着时用戒备姿势代替普通的站立。
     const pistol = this.weaponKind === 'pistol';
     const motions = this.heldMotions;
-    const standing = motions ? motions.idle.full : pistol ? (this.guardLeft > 0 ? this.pistolAims[this.pistolAim] : null) ?? this.pistolIdle ?? this.idle
-      : this.weapon && this.guardLeft > 0 && this.guard ? this.guard : this.idle;
+    // 斧锤共用双手动作包。只有战士的双手斧在非战斗状态替换右臂。
+    const axe = this.player && !this.mage && this.weaponKind === 'axe' ? motions : undefined;
+    const relaxed = this.combatStance ? undefined : axe;
+    const standing = relaxed?.carry(this.idle) ?? motions?.idle.full ??
+      (pistol ? (this.guardLeft > 0 ? this.pistolAims[this.pistolAim] : null) ?? this.pistolIdle ?? this.idle
+        : this.weapon && this.guardLeft > 0 && this.guard ? this.guard : this.idle);
     const reloading = pistol && this.reloadDeadline !== null && this.pistolReload;
     const combat = this.combatPose;
     let pose: THREE.AnimationAction | undefined;
@@ -1832,19 +1850,26 @@ export class EntityView {
     const mageAction = casting ? staff?.full ?? this.mageActions.get(mageClip) : undefined;
     // 直线前跑直接使用完整持杖动作。转向、侧移和移动施法保留分层播放。
     const staffRun = this.runDirection === 'forward' && !this.runningTurn ? motions?.run : undefined;
+    const carryRun = this.moving ? relaxed?.carry(run) : null;
+    const sittingDown = this.sittingDown && !!this.restEnter;
+    let rest = sittingDown ? this.restEnter : this.restLoop;
+    if (this.resting && axe) rest = axe.carry(rest) ?? rest;
+    if (this.restTransition(this.transient) === 'exit')
+      this.transient = axe?.carry(this.restExit) ?? this.restExit;
     const upper = mageAction ? staff?.upper ?? this.mageUpper.get(mageClip) ?? null :
-      reloading ? this.pistolReloadUpper : this.punching ? this.punchUpper : staffRun ? null : motions?.idle.upper ?? null;
+      reloading ? this.pistolReloadUpper : this.punching ? this.punchUpper : staffRun || carryRun ? null : motions?.idle.upper ?? null;
     const nextOverlay = !this.dead && !pose && this.moving && run && this.lowerRuns.has(run) ? upper : null;
     const next = this.dead ? this.death : pose ? pose : nextOverlay ? this.lowerRuns.get(run!)! :
       mageAction ? mageAction : reloading ? this.pistolReload : this.punching ? this.punch : this.transient ? this.transient :
-      this.moving ? (this.walking && this.walk ? this.walk : staffRun ?? run) : this.resting && this.restLoop ? (this.sittingDown && this.restEnter ? this.restEnter : this.restLoop) : this.talkLeft > 0 && this.talk ? this.talk : standing;
+      this.moving ? (this.walking && this.walk ? this.walk : carryRun ?? staffRun ?? run) :
+      this.resting && rest ? rest : this.talkLeft > 0 && this.talk ? this.talk : standing;
     if (next === this.current && nextOverlay === this.overlay) {
       this.updateHeldItems();
       return;
     }
     const previous = this.current, previousOverlay = this.overlay;
     const roll = this.combatActions.get(COMBAT_CLIPS.dodge);
-    const toRun = !!next && (next === staffRun || next === run || (run && next === this.lowerRuns.get(run)));
+    const toRun = !!next && (next === carryRun || next === staffRun || next === run || (run && next === this.lowerRuns.get(run)));
     const rollToRun = previous === roll && this.moving && toRun;
     const fade = rollToRun ? DODGE_RUN_FADE_SECONDS : next === roll || previous === roll ||
       (toRun && previous === this.combatActions.get(JUMP_LANDING.clip)) ? .08 : FADE_SECONDS;
@@ -1854,9 +1879,13 @@ export class EntityView {
       // 换方向、切换上下身动作时沿用步频，脚不会反复从第一帧迈起。
       const isRun = (action: THREE.AnimationAction | null | undefined) => !!action &&
         ([this.run, this.runTurnLeft, this.runTurnRight, this.runBackward, this.runLeft, this.runRight].includes(action) ||
-          action === this.motionSets.get('staff')?.run || [...this.lowerRuns.values()].includes(action));
+          action === this.motionSets.get('staff')?.run || action.getClip().name.startsWith('Axe_1H_Run') || [...this.lowerRuns.values()].includes(action));
       if (previous && next && isRun(previous) && isRun(next))
         next.time = (previous.time / previous.getClip().duration % 1) * next.getClip().duration;
+      // 坐下、起身时动作包可能刚加载完，也可能中途换装，必须接续原动作的进度。
+      const transition = this.restTransition(previous);
+      if (previous && next && transition && this.restTransition(next) === transition)
+        next.time = previous.time;
     }
     if (previousOverlay !== nextOverlay) {
       previousOverlay?.fadeOut(FADE_SECONDS);

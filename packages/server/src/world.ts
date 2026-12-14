@@ -27,7 +27,7 @@ import {
   decodeSnapshot, encodeSnapshot, MAX_VISIBLE_PLAYERS, SNAPSHOT_KEYFRAME_MS,
   AOI_CELL_SIZE,
   ATTACK_RANGE,
-  attackProfile, isPistol, GAME_PROTOCOL_VERSION, PISTOL_MAGAZINE_SIZE, PISTOL_RELOAD_MS,
+  attackProfile, isPistol, isTwoHandedMelee, GAME_PROTOCOL_VERSION, PISTOL_MAGAZINE_SIZE, PISTOL_RELOAD_MS,
   MANUAL_ATTACK_TIMEOUT_MS,
   armoredDamage, bagRoom, bagTotals, cloneSlots, combatStats, contractBoardPosition,
   lifestealHeal, thornsDamage, THORNS_ARMOR_BREAK_MS,
@@ -1511,6 +1511,7 @@ export class World {
           && Math.hypot(other.x - monster.x, other.z - monster.z) <= MONSTER_LOSE_RADIUS;
       }));
       monster.rewards?.taunt(p.characterId);
+      this.setCombatStance(p, now + REGEN_DELAY_MS);
       // 下个 tick 立刻按新的仇恨重选目标。
       monster.nextThinkAt = 0;
     } else if (target) {
@@ -2448,6 +2449,10 @@ export class World {
       }
     }
 
+    // 本帧的所有攻击结算后再检查到期，避免恰好第六秒命中时先松手再握紧。
+    for (const p of this.players.values()) {
+      if (p.combatStanceUntil !== undefined && p.combatStanceUntil <= now) this.setCombatStance(p, undefined);
+    }
     this.duels.tick(now);
     this.relics.tick(now);
     this.interactions.tick(now);
@@ -2466,6 +2471,15 @@ export class World {
       }
     }
     if (this.tickCount % SNAPSHOT_EVERY_TICKS === 0) this.sendSnapshots(now);
+  }
+
+  private setCombatStance(p: Player, until: number | undefined): void {
+    // 反甲可能先击倒攻击者。同一击的套装追加结算不能重新激活死者的姿势，倒地清理仍须广播。
+    if (p.classId !== 'adventurer' || (p.dead && until !== undefined)) return;
+    const changed = (p.combatStanceUntil === undefined) !== (until === undefined);
+    p.combatStanceUntil = until;
+    if (changed && carriesTwoHandedAxe(p))
+      this.broadcastNear(p.id, { t: 'combatStance', id: p.id, active: until !== undefined });
   }
 
   private expireEffects(p: Player, now: number): void {
@@ -3151,6 +3165,7 @@ export class World {
     const duel = this.duels.beforeDamage(attacker, target, now);
     // 失效的友方攻击不能在取消单挑后继续结算。
     if (!duel && attacker.kind === 'player' && target.kind === 'player' && attacker.faction === target.faction) return false;
+    if (attacker.kind === 'player') this.setCombatStance(attacker, now + REGEN_DELAY_MS);
     /** 减伤前的伤害，反甲按它结算。 */
     const raw = amount;
     /** 坚守状态要在击杀重置之前读出来，否则濒死一击的反甲会丢掉翻倍。 */
@@ -3165,6 +3180,7 @@ export class World {
     }
     if (target.kind === 'monster' && (target.brokenArmorUntil ?? 0) > now) amount = Math.round(amount * ARMOR_BREAK_MONSTER_MULTIPLIER);
     if (target.kind === 'player') {
+      this.setCombatStance(target, now + REGEN_DELAY_MS);
       this.interactions.cancel(target);
       this.relics.cancel(target, '受到攻击，物资读条已中断。');
       target.rationsUntil = target.nextRationAt = undefined;
@@ -3335,7 +3351,9 @@ export class World {
     if (target.kind === 'player' && !this.canFightPlayer(attacker, target, now)) return 0;
     const duel = this.duels.pair(attacker.id, target.id, now);
     if (!duel && target.kind === 'player' && attacker.faction === target.faction) return 0;
+    this.setCombatStance(attacker, now + REGEN_DELAY_MS);
     if (target.kind === 'player') {
+      this.setCombatStance(target, now + REGEN_DELAY_MS);
       amount = this.absorbSetShield(target, amount, now);
       if (target.shieldUntil > now && target.shieldAmount > 0) {
         const absorbed = Math.min(amount, target.shieldAmount);
@@ -3409,6 +3427,7 @@ export class World {
     e.frostUntil = undefined;
     if (e.kind === 'player') { this.cancelCast(e.id, now); e.shieldUntil = e.shieldAmount = 0; }
     if (e.kind === 'player') {
+      this.setCombatStance(e, undefined);
       this.setPlayerTarget(e, 0);
       e.repelUntil = e.armorBreakUntil = e.dodgeUntil = undefined;
       e.rationsUntil = e.nextRationAt = e.fireResistUntil = undefined;
@@ -3943,6 +3962,7 @@ export class World {
       if (EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]
         || !sameAffixes(p.equipmentAffixes[slot], p.publishedAffixes[slot])
         || (p.equipmentEnhance[slot] ?? 0) !== (p.publishedEnhance[slot] ?? 0))) {
+        const wasAxe = carriesTwoHandedAxe(p);
         p.publishedEquipment = { ...p.equipment };
         p.publishedAffixes = { ...p.equipmentAffixes };
         p.publishedEnhance = { ...p.equipmentEnhance };
@@ -3950,6 +3970,8 @@ export class World {
         this.syncSetRuntime(p, this.clock);
         this.broadcastNear(p.id, { t: 'equipment', id: p.id, equipment: { ...p.equipment },
           ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}) });
+        if (p.combatStanceUntil !== undefined && wasAxe !== carriesTwoHandedAxe(p))
+          this.broadcastNear(p.id, { t: 'combatStance', id: p.id, active: !wasAxe });
       }
     };
     if (this.persistence) this.persistence.transfer(p.characterId, this.getSaveState(p.id)!, change, confirm);
@@ -4452,6 +4474,11 @@ function snapshot(e: Character): SnapEntity {
   return [e.id, round2(e.x), round2(e.z), stateOf(e), publishedHp(e)];
 }
 
+function carriesTwoHandedAxe(p: Player): boolean {
+  const { mainHand, offHand } = p.publishedEquipment;
+  return !!mainHand && !offHand && ITEMS[mainHand].weapon?.kind === 'axe' && isTwoHandedMelee(ITEMS[mainHand]);
+}
+
 function info(e: Entity, viewer?: Player): EntityInfo {
   if (e.kind === 'drop') {
     // 全员拾取的巨龙装备也有落库 ownerId，不能把这个记账角色当成独占人。
@@ -4488,6 +4515,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
     if (e.publishedHonor) out.honor = e.publishedHonor;
     if (e.firearm.reloadUntil !== null) out.reloadUntil = e.firearm.reloadUntil;
     if (e.targetId) out.combatTargetId = e.targetId;
+    if (e.combatStanceUntil !== undefined && carriesTwoHandedAxe(e)) out.combatStance = true;
     if (e.restAt) out.restAt = { ...e.restAt };
     if (Object.keys(e.publishedEquipment).length) out.equipment = { ...e.publishedEquipment };
     if (Object.keys(e.publishedEnhance).length) out.equipmentEnhance = { ...e.publishedEnhance };

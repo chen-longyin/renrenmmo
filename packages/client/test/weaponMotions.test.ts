@@ -7,22 +7,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { defaultAppearance } from '@mmo/shared';
 import { readCombatPack } from '../combatPack';
 import manifest from '../combat-manifest.json';
+import axeCarry from '../src/axeCarry.json';
 import { CharacterAssets } from '../src/entities';
 import { WeaponMotions, motionStyle } from '../src/weaponMotions';
 import type { MotionStyle } from '../src/weaponMotions';
 
-const loader = new GLTFLoader();
+// 只跳过贴图解码，保留游戏 GLB 的实际骨架、步态与坐姿。
+const loader = new GLTFLoader().register(parser => {
+  parser.loadTextureImage = async () => new THREE.Texture();
+  return { name: 'test-texture' };
+});
 const read = (path: string) => readFileSync(new URL('../public/models/' + path, import.meta.url));
 const pack = readCombatPack();
-
-/** 直接使用已发布身体的骨长与层级，剥离需要浏览器解码的网格和贴图。 */
-async function skeleton(body: string) {
-  const bytes = read('characters-v2/' + body);
-  const { asset, scene, scenes, nodes } = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
-  const bones = nodes.map((n: { name?: string; children?: number[]; translation?: number[]; rotation?: number[]; scale?: number[] }) =>
-    ({ name: n.name, children: n.children, translation: n.translation, rotation: n.rotation, scale: n.scale }));
-  return (await loader.parseAsync(JSON.stringify({ asset, scene, scenes, nodes: bones }), '')).scene;
-}
 
 describe('持械动作包', () => {
   it('六种体型各自使用素材库发布的双手和法杖动作', () => {
@@ -35,6 +31,7 @@ describe('持械动作包', () => {
           file: directory + '/human_' + body + '.glb', retargeted: false, sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
         });
         if (directory === 'staff') expect(asset?.clips).toContain('Staff_Run');
+        else expect(asset?.clips).toEqual(expect.arrayContaining(Object.values(axeCarry)));
       }
     }
   });
@@ -79,7 +76,8 @@ describe('持械动作包', () => {
   it.runIf(pack.size > 0).each(['human_male', 'human_female', 'human_male_regular', 'human_female_regular', 'human_male_teen', 'human_female_teen'])(
     '%s 的两套动作与游戏骨架一致，斧锤挥击时双手持续贴合', async name => {
       const file = name + '.glb';
-      const body = await skeleton(file);
+      const { scene: body, animations: baseClips } = await loader.parseAsync(
+        Uint8Array.from(read('characters-v2/' + file)).buffer, '');
       for (const style of ['staff', 'two-hand'] as MotionStyle[]) {
         const entry = manifest.assets.find(a => a.file === style + '/' + file)!;
         const bytes = pack.get(entry.file)!;
@@ -124,6 +122,35 @@ describe('持械动作包', () => {
         const { palms, spacing } = socket.userData;
         const hands = ['hand_r', 'hand_l'].map(id => body.getObjectByName(id)!);
         const palm = new THREE.Vector3(), grip = new THREE.Vector3();
+        const leg = ['thigh_r', 'calf_r', 'foot_r'].map(bone => body.getObjectByName(bone)!);
+        // 按体型归一化。在挂点局部空间从柄尾向前，给大腿、小腿及护甲留出间隙。
+        const shaft = new THREE.Ray(new THREE.Vector3(0, -.11 * motions.scale, 0), new THREE.Vector3(0, 1, 0));
+        for (const [source, name] of Object.entries(axeCarry)) {
+          const arm = animations.find(c => c.name === name)!;
+          const right = new Set<string>();
+          body.getObjectByName('clavicle_r')!.traverse(node => right.add(node.name));
+          expect(arm.tracks.every(t => right.has(t.name.split('.')[0]))).toBe(true);
+          const original = baseClips.find(c => c.name === source)!;
+          expect(original.duration).toBeCloseTo(arm.duration, 5);
+          const base = mixer.clipAction(original);
+          const action = motions.carry(base)!;
+          expect(action.getClip().name).toBe(name);
+          expect(action.getClip().tracks).toContain(original.tracks.find(t => t.name === 'hand_l.quaternion'));
+          expect(motions.carry(base)).toBe(action);
+          action.play();
+          let max = 0, gap = Infinity;
+          for (let frame = 0; frame < arm.duration * 60; frame++) {
+            mixer.setTime(frame / 60);
+            hands[0].localToWorld(palm.fromArray(palms[0]));
+            socket.localToWorld(grip.set(0, spacing, 0));
+            max = Math.max(max, palm.distanceTo(grip));
+            const [hip, knee, foot] = leg.map(joint => socket.worldToLocal(joint.getWorldPosition(new THREE.Vector3())));
+            gap = Math.min(gap, shaft.distanceSqToSegment(hip!, knee!), shaft.distanceSqToSegment(knee!, foot!));
+          }
+          expect(max, name).toBeLessThan(.003);
+          expect(Math.sqrt(gap) / motions.scale, name).toBeGreaterThan(.14);
+          action.stop();
+        }
         for (const { full, upper: part } of motions.actions.values()) {
           for (const action of [full, part]) {
             action.setEffectiveTimeScale(1).play();

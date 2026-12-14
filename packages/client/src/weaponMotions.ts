@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { isTwoHandedMelee, ITEMS } from '@mmo/shared';
 import type { Equipment, WeaponKind } from '@mmo/shared';
+import axeCarry from './axeCarry.json';
 
 export type MotionStyle = 'staff' | 'two-hand';
 export type MotionPair = { full: THREE.AnimationAction; upper: THREE.AnimationAction };
+// 侧倾转弯仍沿用前跑步态。横移和后退各自匹配烘焙时使用的躯干、腿部动作。
+const carryByBase = new Map(Object.entries(axeCarry));
+carryByBase.set('Jog_Fwd_LeanL_Loop', axeCarry.Jog_Fwd_Loop);
+carryByBase.set('Jog_Fwd_LeanR_Loop', axeCarry.Jog_Fwd_Loop);
 
 export function motionStyle(gear: Equipment): MotionStyle | undefined {
   // 兼容旧档上已经装备的斧盾、锤盾，保留单手姿势，换装时由服务端处理互斥。
@@ -28,12 +33,14 @@ export class WeaponMotions {
   readonly idle: MotionPair;
   readonly run?: THREE.AnimationAction;
   readonly scale: number;
+  private readonly arms = new Map<string, THREE.AnimationClip>();
+  private readonly carried = new Map<THREE.AnimationAction, THREE.AnimationAction>();
   constructor(readonly style: MotionStyle, body: THREE.Object3D, mixer: THREE.AnimationMixer,
     source: THREE.Object3D, clips: THREE.AnimationClip[], upper: Map<string, THREE.AnimationClip>) {
     const staff = style === 'staff';
     const required = staff ? ['Staff_Idle', 'Staff_Fireball_Release', 'Staff_Burst', 'Staff_Recover', 'Staff_Shield']
       : ['Axe_2H_Idle', 'Axe_2H_Chop', 'Axe_2H_Swing', 'Axe_2H_Heavy'];
-    for (const name of required)
+    for (const name of staff ? required : [...required, ...Object.values(axeCarry)])
       if (!upper.has(name) || !clips.some(clip => clip.name === name)) throw Error('缺少持械动作 ' + name);
     const markerFor = (name: string) => {
       const marker = source.getObjectByName(name);
@@ -54,6 +61,10 @@ export class WeaponMotions {
     }
     const idleName = required[0];
     for (const clip of clips) {
+      if (clip.name.startsWith('Axe_1H_')) {
+        this.arms.set(clip.name, clip);
+        continue;
+      }
       // 前跑自带完整步态和握姿，保留混合器默认的全身循环。
       if (staff && clip.name === 'Staff_Run') {
         this.run = mixer.clipAction(clip);
@@ -69,6 +80,26 @@ export class WeaponMotions {
       }
     }
     this.idle = this.actions.get(idleName)!;
+  }
+
+  /** 只替换右臂，保留各方向跑步、左手摆动、呼吸和坐姿。每种基础动作只绑定一次。 */
+  carry(base: THREE.AnimationAction | null): THREE.AnimationAction | null {
+    if (!base) return null;
+    const cached = this.carried.get(base);
+    if (cached) return cached;
+    const original = base.getClip();
+    const name = carryByBase.get(original.name);
+    if (!name) return null;
+    const arm = this.arms.get(name)!;
+    const replaced = new Set(arm.tracks.map(track => track.name));
+    const tracks = original.tracks.filter(track => !replaced.has(track.name));
+    tracks.push(...arm.tracks);
+    const clip = new THREE.AnimationClip(name, original.duration, tracks);
+    const action = base.getMixer().clipAction(clip).setEffectiveTimeScale(base.timeScale);
+    action.setLoop(base.loop, base.repetitions);
+    action.clampWhenFinished = base.clampWhenFinished;
+    this.carried.set(base, action);
+    return action;
   }
 
   /** 普攻交替斜斩与横扫，重击和破甲单独使用蓄力动作。 */

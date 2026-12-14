@@ -7,6 +7,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { NodeIO } from '@gltf-transform/core';
 import { dedup, prune, resample } from '@gltf-transform/functions';
 import { materialOutput, materialRoot } from './material-store.mjs';
+import axeCarry from '../../packages/client/src/axeCarry.json' with { type: 'json' };
 
 const root = materialRoot(process.argv[2]);
 const viewer = path.dirname(root);
@@ -28,6 +29,34 @@ const assets = [];
 
 const output = new Map();
 
+// 单手携行只导出右臂和右手挂点，身体、左臂和腿沿用游戏对应的原始动作。
+function axeClips(doc, rig, manifest) {
+  const names = ['Axe_2H_Idle', 'Axe_2H_Chop', 'Axe_2H_Swing', 'Axe_2H_Heavy', ...Object.values(axeCarry)];
+  const animations = doc.getRoot().listAnimations();
+  for (const [base, name] of Object.entries(axeCarry)) {
+    if (manifest.clips.find(c => c.name === name)?.source !== base)
+      throw Error('素材库动作 ' + name + ' 必须使用 ' + base + '，请在查看器中运行 npm run generate:axe');
+  }
+  for (const name of names) {
+    const clip = animations.find(a => a.getName() === name);
+    const meta = manifest.clips.find(c => c.name === name);
+    const loop = /_(Idle|Run(?:Left|Right|Back)?|Rest)$/.test(name);
+    if (!clip || !meta || meta.loop !== loop || clip.getExtras().loop !== loop)
+      throw Error('素材库缺少持斧动作 ' + name + '，请在查看器中运行 npm run generate:axe');
+  }
+  for (const a of animations) if (!names.includes(a.getName())) a.dispose();
+  // 先用完整骨架求出挂点的手部局部坐标，再移除可复用的通用轨道。
+  reparentSocket(doc, rig, manifest);
+  const arm = new Set();
+  doc.getRoot().listNodes().find(n => n.getName() === 'clavicle_r').traverse(n => arm.add(n));
+  for (const a of doc.getRoot().listAnimations()) {
+    if (!a.getName().startsWith('Axe_1H_')) continue;
+    for (const c of a.listChannels()) if (!arm.has(c.getTargetNode())) c.dispose();
+    const used = new Set(a.listChannels().map(c => c.getSampler()));
+    for (const sampler of a.listSamplers()) if (!used.has(sampler)) sampler.dispose();
+  }
+}
+
 // 查看器把双手挂点放在骨架根下。改成右手局部轨道，才能与跑步下半身、转身和跳跃混合。
 function reparentSocket(doc, rig, manifest) {
   const nodes = doc.getRoot().listNodes();
@@ -39,7 +68,7 @@ function reparentSocket(doc, rig, manifest) {
   const impacts = {};
   for (const animation of doc.getRoot().listAnimations()) {
     const clip = manifest.clips.find(c => c.name === animation.getName());
-    if (!clip.loop) impacts[clip.name] = clip.impactFrames[0] / manifest.fps;
+    if (clip.impactFrames) impacts[clip.name] = clip.impactFrames[0] / manifest.fps;
     const channels = animation.listChannels();
     const tracks = channels.filter(c => c.getTargetNode() === socket);
     const samples = tracks[0].getSampler().getInput().getCount();
@@ -124,12 +153,7 @@ for (const kind of ['Staff', 'TwoHandAxe']) {
     const bytes = fs.readFileSync(sourcePath);
     const doc = await io.readBinary(bytes);
     if (kind === 'Staff') staffClips(doc, manifest, rig);
-    else {
-      for (const a of doc.getRoot().listAnimations()) {
-        if (!['Idle', 'Chop', 'Swing', 'Heavy'].includes(a.getName().slice('Axe_2H_'.length))) a.dispose();
-      }
-      reparentSocket(doc, rig, manifest);
-    }
+    else axeClips(doc, rig, manifest);
     for (const skin of doc.getRoot().listSkins()) skin.dispose();
     await doc.transform(resample(), prune({ keepLeaves: true }), dedup());
     // 已删片段的采样器仍可能持有访问器，纯动画包只保留实际引用的数据。

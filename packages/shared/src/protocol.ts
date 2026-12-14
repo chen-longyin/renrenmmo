@@ -84,6 +84,8 @@ export interface CharacterInfo {
   restAt?: Point;
   /** 当前攻击目标仅用于战斗朝向；伤害仍由服务器判定。 */
   combatTargetId?: number;
+  /** 双手斧处于交战握姿。进场时也同步，和是否锁定目标相互独立。 */
+  combatStance?: true;
   id: number;
   kind: CharacterKind;
   name: string;
@@ -299,6 +301,7 @@ export type ServerMsg =
   | { t: 'reloadPose'; id: number; until: number | null; completed?: true }
   | { t: 'restPose'; id: number; at: Point | null }
   | { t: 'combatTarget'; id: number; targetId: number }
+  | { t: 'combatStance'; id: number; active: boolean }
   /** 怪物的攻击目标变了；可靠投递，targetId 为 null 表示当前没有普攻目标。 */
   | { t: 'monsterTarget'; id: number; targetId: number | null }
   /** 选中怪物的仇恨概况；不可靠，只发给当前选中它的玩家。 */

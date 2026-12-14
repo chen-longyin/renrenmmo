@@ -1,0 +1,10 @@
+{
+  "Idle_Loop": "Axe_1H_Idle",
+  "Jog_Fwd_Loop": "Axe_1H_Run",
+  "Jog_Left_Loop": "Axe_1H_RunLeft",
+  "Jog_Right_Loop": "Axe_1H_RunRight",
+  "Jog_Bwd_Loop": "Axe_1H_RunBack",
+  "GroundSit_Enter": "Axe_1H_Enter",
+  "GroundSit_Idle_Loop": "Axe_1H_Rest",
+  "GroundSit_Exit": "Axe_1H_Exit"
+}

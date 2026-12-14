@@ -669,6 +669,9 @@ export class Game {
           this.clearTarget(false);
         }
         break;
+      case 'combatStance':
+        this.viewOf(msg.id)?.setCombatStance(msg.active);
+        break;
       case 'combatTarget': {
         const remote = this.remotes.get(msg.id);
         if (remote) remote.combatTargetId = msg.targetId;
@@ -965,6 +968,7 @@ export class Game {
       this.relics.faction = info.faction; this.relics.level = info.level;
       this.showCarrier(info.id, info.relicUntil ?? 0);
       this.selfView.setEquipment(info.equipment ?? {});
+      this.selfView.setCombatStance(!!info.combatStance);
       this.selfView.setReload(info.reloadUntil ?? null, this.net.serverNow());
       this.selfView.place(info.x, info.z);
       this.rig.snapTo(info.x, info.z);
@@ -1012,6 +1016,7 @@ export class Game {
     remote.view.place(info.x, info.z);
     remote.view.setHp(info.hp);
     remote.view.setEquipment(info.equipment ?? {});
+    remote.view.setCombatStance(!!info.combatStance);
     remote.view.setReload(info.reloadUntil ?? null, this.net.serverNow());
     if (info.cast) this.telegraphs.set(info.id, info.cast);
     // 进入视野时已经死了的，直接显示倒地的样子，不再播一遍倒下的过程。
