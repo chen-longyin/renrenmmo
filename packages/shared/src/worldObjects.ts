@@ -1,4 +1,4 @@
-import { bridgeById, EXPLORATION } from './worldLayout';
+import { bridgeById, valleyLayout } from './worldLayout';
 import type { Biome, Discovery } from './worldLayout';
 import type { GameMap } from './map';
 import { Terrain } from './map';
@@ -247,7 +247,7 @@ export function placeDiscoveries(map: GameMap, sites: WorldSites, reserved: Uint
     ['Crate_Wooden', 'Bench', 'Pot_2', 'Rope_1'],
     ['CampfireTripod', 'Barrel_Dark', 'Bench', 'Pot_2'],
   ];
-  return EXPLORATION.map(([name, cx, cz], index) => {
+  return valleyLayout(size).exploration.map(([name, cx, cz], index) => {
     const biome = Math.floor(index / 3) as Biome;
     for (let r = 0; r <= 40; r++) for (let dz = -r; dz <= r; dz++) {
       candidate: for (let dx = -r; dx <= r; dx++) {

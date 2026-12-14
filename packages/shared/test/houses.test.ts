@@ -17,7 +17,7 @@ describe('可进入的村庄房屋', () => {
     const houses = map.obstacles.filter((obstacle): obstacle is HouseObstacle => obstacle.kind === 'house');
     expect(houses).toHaveLength(12);
     expect(new Set(houses.map(house => house.houseId)).size).toBe(12);
-    expect(houses.find(house => house.houseId === 'stonewatch_northwest')).toMatchObject({ x: 338, z: 496 });
+    expect(houses.find(house => house.houseId === 'stonewatch_northwest')).toMatchObject({ x: 235, z: 346 });
     for (const house of houses) {
       const room = houseRoom(house), doors = houseDoorCells(house);
       const entry = outside(house, doors[0]);
@@ -47,7 +47,9 @@ describe('可进入的村庄房屋', () => {
 
   it('墙壁挡住攻击视线，敞开的门允许直线通行', () => {
     const map = generateMap(20261127), pathfinder = new Pathfinder(map);
-    expect(pathfinder.lineOfSight(340.5, 498.5, 340.5, 500.5)).toBe(true);
-    expect(pathfinder.lineOfSight(340.5, 497.5, 340.5, 495.5)).toBe(false);
+    const house = map.obstacles.find(o => o.kind === 'house' && o.houseId === 'stonewatch_northwest')!;
+    const x = house.x + 2.5, z = house.z;
+    expect(pathfinder.lineOfSight(x, z + 2.5, x, z + 4.5)).toBe(true);
+    expect(pathfinder.lineOfSight(x, z + 1.5, x, z - .5)).toBe(false);
   });
 });

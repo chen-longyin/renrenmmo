@@ -1,6 +1,6 @@
 import { Terrain, mulberry32 } from './map';
 import type { GameMap, Obstacle } from './map';
-import { Biome, LAKES, MOUNTAINS, PASS_OFFSETS, PONDS, VEGETATION } from './worldLayout';
+import { Biome, valleyLayout, VEGETATION } from './worldLayout';
 
 type Ground = Pick<GameMap, 'seed' | 'size' | 'terrain' | 'blocked'>;
 
@@ -19,19 +19,20 @@ function noise(seed: number, size: number, step: number) {
 
 export function paintGeography({ size, seed, terrain, blocked }: Ground, reserved: Uint8Array,
   river: Uint16Array) {
-  const coarse = noise(seed ^ 0x15ead9, size, 62);
+  const { lakes, ponds, mountains, passes, length, scale } = valleyLayout(size);
+  const coarse = noise(seed ^ 0x15ead9, size, 62 * scale);
   const fine = noise(seed ^ 0x915c83, size, 9);
   const biomes = new Uint8Array(size * size);
   const elevation = new Uint8Array((size + 1) ** 2);
   for (let z = 0; z < size; z++) for (let x = 0; x < size; x++) {
     const i = z * size + x;
     const n = coarse(x, z) + fine(x, z) * .17;
-    const latitude = z + n * 46;
+    const latitude = z / scale + n * 46;
     const west = x < river[z];
     const biome = Math.abs(x - river[z]) < 22 + 12 * n ? Biome.Marsh
-      : latitude < 330 && !west && x + n * 90 > 665 ? Biome.Canyon
+      : latitude < 330 && !west && x / scale + n * 90 > 665 ? Biome.Canyon
       : latitude < 485 ? (west ? Biome.Pine : Biome.Grove)
-      : latitude < 695 ? (!west && n > .05 ? Biome.Marsh : !west && x > 706 ? Biome.Grove : Biome.Prairie)
+      : latitude < 695 ? (!west && n > .05 ? Biome.Marsh : !west && x / scale > 706 ? Biome.Grove : Biome.Prairie)
       : latitude < 844 ? Biome.Waste : Biome.Rift;
     biomes[i] = biome;
     if (terrain[i] !== Terrain.Grass) continue;
@@ -54,21 +55,22 @@ export function paintGeography({ size, seed, terrain, blocked }: Ground, reserve
       reserved[i] = 1;
     }
   };
-  for (const l of LAKES) lake(l.x, l.z, l.rx, l.rz);
-  for (const [x, z] of PONDS) lake(x, z, 11, 8);
+  for (const l of lakes) lake(l.x, l.z, l.rx, l.rz);
+  for (const [x, z] of ponds) lake(x, z, length(11), length(8));
 
   // 山脊由同一张格点高度图生成。四个相邻格都可占用时才能抬高这个顶点。
   // 留出的两条山口贯穿每条山脉，跨区块的渲染也采样同一条边界。
-  for (const m of MOUNTAINS) {
-    for (let x = m.x - 145; x <= m.x + 145; x++) {
-      const dx = x - m.x;
-      const ridge = m.z + 10 * Math.sin(dx / 27) + 4 * Math.sin(dx / 9);
-      const pass = Math.min(...PASS_OFFSETS.map(offset => Math.abs(dx - offset)));
+  const reach = length(145), depth = length(53);
+  for (const m of mountains) {
+    for (let x = m.x - reach; x <= m.x + reach; x++) {
+      const dx = (x - m.x) / scale;
+      const ridge = m.z + scale * 10 * Math.sin(dx / 27) + scale * 4 * Math.sin(dx / 9);
+      const pass = Math.min(...passes.map(offset => Math.abs(x - m.x - offset)));
       // 在山脊采样横截面宽度，向两侧连续降到平地。逐点扰动宽度会在坡脚围出孤岛。
       const width = (28 + 4 * Math.cos(dx / 14) + fine(x, ridge) * 5) * (1 - (dx / 146) ** 4);
-      for (let z = m.z - 53; z <= m.z + 53; z++) {
+      for (let z = m.z - depth; z <= m.z + depth; z++) {
         const i = z * size + x;
-        const dz = z - ridge;
+        const dz = (z - ridge) / scale;
         const crag = fine(x, z);
         if (Math.abs(dz) < width + 16) {
           biomes[i] = Biome.Mountain;
@@ -93,8 +95,9 @@ export function scatterNature({ size, seed, blocked, terrain }: Ground, reserved
   const side = 64;
   for (let cz = 0; cz < size; cz += side) for (let cx = 0; cx < size; cx += side) {
     const rand = mulberry32(seed ^ 0x587c1f2b ^ Math.imul(cx, 0x17a445) ^ Math.imul(cz, 0x9e3779b9));
+    const width = Math.min(side, size - cx), depth = Math.min(side, size - cz);
     let trees = 0, rocks = 0;
-    for (let z = cz; z < cz + side; z += 2) for (let x = cx; x < cx + side; x += 2) {
+    for (let z = cz; z < cz + depth; z += 2) for (let x = cx; x < cx + width; x += 2) {
       const i = z * size + x;
       if (blocked[i] || reserved[i]) continue;
       const budget = VEGETATION[biomes[i]];
@@ -103,7 +106,7 @@ export function scatterNature({ size, seed, blocked, terrain }: Ground, reserved
     const plant = (tree: boolean, count: number) => {
       let remaining = Math.round(count * 4 / (side * side));
       for (let tries = remaining * 18; tries > 0 && remaining; tries--) {
-        const x = cx + Math.floor(rand() * side), z = cz + Math.floor(rand() * side);
+        const x = cx + Math.floor(rand() * width), z = cz + Math.floor(rand() * depth);
         const i = z * size + x;
         if (x < 2 || z < 2 || x >= size - 3 || z >= size - 3 ||
           reserved[i] || blocked[i] || terrain[i] === Terrain.Bank) continue;

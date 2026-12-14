@@ -162,6 +162,20 @@ describe('地图精细模型', () => {
     chunks.dispose();
   });
 
+  it('724 米地图只扫描末行末列的 20 米高度，所有裁剪包围盒有限', () => {
+    const map = generateMap(20261127), frustum = new THREE.Frustum();
+    const boxes: THREE.Box3[] = [];
+    vi.spyOn(frustum, 'intersectsBox').mockImplementation(box => { boxes.push(box); return false; });
+    const chunks = new LandscapeChunks(map.size, () => new Scenery(), map.expansion!.elevation);
+    chunks.update(frustum, { x: 710, z: 710 });
+    expect(boxes).toHaveLength(12 * 12);
+    expect(boxes.every(box => [...box.min.toArray(), ...box.max.toArray()].every(Number.isFinite))).toBe(true);
+    const edge = boxes.at(-1)!;
+    expect(edge.max.x - edge.min.x).toBeLessThan(64);
+    expect(edge.max.z - edge.min.z).toBeLessThan(64);
+    chunks.dispose();
+  });
+
   it('卸载一个区块不会销毁另一区块使用的几何与材质', () => {
     const resources = new SceneryResources(new THREE.Texture(), new THREE.Texture());
     const create = (x: number) => {

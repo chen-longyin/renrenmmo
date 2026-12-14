@@ -63,9 +63,9 @@ describe('任务分段导航', () => {
 
   it.each([
     [20261127, 8.5, 120.5, 'stonewatch'],
-    [20261127, 936.5, 984.5, 'north2'],
-    [20261201, 82.5, 97.5, 'stonewatch'],
-    [1, 137, 88, 'tidebound'],
+    [20261127, 662.5, 696.5, 'north2'],
+    [20261201, 58.5, 68.5, 'stonewatch'],
+    [1, 97, 62, 'tidebound'],
   ] as const)('种子 %i 从山区 (%f, %f) 能分段到达 %s', (seed, x, z, destination) => {
     const map = generateMap(seed), s = setup(map, { x, z });
     const target = destination === 'north2' ? map.expansion!.relic : mentorPosition(map.size, destination);
@@ -97,7 +97,7 @@ describe('任务分段导航', () => {
 
   it('大地图存在贯穿全图的阻挡时不会跨墙续路', () => {
     const map = generateMap(20261127);
-    for (let z = 0; z < map.size; z++) map.blocked[z * map.size + 512] = 1;
+    for (let z = 0; z < map.size; z++) map.blocked[z * map.size + map.size / 2] = 1;
     const s = setup(map, mentorPosition(map.size, 'stonewatch'));
     expect(s.navigation.start(s.local, mentorPosition(map.size, 'tidebound'), s.move)).toBe('unreachable');
     expect(s.navigation.active).toBe(false);

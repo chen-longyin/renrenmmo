@@ -1,7 +1,7 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本；README 中的版本号必须同步。 */
-export const GAME_VERSION = '0.28.5';
+export const GAME_VERSION = '0.29.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
 export const GAME_PROTOCOL_VERSION = 38;
 
@@ -39,9 +39,11 @@ export const MANUAL_ATTACK_TIMEOUT_MS = 1200;
 
 /** 地图边长（世界单位）。可行走网格每格 1×1。 */
 export const LEGACY_MAP_SIZE = 256;
-export const MAP_SIZE = 1024;
+/** 布局 12 使用的设计坐标系。迁移 026、027 需要按原种子完整还原。 */
+export const VALLEY_V12_SIZE = 1024;
+export const MAP_SIZE = 724;
 /** 地图布局改变时递增，让旧页面在建角和预测移动前刷新。 */
-export const MAP_LAYOUT_VERSION = 12;
+export const MAP_LAYOUT_VERSION = 13;
 /** 宝箱身份或存档语义改变才更新，随地标搬迁沿用原键；剧情调查点不能重置已经落库的轮次和冷却。 */
 export const CHEST_LAYOUT_VERSION = 8;
 export function chestWorldKey(seed: number): string { return `${seed}:${CHEST_LAYOUT_VERSION}`; }

@@ -74,6 +74,11 @@ esac
 `);
   command('curl', `if [ "\${FAIL_HEALTH:-0}" = 1 ] && [ -f "$DEPLOY_TEST_STATE/active-renrenmmo" ]; then exit 1; fi
 test -f "$DEPLOY_TEST_STATE/active-renrengame" || test -f "$DEPLOY_TEST_STATE/active-renrenmmo"
+if [ -f "$DEPLOY_TEST_STATE/verified" ] && [ -n "\${TEST_STATS_AFTER_BACKUP:-}" ]; then
+  if [ "$TEST_STATS_AFTER_BACKUP" = offline ]; then exit 1; fi
+  echo "$TEST_STATS_AFTER_BACKUP"
+  exit 0
+fi
 printenv TEST_STATS || echo '{"players":0}'
 `);
   command('pnpm', `echo "pnpm $1" >> "$DEPLOY_TEST_STATE/events"
@@ -95,6 +100,28 @@ fi
   const active = (service: string) => existsSync(join(state, 'active-' + service));
   const enabled = (service: string) => existsSync(join(state, 'enabled-' + service));
   const events = () => readFileSync(join(state, 'events'), 'utf8');
+  const addCompactMigration = () => {
+    const dir = join(repo, 'packages/server/migrations');
+    mkdirSync(dir);
+    writeFileSync(join(dir, '026_river_valley.sql'), '');
+    writeFileSync(join(dir, '027_compact_valley.sql'), '');
+    writeFileSync(join(repo, 'deploy/backup-world.mjs'), readFileSync(join(source, 'backup-world.mjs')));
+    git('add', '.'); git('commit', '-qm', '模拟河谷缩图升级');
+    const previous = join(app, 'current/packages/server/migrations');
+    mkdirSync(previous, { recursive: true });
+    writeFileSync(join(previous, '026_river_valley.sql'), '');
+    writeFileSync(join(envDir, 'env'), config.replace('DATABASE_URL=production', 'DATABASE_URL=postgres://test:private@localhost/world?options=-c%20search_path%3Ddev'));
+    command('pg_dump', `test "$PGPASSWORD" = private && [[ "$*" != *private* && "$*" == *-c%20search_path* ]] || exit 1
+test "\${FAIL_DUMP:-0}" != 1
+while [ "$1" != --file ]; do shift; done
+echo 存档 > "$2"
+echo backup >> "$DEPLOY_TEST_STATE/events"
+`);
+    command('pg_restore', `test "$1" = --list
+test -s "$2"
+touch "$DEPLOY_TEST_STATE/verified"
+`);
+  };
   const addManaMigration = () => {
     const dir = join(repo, 'packages/server/migrations');
     mkdirSync(dir);
@@ -105,7 +132,7 @@ fi
     writeFileSync(join(previous, '019_mage_class.sql'), '');
     writeFileSync(join(previous, '023_expand_world.sql'), '');
   };
-  return { run, active, enabled, events, app, oldApp, envDir, oldEnvDir, units, config, oldRelease, addManaMigration };
+  return { run, active, enabled, events, app, oldApp, envDir, oldEnvDir, units, config, oldRelease, addManaMigration, addCompactMigration };
 }
 
 it('更名复用线上配置，验证构建后交接端口，并保留跨目录的旧资源', () => {
@@ -202,4 +229,42 @@ it('小数法力首次升级遇到积压时保留旧进程，切换后失败不�
   expect(result.stdout).toContain('小数法力迁移，不能自动回退');
   expect(realpathSync(join(f.app, 'current'))).not.toBe(previous);
   expect(f.events().match(/restart renrenmmo/g)).toHaveLength(2);
+});
+
+it.each([
+  '{"unsavedCharacters":1,"pendingPvpTransfers":0}',
+  '{"unsavedCharacters":0,"pendingPvpTransfers":1}',
+  'offline',
+])('缩图备份验证完毕后复查旧服，遇到 %s 时不切换链接或重启', after => {
+  const f = installation();
+  expect(f.run().status).toBe(0);
+  const previous = realpathSync(join(f.app, 'current'));
+  f.addCompactMigration();
+  const result = f.run({ TEST_STATS: '{"unsavedCharacters":0,"pendingPvpTransfers":0}', TEST_STATS_AFTER_BACKUP: after });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('未确认的存档');
+  expect(f.events()).toContain('backup');
+  expect(realpathSync(join(f.app, 'current'))).toBe(previous);
+  expect(f.active('renrenmmo')).toBe(true);
+  expect(f.events().match(/restart renrenmmo/g)).toHaveLength(1);
+});
+
+it('首次缩图校验积压、备份和种子，失败不丢旧存档，切换之后不启用旧坐标版本', () => {
+  const f = installation();
+  expect(f.run().status).toBe(0);
+  const previous = realpathSync(join(f.app, 'current'));
+  f.addCompactMigration();
+  const stats = { TEST_STATS: '{"unsavedCharacters":0,"pendingPvpTransfers":0}' };
+  expect(f.run({ TEST_STATS: '{"unsavedCharacters":1,"pendingPvpTransfers":0}' }).stderr).toContain('未确认的存档');
+  expect(f.run({ ...stats, FAIL_DUMP: '1' }).stderr).toContain('备份失败');
+  expect(realpathSync(join(f.app, 'current'))).toBe(previous);
+  expect(f.active('renrenmmo')).toBe(true);
+  const result = f.run({ ...stats, FAIL_START_ONCE: '1' });
+  expect(result.status).not.toBe(0);
+  expect(result.stdout).toContain('河谷缩图坐标迁移，不能自动回退');
+  const dir = result.stdout.match(/已备份到 (.+)。/)![1];
+  expect(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))).toMatchObject({ mapSeed: 20261127, previous });
+  expect(statSync(join(dir, 'world.dump')).mode & 0o777).toBe(0o600);
+  expect(f.run({ FAIL_DUMP: '1' }).status).toBe(0);
+  expect(f.events().match(/backup/g)).toHaveLength(1);
 });

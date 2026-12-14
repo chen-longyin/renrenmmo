@@ -62,7 +62,7 @@ function reachableLand(map: GameMap, village: Village): Uint8Array {
 function validSpawn(map: GameMap, villages: readonly Village[], point: Point): boolean {
   const terrain = map.terrain[Math.floor(point.z) * map.size + Math.floor(point.x)];
   return isWalkable(map, point.x, point.z)
-    && (!map.expansion || Math.abs(point.x - 512) > 52 ||
+    && (!map.expansion || Math.abs(point.x - map.size / 2) > 52 ||
       map.bridges.every(b => Math.hypot(point.x - b.x - b.w / 2, point.z - b.z - b.d / 2) >= (b.id === 'middle' ? 46 : 28)))
     && !houseFootprints(map).some(house => point.x >= house.x && point.x < house.x + house.w
       && point.z >= house.z && point.z < house.z + house.d)

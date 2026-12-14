@@ -1,9 +1,9 @@
-import { bridgeCenter, CROSSINGS, STARTER_REGIONS, MOUNTAINS, PASS_OFFSETS } from './worldLayout';
+import { bridgeCenter, valleyLayout, VILLAGE_ROAD_OFFSET } from './worldLayout';
 import type { Crossing, Discovery } from './worldLayout';
 import { paintGeography, scatterNature } from './geography';
 import { placeStorySites, placeWorldSites, placeDiscoveries } from './worldObjects';
 import type { WorldSites } from './worldObjects';
-import { LEGACY_MAP_SIZE, MAP_SIZE, SPAWN_CLEAR_RADIUS } from './constants';
+import { LEGACY_MAP_SIZE, MAP_SIZE, VALLEY_V12_SIZE, SPAWN_CLEAR_RADIUS } from './constants';
 import type { Point } from './pathfinding';
 import { villagePositions } from './villages';
 import houseCatalog from './houseCatalog.json';
@@ -123,7 +123,7 @@ export interface GameMap {
 }
 
 export interface MapExpansion {
-  readonly starters: typeof STARTER_REGIONS;
+  readonly starters: ReturnType<typeof valleyLayout>['starters'];
   readonly biomes: Uint8Array;
   /** 格点高度，每单位 1/8 米。仅山体所在的不可走格有高度。 */
   readonly elevation: Uint8Array;
@@ -170,7 +170,7 @@ export function emptyMap(size: number = MAP_SIZE, seed = 0): GameMap {
 
 /** 先确定河道、桥和地标之间的通路，再放置会挡路的景物。 */
 export function generateMap(seed: number, size: number = MAP_SIZE): GameMap {
-  return size === MAP_SIZE ? generateExpandedMap(seed) : generateLegacyMap(seed, size);
+  return size === MAP_SIZE || size === VALLEY_V12_SIZE ? generateExpandedMap(seed, size) : generateLegacyMap(seed, size);
 }
 
 function generateLegacyMap(seed: number, size: number): GameMap {
@@ -311,17 +311,18 @@ function generateLegacyMap(seed: number, size: number): GameMap {
 }
 
 /** 标准世界以两村和七座桥为锚点；小地图仍走原有生成器。 */
-function generateExpandedMap(seed: number): GameMap {
-  const size = MAP_SIZE;
+function generateExpandedMap(seed: number, size: number): GameMap {
+  const { center: mid, scale, axis, length, point, crossings, mountains, passes, starters } = valleyLayout(size);
   const ground = emptyMap(size, seed);
   const { terrain, blocked } = ground;
   const reserved = new Uint8Array(size * size);
   const riverCenters = new Uint16Array(size);
   const obstacles: Obstacle[] = [];
   const villages = villagePositions(size);
-  const outposts = [{ x: 320, z: 820 }, { x: 800, z: 820 }];
-  const forest = { x: 272, z: 440 }, meadow = { x: 284, z: 596 };
-  const oldPost = { x: 448, z: 488 }, ruins = { x: 576, z: 488 };
+  const outposts = [point(320, 820), point(800, 820)];
+  const forest = point(272, 440), meadow = point(284, 596);
+  // 中桥集结区、沿河路和两侧遗址整体保留，缩短外围道路，避免道路切掉遗迹墙体。
+  const oldPost = { x: mid - 64, z: mid - 24 }, ruins = { x: mid + 64, z: mid - 24 };
   const landmarks: Landmark[] = [
     ...villages.map(v => ({ ...v, kind: 'village' as const })),
     { ...forest, kind: 'forest', name: '松影林' }, { ...meadow, kind: 'meadow', name: '南风草甸' },
@@ -331,11 +332,12 @@ function generateExpandedMap(seed: number): GameMap {
 
   const phase = mulberry32(seed ^ 0x45789)() * Math.PI * 2;
   for (let z = 0; z < size; z++) {
-    const nearest = Math.min(...CROSSINGS.map(b => Math.abs(z - b.row)));
+    const nearest = Math.min(...crossings.map(b => Math.abs(z - b.row)));
     const bend = Math.min(1, Math.max(0, nearest - 18) / 36);
-    const center = 512 + Math.round(bend * (17 * Math.sin(z / 61 + phase) + 7 * Math.sin(z / 23)));
+    const row = z / scale;
+    const center = mid + Math.round(bend * scale * (17 * Math.sin(row / 61 + phase) + 7 * Math.sin(row / 23)));
     riverCenters[z] = center;
-    const half = Math.max(4 + Math.round(Math.sin(z / 37 + phase)), 9 - Math.floor(Math.abs(z - 512) / 6));
+    const half = Math.max(4 + Math.round(Math.sin(row / 37 + phase)), 9 - Math.floor(Math.abs(z - mid) / 6));
     for (let x = center - half - 2; x <= center + half + 2; x++) {
       const i = z * size + x, water = Math.abs(x - center) <= half;
       terrain[i] = water ? Terrain.Water : Terrain.Bank;
@@ -343,14 +345,14 @@ function generateExpandedMap(seed: number): GameMap {
       reserved[i] = 1;
     }
   }
-  const bridges = CROSSINGS.map(b => {
+  const bridges = crossings.map(b => {
     const middle = b.id === 'middle', half = middle ? 13 : 8;
-    const bridge = { ...b, x: 512 - half, z: b.row - (middle ? 7 : 2), w: half * 2, d: middle ? 15 : 5 };
+    const bridge = { ...b, x: mid - half, z: b.row - (middle ? 7 : 2), w: half * 2, d: middle ? 15 : 5 };
     paintRect(terrain, size, bridge, Terrain.Bridge);
     paintRect(blocked, size, bridge, 0);
     paintRect(reserved, size, bridge, 1);
     // 主桥集结区、巨龙预警及物资守卫活动面不能被树石占用。
-    paintEllipse(reserved, size, 512, b.row, middle ? 43 : 32, middle ? 23 : 19, 1);
+    paintEllipse(reserved, size, mid, b.row, middle ? 43 : 32, middle ? 23 : 19, 1);
     return bridge;
   });
   const centerOf = (id: Crossing['id']) => bridgeCenter(bridges.find(b => b.id === id)!);
@@ -361,43 +363,50 @@ function generateExpandedMap(seed: number): GameMap {
   }
   paintEllipse(terrain, size, ruins.x, ruins.z, 17, 15, Terrain.Stone);
   for (const p of [oldPost, ruins, ...outposts]) paintEllipse(reserved, size, p.x, p.z, 22, 22, 1);
-  road(3.49, { x: 352, z: 512.5 }, { x: 672, z: 512.5 });
+  road(3.49, ...villages.map(v => ({ x: v.x, z: mid + .5 })));
   for (const sign of [-1, 1]) {
-    const bank = 512 + sign * 44, northSouth = 512 + sign * 128;
-    const at = (z: number, x = northSouth) => ({ x, z: z + .5 });
-    road(2.4, at(72), at(912), at(964, northSouth + sign * 35));
+    const village = villages[sign < 0 ? 0 : 1];
+    const bank = mid + sign * 44, northSouth = village.x - sign * VILLAGE_ROAD_OFFSET;
+    const at = (z: number, x = northSouth) => ({ x, z: axis(z) + .5 });
+    const outer = (z: number, offset: number) => at(z, mid + sign * length(offset));
+    road(2.4, at(72), at(912), at(964, northSouth + sign * length(35)));
     road(1.65, at(112, bank), at(912, bank));
     for (const b of bridges) {
-      if (b.id !== 'middle') road(2.49, at(b.row, 512), at(b.row, northSouth + sign * 30));
-      else for (let d = 0; d < 25; d++) {
+      if (b.id !== 'middle') {
+        const z = b.row + .5;
+        road(2.49, { x: mid, z }, { x: northSouth + sign * length(30), z });
+        continue;
+      }
+      for (let d = 0; d < 25; d++) {
         const width = 7 - Math.floor(d / 6);
-        const x = 512 + sign * (13 + d);
-        if (terrain[512 * size + x] === Terrain.Bridge) continue;
-        const apron = { x, z: 512 - width, w: 1, d: 2 * width + 1 };
+        const x = mid + sign * (13 + d);
+        if (terrain[mid * size + x] === Terrain.Bridge) continue;
+        const apron = { x, z: mid - width, w: 1, d: 2 * width + 1 };
         paintRect(terrain, size, apron, Terrain.Road);
         paintRect(reserved, size, apron, 1);
       }
     }
     const site = sign < 0 ? oldPost : ruins;
-    road(1.45, at(512, site.x), site, at(488, bank));
-    road(1.45, at(512, 512 + sign * 160), at(512, 512 + sign * 189),
-      at(471, 512 + sign * 212), at(440, 512 + sign * 240), at(384, 512 + sign * 197), at(384));
-    road(1.45, at(512, 512 + sign * 188), at(560, 512 + sign * 204), at(596, 512 + sign * 228),
-      at(640, 512 + sign * 190), at(640));
+    road(1.45, { x: site.x, z: mid + .5 }, site, { x: bank, z: site.z + .5 });
+    // 村口直到最后一栋房子以外保持直行。
+    road(1.45, at(512, village.x), at(512, village.x + sign * 29),
+      outer(471, 212), outer(440, 240), outer(384, 197), at(384));
+    road(1.45, at(512, village.x + sign * 28), outer(560, 204), outer(596, 228), outer(640, 190), at(640));
     const fort = outposts[sign < 0 ? 0 : 1];
-    road(2.39, at(640), at(718, 512 + sign * 196), at(784, fort.x), fort, at(855, fort.x), at(912));
-    road(1.45, at(820), fort, at(820, 512 + sign * 400), at(904, 512 + sign * 420));
-    road(1.45, at(240), at(240, 512 + sign * 232), at(225, 512 + sign * 348), at(176, 512 + sign * 411));
-    road(1.45, at(112), at(75, 512 + sign * 232), at(75, 512 + sign * 420));
+    road(2.39, at(640), outer(718, 196), at(784, fort.x), fort, at(855, fort.x), at(912));
+    road(1.45, at(820), fort, outer(820, 400), outer(904, 420));
+    road(1.45, at(240), outer(240, 232), outer(225, 348), outer(176, 411));
+    road(1.45, at(112), outer(75, 232), outer(75, 420));
   }
   // 每组山脉两处贯通山口，山脚小径连接南北两端。
-  for (const m of MOUNTAINS) {
-    const north = m.z < 512;
-    for (const offset of PASS_OFFSETS) {
+  for (const m of mountains) {
+    const north = m.z < mid;
+    const start = axis(north ? 75 : 820), end = axis(north ? 225 : 1012);
+    for (const offset of passes) {
       const x = m.x + offset;
-      road(1.45, { x, z: north ? 75 : 820 }, { x, z: north ? 225 : 1012 });
+      road(1.45, { x, z: start }, { x, z: end });
     }
-    road(1.45, { x: m.x - 56, z: north ? 225 : 1012 }, { x: m.x + 56, z: north ? 225 : 1012 });
+    road(1.45, ...passes.map(offset => ({ x: m.x + offset, z: end })));
   }
   const { biomes, elevation } = paintGeography(ground, reserved, riverCenters);
   const place = (o: Obstacle) => {
@@ -423,7 +432,7 @@ function generateExpandedMap(seed: number): GameMap {
       if (terrain[z * size + x] === Terrain.Road) return;
     place(o);
   });
-  const expansion: MapExpansion = { starters: STARTER_REGIONS, riverCenters, biomes, elevation,
+  const expansion: MapExpansion = { starters, riverCenters, biomes, elevation,
     relic: centerOf('north2'), dragon: centerOf('south3'), outposts, discoveries: [] };
   const map = { ...ground, obstacles, bridges, landmarks, expansion };
   const sites = placeWorldSites(map, reserved);
@@ -564,7 +573,7 @@ function keepLandConnected(blocked: Uint8Array, size: number, start: number, obs
       for (let row = z; row < z + d; row++) if (stranded(x - 1, row) || stranded(x + w, row)) return true;
       return false;
     };
-    const removable = obstacles.filter(o => (size !== MAP_SIZE || o.kind === 'tree' || o.kind === 'rock') && opensPocket(o));
+    const removable = obstacles.filter(o => ((size !== MAP_SIZE && size !== VALLEY_V12_SIZE) || o.kind === 'tree' || o.kind === 'rock') && opensPocket(o));
     if (removable.length === 0) {
       const i = blocked.findIndex((b, cell) => !b && !reached[cell]);
       throw new Error('地图上存在桥也无法连通的陆地 ' + i % size + ',' + Math.floor(i / size));

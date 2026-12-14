@@ -1,4 +1,4 @@
-import { bridgeCenter, isWalkable, villageAt, villagePositions } from '@mmo/shared';
+import { bridgeCenter, isWalkable, VILLAGE_ROAD_OFFSET, villageAt, villagePositions } from '@mmo/shared';
 import type { GameMap, Pathfinder, Point } from '@mmo/shared';
 
 const GRID = 32;
@@ -152,7 +152,7 @@ export function bridgeRoute(map: GameMap, finder: Finder, from: Point, target: P
   const start = source ? from : target, goal = source ? target : from;
   const bridge = map.bridges.find(b => distance(bridgeCenter(b), goal) < 4);
   if (!bridge) return null;
-  const x = home.x + (home.faction === 'stonewatch' ? 32 : -32);
+  const x = home.x + (home.faction === 'stonewatch' ? VILLAGE_ROAD_OFFSET : -VILLAGE_ROAD_OFFSET);
   const turn = { x, z: home.z + .5 }, at = { x, z: bridgeCenter(bridge).z };
   const path = finder.findPath(start.x, start.z, turn.x, turn.z);
   if (!path || !finder.lineOfSight(x, turn.z, x, at.z)) return null;

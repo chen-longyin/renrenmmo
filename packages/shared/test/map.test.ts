@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bridgeById, bridgeCenter, LAKES, MOUNTAINS, PASS_OFFSETS, patrolSites, PONDS,
   expeditionSites, FACTIONS, generateMap, guideLampPosition, inStarterRegion, isWalkable, LEGACY_MAP_SIZE,
-  MAP_SIZE, merchantPosition, Pathfinder, riverBank, SHOP_RANGE, SPAWN_CLEAR_RADIUS, Terrain, villageAt, villagePositions,
+  MAP_SIZE, VALLEY_V12_SIZE, merchantPosition, Pathfinder, riverBank, SHOP_RANGE, SPAWN_CLEAR_RADIUS, Terrain, villageAt, villagePositions,
 } from '../src/index';
 import type { GameMap } from '../src/index';
 
@@ -32,7 +32,7 @@ describe('探索地图', () => {
     const map = generateMap(seed);
     const c = map.size / 2;
     const land = map.blocked.reduce((total, value) => total + (value === 0 ? 1 : 0), 0);
-    const walkable = reachable(map, c * map.size + 352);
+    const walkable = reachable(map, c * map.size + villagePositions(map.size)[0].x);
     expect(walkable.size).toBe(land);
     const { discoveries, elevation, biomes } = map.expansion!;
     expect(discoveries).toHaveLength(24);
@@ -57,7 +57,7 @@ describe('探索地图', () => {
     const c = map.size / 2;
     const pathfinder = new Pathfinder(map);
     expect(map.bridges).toHaveLength(7);
-    expect(map.bridges.map(b => b.z + Math.floor(b.d / 2))).toEqual([112, 240, 384, 512, 640, 784, 912]);
+    expect(map.bridges.map(b => b.z + Math.floor(b.d / 2))).toEqual([79, 170, 271, 362, 453, 554, 645]);
     expect(map.bridges.map(b => b.name)).toEqual(['北三桥', '北二桥', '北一桥', '中桥', '南一桥', '南二桥', '南三桥']);
     for (const { x, z, w, d, id } of map.bridges) {
       expect(d).toBe(id === 'middle' ? 15 : 5);
@@ -68,9 +68,9 @@ describe('探索地图', () => {
     }
     const badWater = map.terrain.findIndex((surface, i) => surface === Terrain.Water && map.blocked[i] === 0);
     expect(badWater).toBe(-1);
-    const westBank = reachable(map, c * map.size + 352, (i) => map.blocked[i] === 0 && map.terrain[i] !== Terrain.Bridge);
-    expect(westBank.has(c * map.size + 352)).toBe(true);
-    expect(westBank.has(c * map.size + 672)).toBe(false);
+    const westBank = reachable(map, c * map.size + villagePositions(map.size)[0].x, (i) => map.blocked[i] === 0 && map.terrain[i] !== Terrain.Bridge);
+    expect(westBank.has(c * map.size + villagePositions(map.size)[0].x)).toBe(true);
+    expect(westBank.has(c * map.size + villagePositions(map.size)[1].x)).toBe(false);
   });
 
   it('中桥两侧各 25 米的桥头道路从十五格渐缩到七格，南三桥东西两岸都有集结空间', () => {
@@ -81,7 +81,7 @@ describe('探索地图', () => {
       for (let i = 0; i < 25; i++) {
         const col = east ? middle.x + middle.w + i : middle.x - i - 1;
         let width = 0;
-        for (let z = 505; z <= 519; z++) {
+        for (let z = middle.z; z < middle.z + middle.d; z++) {
           if (map.terrain[z * map.size + col] === Terrain.Road && isWalkable(map, col, z)) width++;
         }
         widths.push(width);
@@ -93,6 +93,26 @@ describe('探索地图', () => {
         expect(isWalkable(map, east ? dragon.x + dragon.w + x : dragon.x - 1 - x, z)).toBe(true);
       }
     }
+  });
+
+  it('标准世界面积减半，村庄、哨站建筑、交互对象、桥面和景点完整保留', () => {
+    const map = generateMap(20261127), old = generateMap(map.seed, VALLEY_V12_SIZE);
+    expect(map.size).toBe(724);
+    expect(map.size ** 2 / old.size ** 2).toBeCloseTo(.5, 3);
+    const features = (m: GameMap) => ({
+      landmarks: m.landmarks.map(l => l.name),
+      bridges: m.bridges.map(({ id, w, d, style }) => ({ id, w, d, style })),
+      objects: m.sites!.objects.map(o => [o.id, o.model, o.chest]),
+      story: m.sites!.story!.map(o => o.id),
+      props: m.sites!.props.map(o => [o.model, o.height]),
+      discoveries: m.expansion!.discoveries.map(d => d.name),
+      buildings: m.obstacles.filter(o => o.kind !== 'tree' && o.kind !== 'rock').map(o => {
+        const anchor = m.landmarks.filter(l => l.kind !== 'forest' && l.kind !== 'meadow')
+          .sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z))[0];
+        return { ...o, x: o.x - anchor.x, z: o.z - anchor.z, anchor: anchor.name };
+      }),
+    });
+    expect(features(map)).toEqual(features(old));
   });
 
   it('主路连接村庄、林地、遗迹和草甸，也通往每座桥', () => {
@@ -115,15 +135,15 @@ describe('探索地图', () => {
     const map = generateMap(20261127);
     expect(generateMap(map.seed, LEGACY_MAP_SIZE).bridges).toHaveLength(3);
     expect(map.expansion!.starters).toEqual([
-      { x: 224, z: 384, w: 256, d: 256, faction: 'stonewatch' },
-      { x: 544, z: 384, w: 256, d: 256, faction: 'tidebound' },
+      { x: 158, z: 271, w: 182, d: 182, faction: 'stonewatch' },
+      { x: 384, z: 271, w: 182, d: 182, faction: 'tidebound' },
     ]);
     for (const [i, v] of villagePositions(map.size).entries()) {
       expect(inStarterRegion(map, v.x, v.z)).toBe(true);
       expect(riverBank(map, v.x, v.z)).toBe(i ? 'east' : 'west');
-      expect(Math.abs(v.x - map.expansion!.riverCenters[v.z])).toBe(160);
+      expect(Math.abs(v.x - map.expansion!.riverCenters[v.z])).toBe(113);
     }
-    expect(inStarterRegion(map, 512, 512)).toBe(false);
+    expect(inStarterRegion(map, map.size / 2, map.size / 2)).toBe(false);
     const shuffled = { ...map, bridges: [...map.bridges].reverse() };
     expect(patrolSites(shuffled)).toEqual(patrolSites(map));
     expect(map.expansion!.relic).toEqual(bridgeCenter(bridgeById(shuffled, 'north2')!));

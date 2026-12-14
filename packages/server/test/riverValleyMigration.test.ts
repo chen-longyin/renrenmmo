@@ -1,13 +1,13 @@
 import { readdir } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { expect, it } from 'vitest';
-import { generateMap, isWalkable, riverBank, Terrain, villageAt, villagePositions } from '@mmo/shared';
+import { generateMap, isWalkable, riverBank, Terrain, VALLEY_V12_SIZE, villageAt, villagePositions } from '@mmo/shared';
 import { migrate } from '../src/db';
 import { relicWorldKey } from '../src/relicStore';
 import { oldRiverCenters, valleyRelocator } from '../src/riverValleyMigration';
 
 it('旧村按安全区、村庄地面和实际房屋判断，保留村外原岸的草地和道路', () => {
-  const map = generateMap(20261127), relocate = valleyRelocator(map);
+  const map = generateMap(20261127, VALLEY_V12_SIZE), relocate = valleyRelocator(map);
   for (const point of [{ x: 488.5, z: 489.5 }, { x: 599.5, z: 489.5 }, { x: 608.99, z: 512.5 }]) {
     expect(relocate(point, 'stonewatch')).toEqual(point);
     expect(relocate(point, 'tidebound')).toEqual(point);
@@ -21,7 +21,7 @@ it('旧村按安全区、村庄地面和实际房屋判断，保留村外原岸�
 });
 
 it.each([1, 99, 20261127])('迁移种子 %i 只移动旧村角色和不再适合原岸的坐标', seed => {
-  const map = generateMap(seed), relocate = valleyRelocator(map);
+  const map = generateMap(seed, VALLEY_V12_SIZE), relocate = valleyRelocator(map);
   const centers = oldRiverCenters(generateMap(seed, 256));
   expect(relocate({ x: 512, z: 512 }, 'tidebound')).toEqual({ x: 672.5, z: 512.5 });
   expect(relocate({ x: 623, z: 512 }, 'stonewatch')).toEqual({ x: 352.5, z: 512.5 });
@@ -40,7 +40,7 @@ it.each([1, 99, 20261127])('迁移种子 %i 只移动旧村角色和不再适合
 it.runIf(process.env.MMO_TEST_DATABASE_URL)('026 失败时回滚物资，成功后保留有效期、归属和生命值，重启不重复搬迁', async () => {
   const pool = new Pool({ connectionString: process.env.MMO_TEST_DATABASE_URL, max: 1 });
   try {
-    const map = generateMap(20261127);
+    const map = generateMap(20261127, VALLEY_V12_SIZE);
     const filename = '026_river_valley.sql';
     const others = (await readdir(new URL('../migrations/', import.meta.url)))
       .filter(file => file.endsWith('.sql') && file !== filename);

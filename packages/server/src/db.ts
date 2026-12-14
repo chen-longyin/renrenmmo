@@ -1,5 +1,6 @@
-import type { GameMap } from '@mmo/shared';
-import { migrateRiverValley } from './riverValleyMigration';
+import { generateMap, VALLEY_V12_SIZE, type GameMap } from '@mmo/shared';
+import { migrateValleyPositions, valleyRelocator } from './riverValleyMigration';
+import { compactValleyRelocator } from './compactValleyMigration';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { errorText } from './errors';
@@ -31,13 +32,18 @@ export async function migrate(pool: Pool, map?: GameMap): Promise<string[]> {
     const done = await client.query<{ name: string }>('SELECT name FROM schema_migrations');
     const applied = new Set(done.rows.map((r) => r.name));
     const pending = files.filter((file) => !applied.has(file));
+    let valley12: GameMap | undefined;
     for (const file of pending) {
       try {
         const sql = await readFile(new URL(file, MIGRATIONS_DIR), 'utf8');
         await client.query(sql);
-        if (file === '026_river_valley.sql') {
-          if (!map?.expansion) throw new Error('迁移 026 需要配置的完整世界地图');
-          await migrateRiverValley(client, map);
+        if (file === '026_river_valley.sql' || file === '027_compact_valley.sql') {
+          if (!map?.expansion) throw new Error('坐标迁移需要配置的完整世界地图');
+          // 从旧小图连升时，026 的目标和 027 的来源必须是同一张 1024 格河谷。
+          valley12 ??= generateMap(map.seed, VALLEY_V12_SIZE);
+          const relocate = file === '026_river_valley.sql'
+            ? valleyRelocator(valley12) : compactValleyRelocator(valley12, map);
+          await migrateValleyPositions(client, map.seed, relocate);
         }
         await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
       } catch (err) {

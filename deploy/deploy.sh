@@ -191,7 +191,17 @@ git -C "$REPO_DIR" archive --format=tar "$commit" | tar -x -C "$release"
 echo "$commit" > "$release/REVISION"
 rollback_target="$previous"
 if [ "$migrating" = 1 ]; then rollback_target="$legacy_current"; fi
-if [ -f "$release/packages/server/migrations/026_river_valley.sql" ] &&
+compact_migration=packages/server/migrations/027_compact_valley.sql
+backup_world=0
+if [ -n "$rollback_target" ] && [ -f "$rollback_target/$compact_migration" ] && [ ! -f "$release/$compact_migration" ]; then
+  die "目标版本无法读取缩图后的坐标，请按地图恢复说明一起还原数据库和发布版本。"
+fi
+if [ -f "$release/$compact_migration" ] &&
+   [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
+   [ ! -f "$rollback_target/$compact_migration" ]; then
+  incompatible_migration="河谷缩图坐标"
+  backup_world=1
+elif [ -f "$release/packages/server/migrations/026_river_valley.sql" ] &&
    [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
    [ ! -f "$rollback_target/packages/server/migrations/026_river_valley.sql" ]; then
   incompatible_migration="七桥河谷坐标"
@@ -277,17 +287,38 @@ rm -f "$unit_tmp"
 
 # ---- 切换并重启 ----
 
+check_old_saves() {
+  curl -fsS -m 2 "$health_url" | node -e '
+    const stats = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (stats.unsavedCharacters !== 0 || stats.pendingPvpTransfers !== 0) process.exit(1);
+  ' || die "旧服仍有未确认的存档或无法获取统计，已中止切换。请保留当前进程并检查写库日志。"
+}
+
 # 旧服关停时写库失败仍会退出。首次切换前跨两个自动存档周期检查，不能靠重启清除积压。
+old_running=0
 if [ -n "$incompatible_migration" ] &&
    { systemctl is-active --quiet "$SERVICE" || [ "$legacy_active" = 1 ]; }; then
+  old_running=1
   say "检查旧服存档是否已经写入…"
   for round in 1 2 3; do
     if [ "$round" -gt 1 ]; then sleep 5; fi
-    curl -fsS -m 2 "$health_url" | node -e '
-      const stats = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-      if (stats.unsavedCharacters !== 0 || stats.pendingPvpTransfers !== 0) process.exit(1);
-    ' || die "旧服仍有未确认的存档或无法获取统计，已中止切换。请保留当前进程并检查写库日志。"
+    check_old_saves
   done
+fi
+
+# 只在跨越 027 时备份。导出或验证失败仍保留旧服务和发布链接。
+if [ "$backup_world" = 1 ]; then
+  install -d -m 700 "$APP_DIR/backups"
+  backup="$(mktemp -d "$APP_DIR/backups/before-027-XXXXXX")"
+  if ! (umask 077 && node "$release/deploy/backup-world.mjs" "$ENV_FILE" "$backup" "$rollback_target"); then
+    die "首次缩图前备份失败，未切换版本。请检查 $backup。"
+  fi
+  say "缩图前数据库和地图种子已备份到 $backup。"
+  # 导出期间仍然有玩家写档。原先在线的旧服若已失联，也必须中止切换。
+  if [ "$old_running" = 1 ] || systemctl is-active --quiet "$SERVICE"; then
+    say "备份完成，复查旧服存档…"
+    check_old_saves
+  fi
 fi
 
 switch_to "$release"

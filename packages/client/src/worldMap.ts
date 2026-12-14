@@ -1,4 +1,4 @@
-import type { GameMap, Point } from '@mmo/shared';
+import { MAP_SIZE, type GameMap, type Point } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
 import { paintMapLabels } from './worldMapLabels';
@@ -31,10 +31,10 @@ export class WorldMapPanel {
   private view: ParchmentView | null = null;
   private readonly ctx = this.canvas.getContext('2d');
   private questMarkers: readonly QuestMarker[] = [];
-  private player: Point = { x: 512, z: 512 };
+  private player: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private yaw = 0;
   private lastPlayerPaint = 0;
-  private center: Point = { x: 512, z: 512 };
+  private center: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private scale = 1;
   private readonly pointers = new Map<number, Point>();
 

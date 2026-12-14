@@ -1,4 +1,4 @@
-import { Biome, MOUNTAINS, mulberry32, Terrain } from '@mmo/shared';
+import { Biome, valleyLayout, mulberry32, Terrain } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 
 type Pen = CanvasRenderingContext2D;
@@ -68,10 +68,12 @@ function addRelief(details: Detail[], map: GameMap) {
   ]);
   const { elevation } = map.expansion;
   // 取真实山脊各段最高点，横向宽度在山口前收住，留出通道。
-  for (const m of MOUNTAINS) {
+  const { mountains, length } = valleyLayout(map.size);
+  for (const m of mountains) {
     const stride = map.size + 1;
-    for (let x = m.x - 140; x <= m.x + 140; x += 20) {
-      let z: number = m.z;
+    for (let i = -7; i <= 7; i++) {
+      const x = m.x + length(i * 20);
+      let z = m.z;
       for (let y = m.z - 32; y <= m.z + 32; y++) {
         if (elevation[y * stride + x] > elevation[z * stride + x]) z = y;
       }

@@ -74,12 +74,12 @@ describe('七桥河谷全图标注', () => {
     const { ctx, text } = recordingCanvas();
     vi.clearAllMocks();
     // 该视口包含西岸旧哨站旁和东岸遗迹旁的两堆营火。
-    paintMapLabels(ctx, map, 570, 1.23, center, villages[0]!, 0, []);
+    paintMapLabels(ctx, map, 570, 1.75, center, villages[0]!, 0, []);
     expect(text.some(t => t.name === '西岸旧哨站')).toBe(true);
     expect(campfire).toHaveBeenCalledTimes(2);
   });
 
   it('极窄横屏站在北二桥北侧时，物资标注为北一桥留出空间', () => {
-    check(236, { x: 512, z: 216.5 });
+    check(236, { x: map.expansion!.relic.x, z: map.expansion!.relic.z - 17 });
   });
 });

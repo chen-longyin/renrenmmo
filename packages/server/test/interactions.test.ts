@@ -219,7 +219,7 @@ describe('交互布局', () => {
     expect(map.sites!.objects).toHaveLength(14);
     for (const o of map.sites!.objects) {
       expect(isWalkable(map, o.at.x, o.at.z), o.id).toBe(true);
-      expect(path.findPath(512, 512, o.at.x, o.at.z, 65536), o.id).not.toBeNull();
+      expect(path.findPath(map.size / 2, map.size / 2, o.at.x, o.at.z, 65536), o.id).not.toBeNull();
     }
     for (const chest of map.sites!.objects.filter((o) => o.kind === 'chest'))
       for (const fire of map.sites!.objects.filter((o) => o.kind === 'campfire'))

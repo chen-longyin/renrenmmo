@@ -19,13 +19,14 @@ export class LandscapeChunks {
   constructor(size: number, private readonly load: (x: number, z: number) => Scenery, heights?: Uint8Array) {
     const side = OUTER_CHUNK_SIZE;
     for (let x = 0; x < size; x += side) for (let z = 0; z < size; z += side) {
+      const endX = Math.min(size, x + side), endZ = Math.min(size, z + side);
       // 留出树冠、跨区块的墙和镜头移动的余量，不能只检查中心点或地面。
-      const bounds = new THREE.Box3(new THREE.Vector3(x - 8, -1, z - 8), new THREE.Vector3(x + side + 8, 12, z + side + 8));
+      const bounds = new THREE.Box3(new THREE.Vector3(x - 8, -1, z - 8), new THREE.Vector3(endX + 8, 12, endZ + 8));
       if (heights) {
         let peak = 0;
-        for (let row = z; row <= z + side; row++) {
+        for (let row = z; row <= endZ; row++) {
           const start = row * (size + 1) + x;
-          for (let i = start; i <= start + side; i++) peak = Math.max(peak, heights[i]);
+          for (let i = start; i <= start + endX - x; i++) peak = Math.max(peak, heights[i]);
         }
         bounds.max.y = Math.max(12, peak / 8);
         bounds.union(bounds.clone().translate(SUN_OFFSET.clone().multiplyScalar(-bounds.max.y / SUN_OFFSET.y)));

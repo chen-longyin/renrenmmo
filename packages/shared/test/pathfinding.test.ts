@@ -157,8 +157,9 @@ describe('Pathfinder', () => {
 
   it('同样的输入得到同样的路径', () => {
     const map = generateMap(99);
-    const a = new Pathfinder(map).findPath(352.2, 512.7, 272.4, 440.3);
-    const b = new Pathfinder(map).findPath(352.2, 512.7, 272.4, 440.3);
+    const [v] = villagePositions(map.size), forest = map.landmarks.find(l => l.kind === 'forest')!;
+    const find = () => new Pathfinder(map).findPath(v.x + .2, v.z + .7, forest.x + .4, forest.z + .3);
+    const a = find(), b = find();
     expect(a).not.toBeNull();
     expect(a).toEqual(b);
   });

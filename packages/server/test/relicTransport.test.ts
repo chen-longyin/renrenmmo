@@ -3,17 +3,17 @@ import {
   MONSTER_AGGRO_RADIUS, MONSTER_AMBIENT, MONSTER_COUNT, Pathfinder, QUEST_INTERACTION_RANGE, RELIC,
   defaultAppearance, emptyMap, generateMap, isWalkable, mentorPosition, merchantPosition, patrolSites, totalXpForLevel, warehousePosition,
 } from '@mmo/shared';
-import type { Faction, Point, ServerMsg } from '@mmo/shared';
+import type { Faction, GameMap, Point, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 import type { WorldPersistence } from '../src/world';
 import { MonsterHabitatPlanner } from '../src/monsterSpawns';
 
 const map = { ...emptyMap(256), bridges: [{ x: 176, z: 48, w: 10, d: 6 }] };
 const site = patrolSites(map).northBridge;
-function setup(stock = 2, guard = false, store?: WorldPersistence) {
-  const world = new World(map, () => .5, store);
+function setup(stock = 2, guard = false, store?: WorldPersistence, levelMap: GameMap = map) {
+  const world = new World(levelMap, () => .5, store);
   world.relics.restore({ depot: { stock, guard, revision: 0, nextRefill: 300000 }, cargo: [] });
-  const join = (name: string, faction: Faction, level = 15, pos = site) => {
+  const join = (name: string, faction: Faction, level = 15, pos = world.relics.site) => {
     const messages: ServerMsg[] = [];
     const id = world.join(name, { send: msg => messages.push(msg) }, 0, pos, undefined, undefined, null,
       { faction, appearance: defaultAppearance('male'), characterId: 100 + world.playerCount, xp: totalXpForLevel(level) });
@@ -64,6 +64,23 @@ describe('北二桥遗迹物资', () => {
     expect(notices(resumed)).toHaveLength(0);
     expect(latest(resumed,'relicStatus').status.ground).toEqual([]);
   });
+  it('携带者经过东、南边界时，两阵营收到的标记取剩余格子的中心', () => {
+    const { world, join } = setup(2, false, undefined, generateMap(20261127));
+    const carrier = join('运送者', 'stonewatch'), watcher = join('观察者', 'tidebound');
+    world.villageAction(carrier.id, { t: 'relic', action: 'take' }, 0);
+    let now = RELIC.takeMs;
+    world.tick(now);
+    for (const [x, z, mx, mz] of [
+      [719.99, 719.99, 716, 716], [720, .5, 722, 4], [15, 720, 12, 722], [723.5, 723.5, 722, 722],
+    ]) {
+      Object.assign(carrier.p, { x, z });
+      world.tick(now += RELIC.markerMs);
+      for (const peer of [carrier, watcher]) {
+        expect(latest(peer.messages, 'relicMarkers').markers).toEqual([{ faction: 'stonewatch', x: mx, z: mz }]);
+      }
+    }
+  });
+
   it('北二桥箱区能从两个村庄到达，普通怪的巡逻和重生候选留在外围', () => {
     const map = generateMap(20261127), at = map.expansion!.relic, pathfinder = new Pathfinder(map);
     expect(isWalkable(map, at.x, at.z)).toBe(true);

@@ -47,8 +47,8 @@ describe('南三桥巨龙挑战', () => {
     const valley = generateMap(20261127);
     const world = new World({ ...valley, bridges: [...valley.bridges].reverse() }, () => .5);
     const id = world.spawnWorldBoss()!;
-    expect(world.getMonster(id)).toMatchObject({ x: 512, z: 912.5 });
-    expect(world.relics.site).toEqual({ x: 512, z: 240.5 });
+    expect(world.getMonster(id)).toMatchObject({ x: 362, z: 645.5 });
+    expect(world.relics.site).toEqual({ x: 362, z: 170.5 });
   });
 
   it('世界难度取在线玩家前五名平均并夹到 20-30，数值按等级查表', () => {

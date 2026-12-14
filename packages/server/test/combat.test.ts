@@ -373,10 +373,10 @@ describe('怪物脱战回复', () => {
     const world = new World(generateMap(20261127), () => .9);
     const sim = new Sim(world);
     // 东北精锐区的实际重生候选点。玩家距幽魂不足 8 米，但要绕出 24 米活动圈才能到达。
-    const id = world.spawnMonster(926.5, 185.5, 'ghost', 21, undefined, true);
+    const id = world.spawnMonster(660.5, 126.5, 'ghost', 21, undefined, true);
     const monster = world['monstersById'].get(id)!;
     const observer = new FakeConn();
-    world.join('山后玩家', observer, 0, { x: 921.5, z: 179.5 });
+    world.join('山后玩家', observer, 0, { x: 653.5, z: 123.5 });
     const a = world.join('攻击者', new FakeConn(), 0, { x: monster.x, z: monster.z });
     world['dealDamage'](world['players'].get(a)!, monster, 12, sim.now);
     world.leave(a);

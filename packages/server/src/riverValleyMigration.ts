@@ -75,9 +75,10 @@ export function valleyRelocator(map: GameMap) {
   };
 }
 
-export async function migrateRiverValley(client: PoolClient, map: GameMap): Promise<void> {
-  const relocate = valleyRelocator(map);
-  const key = relicWorldKey(map.seed), now = Date.now();
+/** 026、027 共用同一批存档和物资落地规则，坐标转换由各自的布局决定。 */
+export async function migrateValleyPositions(client: PoolClient, seed: number,
+  relocate: (p: Point, faction?: Faction) => Point): Promise<void> {
+  const key = relicWorldKey(seed), now = Date.now();
   // 必须在搬迁角色之前按其旧坐标落地。整个迁移使用同一个种子和物资有效期截止点。
   await releaseRelicCargo(client, key, now);
   interface Row extends Point { id: string | number; faction?: Faction }

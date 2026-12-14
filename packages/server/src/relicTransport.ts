@@ -184,7 +184,10 @@ export class RelicTransport {
     if (now >= this.nextMarkers) {
       this.nextMarkers = now + RELIC.markerMs;
       const markers: CarrierMarker[] = [];
-      const center = (n: number) => (Math.floor(n / RELIC.cell) + .5) * RELIC.cell;
+      const center = (n: number) => {
+        const start = Math.floor(n / RELIC.cell) * RELIC.cell;
+        return start + Math.min(RELIC.cell, this.map.size - start) / 2;
+      };
       for (const c of this.cargo.values()) {
         const p = c.owner ? this.host.character(c.owner) : undefined;
         if (p) markers.push({ x: center(p.x), z: center(p.z), faction: c.faction });

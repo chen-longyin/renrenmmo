@@ -111,7 +111,8 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
       else if (obstacle.kind === 'fence') addFence(chunk, obstacle);
       else if (obstacle.kind === 'stall' && !map.sites) addStall(chunk, obstacle, rand);
     }
-    const bounds = { x: cx * chunkSize, z: cz * chunkSize, w: chunkSize, d: chunkSize };
+    const x = cx * chunkSize, z = cz * chunkSize;
+    const bounds = { x, z, w: Math.min(chunkSize, map.size - x), d: Math.min(chunkSize, map.size - z) };
     for (const site of expansion.discoveries) {
       if (Math.floor(site.x / chunkSize) === cx && Math.floor(site.z / chunkSize) === cz) addDiscovery(chunk, site);
     }

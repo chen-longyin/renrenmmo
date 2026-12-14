@@ -17,10 +17,10 @@ export function mountainGeometry(map: GameMap, x0: number, z0: number, side: num
     const id = positions.length / 3;
     vertices.set(key, id);
     positions.push(x, h, z);
-    vector.set((field[key - 1] ?? 0) - (field[key + 1] ?? 0), 16,
+    vector.set((x > 0 ? field[key - 1] : 0) - (x < map.size ? field[key + 1] : 0), 16,
       (field[key - stride] ?? 0) - (field[key + stride] ?? 0)).normalize();
     normals.push(vector.x, vector.y, vector.z);
-    const north = z < 512, west = x < 512;
+    const north = z < map.size / 2, west = x < map.size / 2;
     const base = north ? west ? 0x657480 : 0xb38a61 : west ? 0x514d52 : 0x994c35;
     const rim = north ? west ? 0xedf5f6 : 0xf1ce91 : west ? 0x95838a : 0xe6975e;
     const band = Math.sin(h * 1.7 + x * .1 + z * .05) * .075;
@@ -29,7 +29,8 @@ export function mountainGeometry(map: GameMap, x0: number, z0: number, side: num
     colors.push(color.r, color.g, color.b);
     return id;
   };
-  for (let z = z0; z < z0 + side; z++) for (let x = x0; x < x0 + side; x++) {
+  const endX = Math.min(map.size, x0 + side), endZ = Math.min(map.size, z0 + side);
+  for (let z = z0; z < endZ; z++) for (let x = x0; x < endX; x++) {
     const a = z * stride + x, b = a + 1, c = a + stride, d = c + 1;
     if (!(field[a] || field[b] || field[c] || field[d])) continue;
     // 单角隆起时让对角线经过高点，格子的可见边界与阻挡一致。

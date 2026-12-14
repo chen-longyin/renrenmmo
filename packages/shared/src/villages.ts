@@ -1,5 +1,5 @@
-import { HOME_X } from './worldLayout';
-import { LEGACY_MAP_SIZE, MAP_SIZE, SAFE_ZONE_RADIUS } from './constants';
+import { valleyLayout } from './worldLayout';
+import { LEGACY_MAP_SIZE, MAP_SIZE, VALLEY_V12_SIZE, SAFE_ZONE_RADIUS } from './constants';
 import type { Point } from './pathfinding';
 
 export const FACTIONS = ['stonewatch', 'tidebound'] as const;
@@ -19,7 +19,9 @@ export interface Village extends Point {
 
 export function villagePosition(size: number, faction: Faction): Village {
   const center = Math.floor(size / 2);
-  if (size === MAP_SIZE) return { faction, name: VILLAGE_NAMES[faction], x: HOME_X[faction], z: center };
+  if (size === MAP_SIZE || size === VALLEY_V12_SIZE) {
+    return { faction, name: VILLAGE_NAMES[faction], x: valleyLayout(size).homes[faction], z: center };
+  }
   return { faction, name: VILLAGE_NAMES[faction],
     x: faction === 'tidebound' && size >= LEGACY_MAP_SIZE ? LEGACY_MAP_SIZE - 17 : center, z: center };
 }
