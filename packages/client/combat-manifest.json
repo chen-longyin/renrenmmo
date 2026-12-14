@@ -4,14 +4,15 @@
   "assets": [
     {
       "file": "staff/human_male_regular.glb",
-      "bytes": 252792,
+      "bytes": 286812,
       "source": "Staff/Regular_Male",
       "retargeted": false,
-      "sourceSha256": "6bc9f499422bb1b78714b9cf15032cda80c270a1a771a6979f8d918971985049",
-      "sha256": "b7564c423f0d62ea7a7f2f7781e9b6bcdbbdf2aacb9a350dccd4ad85381e592d",
+      "sourceSha256": "1ca61b450417ac462409d9286e6661445bf4791a6e5ae2bb21e2781ac73c8b21",
+      "sha256": "9306957c0def7ca26cbf78070bc8fbd54cf75d27c1fc213b9dfdc11d67c2bef3",
       "clips": [
         "Staff_Idle",
         "Staff_Fireball_Release",
+        "Staff_Run",
         "Staff_Burst",
         "Staff_Recover",
         "Staff_Shield"
@@ -19,14 +20,15 @@
     },
     {
       "file": "staff/human_female_regular.glb",
-      "bytes": 253256,
+      "bytes": 286940,
       "source": "Staff/Regular_Female",
       "retargeted": false,
-      "sourceSha256": "8729bcefaa23c7ed08942af3f94a2f3a03c8d69437a8040baca14d8c9a5e7959",
-      "sha256": "3bf2eb3afbae1ef8ff1d24bca89128005fe932107f7f59411aadf38197d0c137",
+      "sourceSha256": "be9c954856d85baf25665fb45bc64d3f2c5476fc94ad95e7e831acc0aef2ef76",
+      "sha256": "5d5efb4633276df2b981acdf1b722790d1027bcf5a71d0d71147032711fd21a7",
       "clips": [
         "Staff_Idle",
         "Staff_Fireball_Release",
+        "Staff_Run",
         "Staff_Burst",
         "Staff_Recover",
         "Staff_Shield"
@@ -34,14 +36,15 @@
     },
     {
       "file": "staff/human_male_teen.glb",
-      "bytes": 252940,
+      "bytes": 286964,
       "source": "Staff/Teen_Male",
       "retargeted": false,
-      "sourceSha256": "1de6c850b70ee8ec9e8e8f212f77ee77e6445b2982b0c54e7b0715f7164cbf56",
-      "sha256": "21dd374fcb8933e2193f70093277d75202b3e92a8a70632d46bc16261722810b",
+      "sourceSha256": "07800824f16f48380a709cc62d60f48d2c0db8b77ddb140001f106771b43807d",
+      "sha256": "d03bd20b2a70047dbe9ef321b7405af2e7585e6f2eeae363fb49d4f1be8d6e7f",
       "clips": [
         "Staff_Idle",
         "Staff_Fireball_Release",
+        "Staff_Run",
         "Staff_Burst",
         "Staff_Recover",
         "Staff_Shield"
@@ -49,14 +52,15 @@
     },
     {
       "file": "staff/human_female_teen.glb",
-      "bytes": 252940,
+      "bytes": 286596,
       "source": "Staff/Teen_Female",
       "retargeted": false,
-      "sourceSha256": "3dbba508e84c8d7f6be8ae7259b20b955b9665a0beb2ef4c73e51673f450fbd2",
-      "sha256": "a21e4e815edba9daa027330865e7fddc9d355ba3224b486fd4f0e7456b7006ba",
+      "sourceSha256": "7eaeda22ffaf922ba9c12fa233e75696bc1a1485e37a246037b85e66a12d8b22",
+      "sha256": "e64c0a41ffedf84251ebb50a583bfd942fceb8b03c64790c0e978531da012c60",
       "clips": [
         "Staff_Idle",
         "Staff_Fireball_Release",
+        "Staff_Run",
         "Staff_Burst",
         "Staff_Recover",
         "Staff_Shield"
@@ -64,14 +68,15 @@
     },
     {
       "file": "staff/human_male.glb",
-      "bytes": 255636,
+      "bytes": 289652,
       "source": "Staff/Superhero_Male",
       "retargeted": false,
-      "sourceSha256": "ac89ea1f348ce4fcf6482046d6f42acfda772f201b7cc91faf460782c84f4afb",
-      "sha256": "ad3a8fb68309aac21b70224db2157768470ed36de733fdab0c49f30e75bc6958",
+      "sourceSha256": "b69dd14ae1c46c926ca708d8d173aeec53539893f74a92a302f7e055493ea9aa",
+      "sha256": "d842a6ccd14b47a5c1f81e369f74a95070809fbc884b487e4a7c4996a6712c52",
       "clips": [
         "Staff_Idle",
         "Staff_Fireball_Release",
+        "Staff_Run",
         "Staff_Burst",
         "Staff_Recover",
         "Staff_Shield"
@@ -79,14 +84,15 @@
     },
     {
       "file": "staff/human_female.glb",
-      "bytes": 253264,
+      "bytes": 286952,
       "source": "Staff/Superhero_Female",
       "retargeted": false,
-      "sourceSha256": "57b64dcfea6c413c3a7b6c1400515e9f820466d9577eb4c6431d23d33bedc241",
-      "sha256": "4aaba6d8beb28724828f693378f62daa8c2867be00cec9470dddd2f3944ebc56",
+      "sourceSha256": "67d95d1e3fc55ee72e4317a31975d520527584fc469e75dcb1f90f6a08f0da0f",
+      "sha256": "7f6a92af9981740f98b553ad240b09892f551fd7ed5fe6abbb194f035369cd06",
       "clips": [
         "Staff_Idle",
         "Staff_Fireball_Release",
+        "Staff_Run",
         "Staff_Burst",
         "Staff_Recover",
         "Staff_Shield"

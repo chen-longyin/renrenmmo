@@ -79,6 +79,8 @@ function staffClips(doc, manifest, rig) {
   if (bolt.events.find(e => e.name === 'fireballRelease').frame / bolt.frames !== 6 / 21)
     throw Error('法杖释放帧已变化，请同步 weaponMotions.ts 的施法节奏');
   const clip = name => original.find(a => a.getName() === 'Staff_' + name);
+  if (!clip('Run')?.getExtras().loop || !manifest.clips.some(c => c.name === 'Staff_Run' && c.loop))
+    throw Error('素材库缺少循环持杖奔跑动作，请在查看器中运行 npm run generate:staff');
   const area = manifest.clips.find(c => c.name === 'Staff_Area_Release');
   const impact = area.events.find(e => e.name === 'areaImpact').frame * area.sampleRate / manifest.fps;
   function join(name, parts) {
@@ -106,7 +108,7 @@ function staffClips(doc, manifest, rig) {
   join('Burst', [['Charge_Enter'], ['Charge_Loop'], ['Area_Release', 0, impact]]);
   join('Recover', [['Area_Release', impact]]);
   join('Shield', [['Charge_Enter'], ['Charge_Exit']]);
-  for (const a of original) if (a !== clip('Idle') && a !== clip('Fireball_Release')) a.dispose();
+  for (const a of original) if (!['Staff_Idle', 'Staff_Run', 'Staff_Fireball_Release'].includes(a.getName())) a.dispose();
   doc.getRoot().listNodes().find(n => n.getName() === 'StaffSocket').setExtras({ scale: rig.scale });
 }
 

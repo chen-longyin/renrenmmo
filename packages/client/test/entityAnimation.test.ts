@@ -521,6 +521,50 @@ function heldFixture(style: 'staff' | 'two-hand') {
 }
 
 describe('持械时的全身与上身衔接', () => {
+  it('持杖前跑独立循环，转向、横移、后退和移动施法切换时接续步频', async () => {
+    const { view, current, action } = heldFixture('staff');
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    view.setEquipment({ mainHand: 'mage_staff_1' });
+    view.setPose(0, 1, true, 0);
+    expect(current()).toBe('Jog_Fwd_Loop');
+    view.update(.2);
+    const phase = () => view['current']!.time / view['current']!.getClip().duration;
+    const step = phase();
+    await Promise.resolve();
+    expect(current()).toBe('Staff_Run');
+    expect(view['overlay']).toBeNull();
+    expect(phase()).toBeCloseTo(step);
+    expect(action().loop).toBe(THREE.LoopRepeat);
+    expect(action().timeScale).toBe(view['run']!.timeScale);
+    for (let i = 0; i < 68; i++) view.update(1/60);
+    const afterLoop = phase();
+    expect(afterLoop).toBeCloseTo((step + 68/60 * view['run']!.timeScale) % 1);
+    view.setPose(1, 2, true, .5);
+    expect(current()).toBe('Jog_Fwd_LeanR_Loop_lower');
+    expect(action().getClip().name).toBe('Staff_Idle_upper');
+    view.setPose(2, 2, true, undefined, 0);
+    expect(current()).toBe('Jog_Left_Loop_lower');
+    view.setPose(2, 1, true, undefined, 0);
+    expect(current()).toBe('Jog_Bwd_Loop_lower');
+    view.setPose(2, 2, true, undefined, 0);
+    expect(current()).toBe('Staff_Run');
+    expect(phase()).toBeCloseTo(afterLoop);
+    view.releaseSpell('fireBolt', 2, 5);
+    expect(current()).toBe('Jog_Fwd_Loop_lower');
+    expect(action().getClip().name).toBe('Staff_Fireball_Release_upper');
+    expect(phase()).toBeCloseTo(afterLoop);
+    now.mockReturnValue(2000);
+    view.update(0);
+    expect(current()).toBe('Staff_Run');
+    expect(phase()).toBeCloseTo(afterLoop);
+    view.setPose(2, 2, false);
+    expect(current()).toBe('Staff_Idle');
+    view.setPose(2, 3, true);
+    view.setEquipment({});
+    expect(current()).toBe('Jog_Fwd_Loop');
+    expect(view['overlay']).toBeNull();
+  });
+
   it('法杖星辉弹、冰火弹和护盾有独立动作，进入读条中途对齐进度，取消不收势', async () => {
     const { view, current, action } = heldFixture('staff');
     vi.spyOn(performance, 'now').mockReturnValue(1000);

@@ -48,6 +48,6 @@ TextureCan 的[许可说明](https://www.texturecan.com/terms/)声明资源采�
 
 ## 人人大陆持械动作
 
-可选的法杖施法和双手斧锤动作来自人人大陆素材库的 `generated/animations/Staff/` 和 `generated/animations/TwoHandAxe/`。本项目按角色骨架适配、裁剪并压缩了片段。公开仓库保留构建脚本和[来源、版本摘要与动作清单](packages/client/combat-manifest.json)。动作包单独存放在本机的 `local-assets/combat/`，完整游戏构建按清单加载到 `dist/models/combat/`。未安装时游戏使用 Quaternius 基础动作。
+可选的持杖待机、持杖奔跑（`Staff_Run`）、法杖施法和双手斧锤动作来自人人大陆素材库的 `generated/animations/Staff/` 和 `generated/animations/TwoHandAxe/`。本项目按角色骨架适配、裁剪并压缩了片段。公开仓库保留构建脚本和[来源、版本摘要与动作清单](packages/client/combat-manifest.json)。动作包单独存放在本机的 `local-assets/combat/`，完整游戏构建按清单加载到 `dist/models/combat/`。未安装时游戏使用 Quaternius 基础动作。
 
 素材库随附的《人人大陆》游戏素材版权与商业使用许可协议（`renrenmmo-3dview/版权协议.md`，版本 1.0）将新增原创动作列为人人大陆和人人Codex的专有内容。项目代码的 Apache-2.0 和第三方素材的 CC0 声明不涵盖这部分原创动作。使用与分发请核对素材库协议和相应授权文件。

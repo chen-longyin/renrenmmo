@@ -34,6 +34,7 @@ describe('持械动作包', () => {
         expect(asset).toMatchObject({
           file: directory + '/human_' + body + '.glb', retargeted: false, sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
         });
+        if (directory === 'staff') expect(asset?.clips).toContain('Staff_Run');
       }
     }
   });
@@ -102,6 +103,22 @@ describe('持械动作包', () => {
         motions.mount(weapon, style === 'staff' ? 'staff' : 'axe');
         if (style === 'staff') {
           expect(motions.guide?.parent?.name).toBe('hand_l');
+          const run = motions.run!;
+          expect(run.getClip().duration).toBeCloseTo(28/30);
+          expect(run.loop).toBe(THREE.LoopRepeat);
+          const pos = (name: string) => body.getObjectByName(name)!.getWorldPosition(new THREE.Vector3());
+          run.play();
+          mixer.setTime(2/30);
+          const grip = pos('StaffSocket');
+          expect(pos('ball_l').y).toBeLessThan(.03);
+          expect(pos('ball_r').y).toBeGreaterThan(.2);
+          mixer.setTime(16/30);
+          expect(pos('ball_r').y).toBeLessThan(.03);
+          expect(pos('ball_l').y).toBeGreaterThan(.2);
+          expect(pos('StaffSocket').distanceTo(grip)).toBeGreaterThan(.2);
+          mixer.setTime(30/30);
+          expect(pos('StaffSocket').distanceTo(grip)).toBeLessThan(.001);
+          run.stop();
           continue;
         }
         const { palms, spacing } = socket.userData;

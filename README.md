@@ -525,7 +525,9 @@ node tools/models/build-effects.mjs "/root/workspace/renrenmmo-3dview/material-s
 
 直接克隆仓库即可运行、测试和构建。没有动作包时，法杖沿用基础施法动作，双手斧锤沿用基础挥击。客户端不会请求专用动作文件。装备限制、伤害和冷却保持一致。
 
-在有素材库的机器上安装上述游戏工具依赖，运行 `node tools/models/build-combat.mjs`。六种体型全部读取 `material-store` 同级的 `generated/animations/{Staff,TwoHandAxe}/` 中的清单与 12 份 GLB，无需安装查看器依赖。旧库缺少健壮体型时，先在新版查看器目录执行 `npm ci`、`npm run generate:axe` 和 `npm run generate:staff`。游戏只做挂点转换、片段编排与压缩，全部体型处理完成后才开始写文件。默认输出到已被 Git 忽略的 `local-assets/combat/`，同时更新仓库的动作清单。指定第二个参数可试导出到其他目录，仓库清单保持不变。
+安装动作包后，六种体型装备任一阶法杖直线前跑时播放独立全身循环 `Staff_Run`。动作每轮 28 帧，按 30 FPS 计时、60 Hz 采样。客户端以 1.2 倍速播放，停步时平滑切回 `Staff_Idle`。转向、横移、后退和移动施法沿用分层动画，按跑步周期的完成比例衔接。动作来源、制作和验收记录见查看器仓库的 `新增素材记录.md`。
+
+在有素材库的机器上安装上述游戏工具依赖，运行 `node tools/models/build-combat.mjs`。六种体型全部读取 `material-store` 同级的 `generated/animations/{Staff,TwoHandAxe}/` 中的清单与 12 份 GLB，无需安装查看器依赖。旧库缺少 `Staff_Run` 时，先在新版查看器目录执行 `npm ci` 和 `npm run generate:staff`。若还缺少健壮体型的双手动作，再执行 `npm run generate:axe`。游戏只做挂点转换、片段编排与压缩，全部体型处理完成后才开始写文件。默认输出到已被 Git 忽略的 `local-assets/combat/`，同时更新仓库的动作清单。指定第二个参数可试导出到其他目录，仓库清单保持不变。
 
 | 使用场景 | 操作 |
 | --- | --- |

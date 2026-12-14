@@ -1181,6 +1181,7 @@ export class EntityView {
     void this.assets.loadWeaponMotions(appearance, style).then(addon => {
       if (!addon || this.disposed || this.model !== body || this.mixer !== mixer || request !== this.motionRequest) return;
       const motions = new WeaponMotions(style, body, mixer, addon.scene, addon.animations, splitMotionClips(addon).upper);
+      motions.run?.setEffectiveTimeScale(PLAYER_RUN_RATE);
       this.motionSets.set(style, motions);
       if (this.weaponObject && this.weaponKind) motions.mount(this.weaponObject, this.weaponKind);
       this.refreshAction();
@@ -1829,30 +1830,31 @@ export class EntityView {
       this.magePose === 'double' ? 'Staff_Burst' : this.magePose === 'bolt' ? 'Staff_Fireball_Release' :
         this.magePose === 'recover' ? 'Staff_Recover' : 'Staff_Shield') : undefined;
     const mageAction = casting ? staff?.full ?? this.mageActions.get(mageClip) : undefined;
+    // 直线前跑直接使用完整持杖动作。转向、侧移和移动施法保留分层播放。
+    const staffRun = this.runDirection === 'forward' && !this.runningTurn ? motions?.run : undefined;
     const upper = mageAction ? staff?.upper ?? this.mageUpper.get(mageClip) ?? null :
-      reloading ? this.pistolReloadUpper : this.punching ? this.punchUpper : motions?.idle.upper ?? null;
+      reloading ? this.pistolReloadUpper : this.punching ? this.punchUpper : staffRun ? null : motions?.idle.upper ?? null;
     const nextOverlay = !this.dead && !pose && this.moving && run && this.lowerRuns.has(run) ? upper : null;
     const next = this.dead ? this.death : pose ? pose : nextOverlay ? this.lowerRuns.get(run!)! :
       mageAction ? mageAction : reloading ? this.pistolReload : this.punching ? this.punch : this.transient ? this.transient :
-      this.moving ? (this.walking && this.walk ? this.walk : run) : this.resting && this.restLoop ? (this.sittingDown && this.restEnter ? this.restEnter : this.restLoop) : this.talkLeft > 0 && this.talk ? this.talk : standing;
+      this.moving ? (this.walking && this.walk ? this.walk : staffRun ?? run) : this.resting && this.restLoop ? (this.sittingDown && this.restEnter ? this.restEnter : this.restLoop) : this.talkLeft > 0 && this.talk ? this.talk : standing;
     if (next === this.current && nextOverlay === this.overlay) {
       this.updateHeldItems();
       return;
     }
     const previous = this.current, previousOverlay = this.overlay;
     const roll = this.combatActions.get(COMBAT_CLIPS.dodge);
-    const rollToRun = previous === roll && this.moving && !!run &&
-      (next === run || next === this.lowerRuns.get(run));
+    const toRun = !!next && (next === staffRun || next === run || (run && next === this.lowerRuns.get(run)));
+    const rollToRun = previous === roll && this.moving && toRun;
     const fade = rollToRun ? DODGE_RUN_FADE_SECONDS : next === roll || previous === roll ||
-      (run && (next === run || next === this.lowerRuns.get(run)) &&
-        previous === this.combatActions.get(JUMP_LANDING.clip)) ? .08 : FADE_SECONDS;
+      (toRun && previous === this.combatActions.get(JUMP_LANDING.clip)) ? .08 : FADE_SECONDS;
     if (previous !== next) {
       previous?.fadeOut(fade);
       next?.reset().fadeIn(previous ? fade : 0).play();
       // 换方向、切换上下身动作时沿用步频，脚不会反复从第一帧迈起。
       const isRun = (action: THREE.AnimationAction | null | undefined) => !!action &&
         ([this.run, this.runTurnLeft, this.runTurnRight, this.runBackward, this.runLeft, this.runRight].includes(action) ||
-          [...this.lowerRuns.values()].includes(action));
+          action === this.motionSets.get('staff')?.run || [...this.lowerRuns.values()].includes(action));
       if (previous && next && isRun(previous) && isRun(next))
         next.time = (previous.time / previous.getClip().duration % 1) * next.getClip().duration;
     }

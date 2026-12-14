@@ -26,6 +26,7 @@ export class WeaponMotions {
   readonly socket: THREE.Object3D;
   readonly guide?: THREE.Object3D;
   readonly idle: MotionPair;
+  readonly run?: THREE.AnimationAction;
   readonly scale: number;
   constructor(readonly style: MotionStyle, body: THREE.Object3D, mixer: THREE.AnimationMixer,
     source: THREE.Object3D, clips: THREE.AnimationClip[], upper: Map<string, THREE.AnimationClip>) {
@@ -53,6 +54,11 @@ export class WeaponMotions {
     }
     const idleName = required[0];
     for (const clip of clips) {
+      // 前跑自带完整步态和握姿，保留混合器默认的全身循环。
+      if (staff && clip.name === 'Staff_Run') {
+        this.run = mixer.clipAction(clip);
+        continue;
+      }
       const pair = { full: mixer.clipAction(clip), upper: mixer.clipAction(upper.get(clip.name)!) };
       this.actions.set(clip.name, pair);
       if (clip.name === idleName) continue;
