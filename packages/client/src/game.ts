@@ -222,6 +222,9 @@ export class Game {
   private keyboardRemaining?: Point[];
   private keyboardDirection: Point | null = null;
   private keyboardLastAt = -Infinity;
+  /** 仅键盘走位使用起步跟随。松键时保留到最后一段位移画完。 */
+  private keyboardRunAt?: number;
+  private keyboardEndMs?: number;
   private readonly targeting: Targeting;
   private readonly autoAttack: AutoAttack;
   private spaceAction: SpaceAction = 'dodge';
@@ -656,6 +659,9 @@ export class Game {
             this.playAt(cue, x, z, id === this.targeting.targetId);
           }
         }
+        break;
+      case 'moveStopped':
+        if (!this.selfDead) this.local.confirmStop(msg.seq, msg.time, msg.x, msg.z);
         break;
       case 'targetCleared':
         if (msg.seq === this.targetSeq && msg.id === this.targeting.targetId) {
@@ -1135,7 +1141,8 @@ export class Game {
         this.sound.play('respawn');
       }
     }
-    if (!dead) this.local.onServerState(x, z, state === STATE_MOVING, sampleTime === undefined ? Infinity : performance.now() + sampleTime - this.net.serverNow());
+    if (!dead) this.local.onServerState(x, z, state === STATE_MOVING,
+      sampleTime === undefined ? Infinity : performance.now() + sampleTime - this.net.serverNow(), sampleTime);
   }
 
   /** 返回死活有没有变。 */
@@ -1380,6 +1387,7 @@ export class Game {
 
   private resetKeyboardState(): void {
     this.keyboard.clear();
+    this.keyboardRunAt = this.keyboardEndMs = undefined;
     this.joystickDirection = null;
     this.joystick?.cancel();
     this.keyboardRemaining = undefined;
@@ -1387,14 +1395,17 @@ export class Game {
     this.keyboardLastAt = -Infinity;
   }
 
-  private stopKeyboardOrder(): void {
+  private stopKeyboardOrder(now = performance.now()): void {
     if (this.keyboardGoal) {
-      this.local.stopMovement();
+      const seq = ++this.targetSeq;
+      this.local.stopMovement(now, this.keyboardRunAt === undefined ? undefined : seq, this.moveGoal);
       this.chaseSuspended = this.targeting.targetId !== 0;
-      this.net.send({ t: 'target', id: this.targeting.targetId, seq: ++this.targetSeq, stopMove: true,
+      this.net.send({ t: 'target', id: this.targeting.targetId, seq, stopMove: true,
         manual: this.manualTarget || undefined });
-      this.autoAttack.manual(performance.now());
+      this.autoAttack.manual(now);
     }
+    if (this.keyboardRunAt !== undefined) this.keyboardEndMs = now - this.keyboardRunAt;
+    this.keyboardRunAt = undefined;
     this.keyboardRemaining = undefined;
     this.keyboardGoal = this.keyboardDirection = null;
     this.keyboardLastAt = -Infinity;
@@ -1443,8 +1454,9 @@ export class Game {
 
   private updateKeyboard(now: number, keyChanged = false): void {
     if (!this.movementActive || !this.selfView || this.selfDead) return;
+    if (!this.joystickDirection) this.local.advanceKeyboard(now, this.keyboardGoal && this.moveGoal);
     const direction = this.movementDirection();
-    if (!direction) { this.stopKeyboardOrder(); return; }
+    if (!direction) { this.stopKeyboardOrder(now); return; }
     if (this.local.display.dodgeInputBlocked) return;
     if (this.local.inCombatMotion && !this.local.jumping) {
       this.keyboardRemaining = undefined;
@@ -1472,12 +1484,12 @@ export class Game {
       if (continuing && (!plan || (plan.fallback && forward))) {
         this.keyboardLastAt = now;
       } else if (!plan) {
-        this.stopKeyboardOrder();
+        this.stopKeyboardOrder(now);
         this.keyboardDirection = direction;
         this.keyboardLastAt = now;
         return;
       } else {
-        if (!this.sendKeyboardStep(plan.path[0], plan.path[1])) return;
+        if (!this.sendKeyboardStep(plan.path[0], plan.path[1], now)) return;
         this.keyboardRemaining = plan.path.length > 2 ? plan.path.slice(2) : undefined;
         this.keyboardDirection = direction;
         this.keyboardLastAt = now;
@@ -1487,17 +1499,19 @@ export class Game {
     // 短拐角可能在节流期内走完。沿刚算好的路线续一段，只验直线，不重新寻路。
     if (!continuing || !forward || Math.hypot(bend.x - from.x, bend.z - from.z) > .35 ||
       !this.pathfinder.lineOfSight(from.x, from.z, next.x, next.z)) return;
-    if (this.sendKeyboardStep({ x: from.x, z: from.z }, next)) this.keyboardRemaining?.shift();
+    if (this.sendKeyboardStep({ x: from.x, z: from.z }, next, now)) this.keyboardRemaining?.shift();
   }
 
   /** 只提交当前可见的拐点，避免两端因起点相差半步而各自从障碍物的不同侧绕行。 */
-  private sendKeyboardStep(from: Point, goal: Point): boolean {
+  private sendKeyboardStep(from: Point, goal: Point, now: number): boolean {
+    const keyboard = this.joystickDirection ? undefined : true;
     if (this.local.display.awaitingReply && !this.local.jumping) {
       this.jumpInput = 'pending';
     } else {
-      if (!this.net.send({ t: 'moveTo', x: goal.x, z: goal.z })) return false;
-      if (!this.local.jumping) this.local.followMovePath([from, goal]);
+      if (!this.net.send({ t: 'moveTo', x: goal.x, z: goal.z, keyboard })) return false;
+      if (!this.local.jumping) this.local.followMovePath([from, goal], false, keyboard ? now : undefined);
     }
+    this.keyboardRunAt = keyboard ? this.keyboardRunAt ?? now : undefined;
     this.moveGoal = this.keyboardGoal = goal;
     return true;
   }
@@ -1713,10 +1727,11 @@ export class Game {
       this.keyboardRemaining = undefined;
       // 起跳后重选同一个点也算新指令，只有沿用旧路线时才检查是否已经到达。
       const goal = this.moveGoal;
+      const keyboard = this.keyboardRunAt !== undefined ? true : undefined;
       const resume = motion.skill === 'jump' && (this.movementActive || !this.targeting.targetId) && goal &&
         (this.jumpInput !== 'none' || !this.local.reachesMoveGoal(goal, motion)) &&
         this.local.findMovePath(goal.x, goal.z, motion.to);
-      if (!resume || (this.jumpInput !== 'sent' && !this.net.send({ t: 'moveTo', ...goal }))) {
+      if (!resume || (this.jumpInput !== 'sent' && !this.net.send({ t: 'moveTo', ...goal, keyboard }))) {
         this.moveGoal = null;
         this.headingToShop = null; this.headingToWarehouse = null; this.quest?.interrupt(); this.interactions.close();
       }
@@ -1784,8 +1799,12 @@ export class Game {
   private releasePendingJumpMove(): void {
     if (this.jumpInput !== 'pending' || !this.moveGoal || this.local.inCombatMotion) return;
     const { x, z } = this.moveGoal;
-    if (this.local.requestMove(x, z) && this.net.send({ t: 'moveTo', x, z })) this.jumpInput = 'sent';
-    else { this.moveGoal = null; this.jumpInput = 'none'; }
+    const path = this.local.findMovePath(x, z);
+    const keyboard = this.keyboardRunAt !== undefined ? true : undefined;
+    if (path && this.net.send({ t: 'moveTo', x, z, keyboard })) {
+      this.local.followMovePath(path, false, keyboard ? performance.now() : undefined);
+      this.jumpInput = 'sent';
+    } else { this.moveGoal = null; this.jumpInput = 'none'; }
   }
 
   private onHover(point: HoverPoint | null): void {
@@ -2399,7 +2418,7 @@ export class Game {
         else this.updateKeyboard(now);
       }
       this.chaseTarget(now);
-      this.local.update(dt, now, this.moveGoal);
+      this.local.update(dt, now, this.moveGoal, this.keyboardRunAt !== undefined);
       if (!this.local.display.preparing) this.releasePendingJumpMove();
       this.acquireAutoTarget(now);
     }
@@ -2465,7 +2484,10 @@ export class Game {
     this.hud.setFirearm(this.firearm, this.net.serverNow(), this.local.moving);
     this.telegraphs.update(this.net.serverNow());
     this.updateBossStatus();
-    this.rig.update(display.x, display.z, dt);
+    const runMs = this.keyboardRunAt === undefined ? this.keyboardEndMs : now - this.keyboardRunAt;
+    this.rig.update(display.x, display.z, dt,
+      this.local.correcting || this.local.inCombatMotion || display.preparing ? undefined : runMs);
+    this.keyboardEndMs = undefined;
     this.combatFeedback?.update(this.rig.camera, now, this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
     this.skillEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId,
       now < this.attackerUntil ? this.attackerId : 0, this.quality.lowDetail);

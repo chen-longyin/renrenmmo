@@ -54,6 +54,29 @@ describe('narrowScreenScale', () => {
 });
 
 describe('CameraRig', () => {
+  it.each([20, 30, 60, 120, 144])('每秒 %i 帧轻点跟随不超过三厘米，长跑平滑回到原镜头', fps => {
+    const rig = new CameraRig(dom, 16 / 9), ordinary = new CameraRig(dom, 16 / 9);
+    rig.snapTo(100, 100); ordinary.snapTo(100, 100);
+    const start = rig.camera.position.clone();
+    for (let i = 1; i <= fps; i++) {
+      const ms = i * 1000 / fps, distance = 6 * ms / 1000;
+      rig.update(100 + distance, 100, 1 / fps, ms);
+      ordinary.update(100 + distance, 100, 1 / fps);
+      const gap = distance - (rig.camera.position.x - start.x);
+      expect(gap).toBeGreaterThanOrEqual(-1e-9);
+      if (ms <= 150) expect(gap).toBeLessThan(.03);
+      if (ms >= 600) expect(rig.camera.position.distanceTo(ordinary.camera.position)).toBeLessThan(.001);
+    }
+    rig.snapTo(50, 50);
+    const before = rig.camera.position.x;
+    rig.update(50.21, 50, 1 / fps, 35);
+    const gap = () => Math.abs(before + .21 - rig.camera.position.x);
+    expect(gap()).toBeLessThan(.03);
+    const first = gap();
+    rig.update(50.21, 50, 1 / fps);
+    expect(gap()).toBeLessThan(first);
+  });
+
   it.each([30, 60, 120])('每秒 %i 帧匀速跑动时镜头紧跟，停步后快速收尾', fps => {
     const rig = new CameraRig(dom, 16 / 9);
     const start = rig.camera.position.clone();

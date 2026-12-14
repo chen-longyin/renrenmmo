@@ -360,11 +360,11 @@ describe('基础技能按键', () => {
     s.game.handleMessage({ t: 'skillError', skill: 'dodge', reason: 'blocked' });
     expect(s.local.display.awaitingDodge).toBe(false);
     expect(Reflect.get(s.game, 'selfView').cancelDodgePrediction).toHaveBeenCalledOnce();
+    const oldX = s.local.x;
     s.call('updateKeyboard', 200, true);
     expect(s.messages.filter(message => message.t === 'moveTo')).toHaveLength(moveCount);
-    const oldX = s.local.x;
     s.local.update(.05, 200);
-    expect(s.local.x).toBeGreaterThan(oldX);
+    expect(s.local.x).toBeCloseTo(oldX + MOVE_SPEED * .05);
   });
 
   it('刚点好移动路线、身体尚未转向时，闪避沿路线前进', () => {
@@ -546,8 +546,8 @@ describe('桌面鼠标战斗指令', () => {
     const dispatch = (now: number) => {
       for (const intent of s.messages.splice(0)) {
         const msg = decodeClientMsg(encode(intent))!;
-        if (msg.t === 'moveTo') world.moveTo(player, msg.x, msg.z, now);
-        if (msg.t === 'target') world.setTarget(player, msg.id, msg.seq, msg.stopMove, msg.manual);
+        if (msg.t === 'moveTo') world.moveTo(player, msg.x, msg.z, now, msg.keyboard);
+        if (msg.t === 'target') world.setTarget(player, msg.id, msg.seq, msg.stopMove, msg.manual, now);
         if (msg.t === 'attack') world.attackInput(player, msg.pressed, now, msg.direction);
       }
     };
@@ -730,6 +730,26 @@ describe('桌面鼠标战斗指令', () => {
 });
 
 describe('键盘移动接入', () => {
+  it('按下与松开之间只预测有效时间，停步确认前忽略迟到的静止位置', () => {
+    const s = gameSetup(), keyboard = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
+    let now = 9;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    keyboard.press('KeyW'); s.call('beginKeyboard'); s.call('updateKeyboard', now, true);
+    now = 50; s.local.update(.05, now);
+    expect(s.local.z).toBeCloseTo(self.z - .041 * MOVE_SPEED, 8);
+    now = 93; keyboard.release('KeyW'); s.call('stopKeyboardOrder');
+    now = 100; s.local.update(.05, now);
+    const end = self.z - .084 * MOVE_SPEED;
+    expect(s.local.display.z).toBeCloseTo(end, 8);
+    now = 200; s.local.onServerState(self.x, self.z, false, 100);
+    s.local.update(.05, now);
+    expect(s.local.display.z).toBeCloseTo(end, 8);
+    expect(s.local.correcting).toBe(false);
+    s.game.handleMessage({ t: 'moveStopped', seq: 2, time: 150, x: self.x, z: end + .01 });
+    s.local.update(.05, 250);
+    expect(s.local.display.z).toBeCloseTo(end + .01, 8);
+  });
+
   function runForward(x: number, z: number, yawDegrees: number, frames: number, joystick = false) {
     const map = generateMap(20261127), pathfinder = new Pathfinder(map);
     const s = gameSetup(), local = new LocalPlayer(map), world = new World(map, () => .5);
@@ -746,11 +766,11 @@ describe('键盘移动接入', () => {
     const send = (m: ClientMsg) => {
       if (m.t === 'moveTo') {
         expect(pathfinder.lineOfSight(local.x, local.z, m.x, m.z)).toBe(true);
-        return world.moveTo(id, m.x, m.z, now);
+        return world.moveTo(id, m.x, m.z, now, m.keyboard);
       }
       if (m.t === 'target') {
         if (m.stopMove) stopOrders++;
-        world.setTarget(id, m.id, m.seq, m.stopMove, m.manual);
+        world.setTarget(id, m.id, m.seq, m.stopMove, m.manual, now);
       }
       return true;
     };
@@ -813,14 +833,14 @@ describe('键盘移动接入', () => {
     s.call('beginKeyboard');
     for (const [i, goal] of [first, second, third].entries()) {
       s.call('updateKeyboard', i * 30);
-      expect(s.messages.at(-1)).toEqual({ t: 'moveTo', ...goal });
+      expect(s.messages.at(-1)).toEqual({ t: 'moveTo', keyboard: true, ...goal });
       s.local.update(.03, i * 30 + 30);
     }
     expect(find).toHaveBeenCalledTimes(1);
     keys.release('KeyW');
     keys.press('KeyS');
     s.call('updateKeyboard', 90, true);
-    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: s.local.x, z: s.local.z + 4 });
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', keyboard: true, x: s.local.x, z: s.local.z + 4 });
     s.call('updateKeyboard', 120);
     expect(find).toHaveBeenCalledTimes(2);
     expect(s.messages.filter(m => m.t === 'moveTo')).toHaveLength(4);
@@ -874,7 +894,7 @@ describe('键盘移动接入', () => {
     s.call('beginKeyboard');
     expect(s.messages).toContainEqual({ t: 'cancelInteraction' });
     s.call('updateKeyboard', 1000, true);
-    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: self.x, z: self.z - 4 });
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', keyboard: true, x: self.x, z: self.z - 4 });
     expect(s.local.path).not.toBeNull();
     keyboard.release('KeyW');
     s.call('stopKeyboardOrder');
@@ -922,7 +942,9 @@ describe('键盘移动接入', () => {
     keys.press('KeyD'); s.call('updateKeyboard', 20, true);
     expect(s.messages.at(-1)).toMatchObject({ t: 'moveTo', x: self.x + 4 * Math.SQRT1_2 });
     keys.release('KeyD'); s.call('updateKeyboard', 45, true);
-    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: self.x, z: self.z - 4 });
+    expect(s.local.x).toBeCloseTo(self.x + .025 * MOVE_SPEED * Math.SQRT1_2);
+    expect(s.local.z).toBeCloseTo(self.z - (.020 + .025 * Math.SQRT1_2) * MOVE_SPEED);
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', keyboard: true, x: s.local.x, z: s.local.z - 4 });
     expect(s.messages.filter(m => m.t === 'moveTo')).toHaveLength(3);
   });
 
@@ -987,7 +1009,7 @@ describe('键盘移动接入', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     s.serverNow.mockImplementation(() => now);
     keyboard.press('KeyW'); s.call('beginKeyboard'); s.call('updateKeyboard', now, true);
-    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: self.x, z: self.z - 4 });
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', keyboard: true, x: self.x, z: self.z - 4 });
     now = 50; s.local.update(.05, now, Reflect.get(s.game, 'moveGoal'));
     s.call('useSkill', 'jump');
     const from = { x: s.local.x, z: s.local.z };
@@ -995,10 +1017,27 @@ describe('键盘移动接入', () => {
       start: now, until: now + SKILLS.jump.durationMs };
     now = 100; s.call('applyCombatMotion', 1, motion);
     now = 200; s.call('updateKeyboard', now);
-    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', x: motion.to.x, z: motion.to.z - 4 });
+    expect(s.messages.at(-1)).toEqual({ t: 'moveTo', keyboard: true, x: motion.to.x, z: motion.to.z - 4 });
     s.local.update(.1, motion.until + 10, Reflect.get(s.game, 'moveGoal'));
     expect(s.local.z).toBeLessThan(motion.to.z);
     expect(s.local.moving).toBe(true);
+  });
+
+  it('实际已落地但还没画下一帧时松键，保留落地后的二十毫秒', () => {
+    const s = gameSetup(), keyboard = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    s.serverNow.mockImplementation(() => now);
+    const to = { x: self.x, z: self.z - 2 };
+    s.call('applyCombatMotion', 1, { skill: 'jump', from: self, to, start: 0, until: 800 });
+    now = 710;
+    keyboard.press('KeyW'); s.call('beginKeyboard'); s.call('updateKeyboard', now, true);
+    s.local.update(.05, now, Reflect.get(s.game, 'moveGoal'), true);
+    now = 820;
+    keyboard.release('KeyW'); s.call('stopKeyboardOrder');
+    s.local.update(.1, 850);
+    expect(s.local.z).toBeCloseTo(to.z - .02 * MOVE_SPEED, 8);
+    expect(s.local.moving).toBe(false);
   });
 
   it.each(['起跳确认前', '腾空中'] as const)('松开方向键后不在落地时续跑：%s', when => {

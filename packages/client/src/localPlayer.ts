@@ -3,7 +3,9 @@ import {
   CORRECTION_THRESHOLD,
   isValidMoveTarget,
   isWalkable,
+  keyboardDistance,
   MOVE_SPEED,
+  MOVE_STOP_TIMEOUT_MS,
   Pathfinder,
   setPath,
   sampleCombatMotion,
@@ -45,7 +47,10 @@ export class LocalPlayer implements Mover {
 
   private motion?: CombatMotion;
   private jumpRunPath: Point[] | null = null;
+  private keyboardAt?: number;
   private stopRequestedAt?: number;
+  private pendingStop?: { seq: number; expires: number };
+  private confirmedThrough = -Infinity;
   private motionUntil = -Infinity;
   get inCombatMotion(): boolean { return !!this.motion; }
   get jumping(): boolean { return this.motion?.skill === 'jump'; }
@@ -58,13 +63,38 @@ export class LocalPlayer implements Mover {
     return true;
   }
   /** 已获确认的跳跃或翻滚会继续到落点，只取消后续行走。 */
-  stopMovement(): void {
+  stopMovement(now = performance.now(), seq?: number, jumpGoal?: Point | null): void {
+    if (seq !== undefined) this.advanceKeyboard(now, jumpGoal);
     if (!this.motion) {
       this.path = null; this.moving = false; this.following = false;
     }
+    this.keyboardAt = undefined;
+    this.pendingStop = seq !== undefined && !this.motion ? { seq, expires: now + MOVE_STOP_TIMEOUT_MS } : undefined;
     this.jumpRunPath = null;
-    this.stopRequestedAt = performance.now();
+    this.stopRequestedAt = now;
   }
+
+  /** 帧边界和输入边界共用计时起点。两次渲染之间也可以完成一次按下、改向和松开。 */
+  advanceKeyboard(now: number, jumpGoal?: Point | null): void {
+    if (this.motion?.skill === 'jump' && now >= this.motion.until) {
+      this.finishMotion(this.motion, jumpGoal, true);
+    }
+    if (this.keyboardAt === undefined || now <= this.keyboardAt) return;
+    // 即使渲染帧间隔超过 100 毫秒，也只走已经提交的这一段，到拐点就停。
+    const distance = keyboardDistance(this.keyboardAt, now, this.speedFactor);
+    this.keyboardAt = now;
+    this.moving = stepMover(this, distance);
+  }
+
+  /** 用服务端原始时间隔开后台线程仍在编码的旧快照，不受时钟偏移重新估算影响。 */
+  confirmStop(seq: number, time: number, x: number, z: number): void {
+    if (this.pendingStop?.seq !== seq || performance.now() >= this.pendingStop.expires ||
+        this.motion || !isWalkable(this.map, x, z)) return;
+    this.pendingStop = undefined;
+    this.confirmedThrough = time;
+    this.reconcile(x, z, false, true);
+  }
+
   /** 确认腾空后从权威落点寻路。试探新目的地时保留当前路线。 */
   findMovePath(x: number, z: number, from: Point = this.motion?.to ?? this, maxExpansions?: number): Point[] | null {
     if (!isValidMoveTarget(this.map, from.x, from.z, x, z, CLIENT_MOVE_DISTANCE)) return null;
@@ -74,6 +104,8 @@ export class LocalPlayer implements Mover {
 
   setCombatMotion(motion: CombatMotion, now = performance.now()): void {
     this.display.accept(motion, now);
+    this.keyboardAt = undefined;
+    this.pendingStop = undefined;
     this.jumpRunPath = null;
     if (motion.skill !== 'jump') this.stopRequestedAt = undefined;
     this.path = null; this.following = false; this.trail.length = 0;
@@ -119,6 +151,9 @@ export class LocalPlayer implements Mover {
     this.path = null;
     this.jumpRunPath = null;
     this.stopRequestedAt = undefined;
+    this.keyboardAt = undefined;
+    this.pendingStop = undefined;
+    this.confirmedThrough = -Infinity;
     this.moving = false;
     this.following = false;
     this.trail = [];
@@ -133,16 +168,25 @@ export class LocalPlayer implements Mover {
     return true;
   }
 
-  followMovePath(path: Point[], jumpRun = false): void {
+  followMovePath(path: Point[], jumpRun = false, keyboardAt?: number): void {
     setPath(this, path);
+    this.keyboardAt = keyboardAt;
+    this.pendingStop = undefined;
     this.jumpRunPath = jumpRun ? this.path : null;
     this.stopRequestedAt = undefined;
     this.following = false;
   }
 
   /** 收到快照里自己的权威位置。 */
-  onServerState(x: number, z: number, moving: boolean, sampleTime = Infinity): void {
-    if (this.motion || sampleTime < this.motionUntil) return;
+  onServerState(x: number, z: number, moving: boolean, sampleTime = Infinity, serverTime = sampleTime): void {
+    if (this.motion || sampleTime < this.motionUntil || serverTime <= this.confirmedThrough) return;
+    if (this.pendingStop) {
+      if (performance.now() < this.pendingStop.expires) return;
+      this.pendingStop = undefined;
+    }
+    // 校正途中，同一落点的快照逐轴取整，不能用它覆盖更精确的停步确认。
+    if (this.following && this.stopRequestedAt !== undefined && !moving && !this.serverMoving &&
+        Math.abs(x - this.serverX) < STOP_SNAP_DISTANCE && Math.abs(z - this.serverZ) < STOP_SNAP_DISTANCE) return;
     // 贴着格子边缘的坐标可能向上取整进墙。只在快照的半个量化单位内向原格回退。
     if (!isWalkable(this.map, x, z)) {
       const dx = x - STOP_SNAP_DISTANCE / 2, dz = z - STOP_SNAP_DISTANCE / 2;
@@ -151,6 +195,11 @@ export class LocalPlayer implements Mover {
       else if (isWalkable(this.map, dx, dz)) { x = dx; z = dz; }
       else return;
     }
+    const stopped = this.stopRequestedAt !== undefined && sampleTime >= this.stopRequestedAt && !moving && !this.hasMovement;
+    this.reconcile(x, z, moving, stopped);
+  }
+
+  private reconcile(x: number, z: number, moving: boolean, stopped: boolean): void {
     const changed = x !== this.serverX || z !== this.serverZ;
     this.serverX = x;
     this.serverZ = z;
@@ -158,10 +207,14 @@ export class LocalPlayer implements Mover {
     if (this.following) {
       if (!changed) return;
     } else {
-      // 服务器收到停步时可能已经多走了一小步。等停步后的静止快照，再对齐真正的终点。
-      const stopped = this.stopRequestedAt !== undefined && sampleTime >= this.stopRequestedAt &&
-        !moving && !this.hasMovement && (x !== this.x || z !== this.z);
+      if (stopped && Math.hypot(x - this.x, z - this.z) <= STOP_SNAP_DISTANCE &&
+          this.pathfinder.lineOfSight(this.x, this.z, x, z)) {
+        this.x = x; this.z = z;
+        this.stopRequestedAt = undefined;
+        return;
+      }
       if (!stopped && this.distanceToPrediction(x, z) <= CORRECTION_THRESHOLD) return;
+      this.keyboardAt = undefined;
       this.following = true;
       this.path = null;
       this.corrections++;
@@ -171,17 +224,29 @@ export class LocalPlayer implements Mover {
     this.correctionIndex = 1;
   }
 
-  update(dt: number, now: number, jumpGoal?: Point | null): void {
+  /** 落地可能先于松键、换向或下一次渲染。续行只从权威落地时刻开始。 */
+  private finishMotion(motion: CombatMotion, jumpGoal: Point | null | undefined, keyboard: boolean): void {
+    this.motion = undefined;
+    this.x = this.serverX = motion.to.x;
+    this.z = this.serverZ = motion.to.z;
+    this.moving = this.serverMoving = false;
+    const path = motion.skill === 'jump' && jumpGoal && this.findMovePath(jumpGoal.x, jumpGoal.z);
+    if (path) {
+      this.followMovePath(path, true, keyboard ? motion.until : undefined);
+      this.moving = this.path !== null;
+    }
+  }
+
+  update(dt: number, now: number, jumpGoal?: Point | null, keyboard = false): void {
     if (this.motion) {
       const motion = this.motion;
-      const point = sampleCombatMotion(motion, now);
-      this.x = point.x; this.z = point.z; this.moving = now < motion.until;
-      if (!this.moving) {
-        this.motion = undefined;
-        this.serverX = point.x; this.serverZ = point.z; this.serverMoving = false;
-        const path = motion.skill === 'jump' && jumpGoal && this.findMovePath(jumpGoal.x, jumpGoal.z);
-        if (path) {
-          this.followMovePath(path, true);
+      if (now < motion.until) {
+        const point = sampleCombatMotion(motion, now);
+        this.x = point.x; this.z = point.z; this.moving = true;
+      } else {
+        this.finishMotion(motion, jumpGoal, keyboard);
+        if (keyboard) this.advanceKeyboard(now);
+        else if (this.path) {
           const remaining = Math.min(dt, (now - motion.until) / 1000);
           this.moving = stepMover(this, MOVE_SPEED * this.speedFactor * remaining);
         }
@@ -190,7 +255,12 @@ export class LocalPlayer implements Mover {
       const aligningStop = this.stopRequestedAt !== undefined && !this.serverMoving;
       const settled = this.followServer(dt, aligningStop);
       this.moving = !settled && !aligningStop;
-      if (settled && !this.serverMoving) this.following = false;
+      if (settled && !this.serverMoving) {
+        this.following = false;
+        this.stopRequestedAt = undefined;
+      }
+    } else if (this.keyboardAt !== undefined) {
+      this.advanceKeyboard(now);
     } else {
       this.moving = stepMover(this, MOVE_SPEED * this.speedFactor * dt);
     }
@@ -204,7 +274,7 @@ export class LocalPlayer implements Mover {
     const corner = route && this.correctionIndex < route.length - 1 ? route[this.correctionIndex] : null;
     const distance = Math.hypot(this.serverX - this.x, this.serverZ - this.z);
     // 不连通的权威位置只能直接重置，不能插值穿墙。
-    if (!route || (!corner && distance < (stopping ? STOP_SNAP_DISTANCE : SETTLED_DISTANCE))) {
+    if (!route || (!corner && distance <= (stopping ? STOP_SNAP_DISTANCE : SETTLED_DISTANCE))) {
       this.x = this.serverX; this.z = this.serverZ;
       return true;
     }

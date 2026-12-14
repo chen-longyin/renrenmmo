@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { CLIENT_MOVE_DISTANCE, emptyMap, isWalkable, MOVE_SPEED, Pathfinder } from '@mmo/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CLIENT_MOVE_DISTANCE, emptyMap, isWalkable, MOVE_SPEED, MOVE_STOP_TIMEOUT_MS, Pathfinder } from '@mmo/shared';
 import { LocalPlayer } from '../src/localPlayer';
 
 const FRAME = 1 / 60;
@@ -13,6 +13,88 @@ function runFrames(player: LocalPlayer, frames: number, startMs = 0): number {
   }
   return now;
 }
+
+describe('键盘停步确认', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function tap(duration = 84) {
+    const time = vi.spyOn(performance, 'now').mockReturnValue(duration);
+    const local = new LocalPlayer(emptyMap());
+    local.place(80, 80);
+    local.followMovePath([{ x: 80, z: 80 }, { x: 84, z: 80 }], false, 0);
+    local.stopMovement(duration, 2);
+    return { local, time };
+  }
+
+  it.each([35, 84, 120, 200])('渲染两帧间按下再松开 %i 毫秒，等待期间旧位置无效', ms => {
+    const { local } = tap(ms);
+    const end = 80 + ms * MOVE_SPEED / 1000;
+    local.onServerState(80, 80, false, 220);
+    local.update(.1, 230);
+    expect(local.display.x).toBeCloseTo(end, 8);
+    local.confirmStop(1, 500, 80, 80);
+    local.confirmStop(2, 600, end - .01, 80);
+    local.onServerState(77, 80, false, 250, 599);
+    local.confirmStop(2, 610, 80, 80);
+    local.update(FRAME, 260);
+    expect(local.display.x).toBeCloseTo(end - .01, 8);
+    expect(local.corrections).toBe(0);
+    expect(local.moving).toBe(false);
+  });
+
+  it('确认超时转回快照校正，超时回执不能中途覆盖终点', () => {
+    const { local, time } = tap();
+    const now = 84 + MOVE_STOP_TIMEOUT_MS;
+    time.mockReturnValue(now);
+    local.onServerState(80.3, 80, false, now - 50);
+    local.confirmStop(2, now, 81, 80);
+    local.update(FRAME, now);
+    expect(local.x).toBeGreaterThan(80.3);
+    expect(local.moving).toBe(false);
+    runFrames(local, 20, now);
+    expect(local.x).toBe(80.3);
+  });
+
+  it('抖动造成偏差时只向确认位置收敛，不重新起跑', () => {
+    const { local } = tap();
+    local.confirmStop(2, 300, 80.35, 80);
+    for (let i = 1; i <= 20; i++) {
+      const before = local.x;
+      local.update(FRAME, 300 + i * FRAME * 1000);
+      expect(local.moving).toBe(false);
+      expect(local.x).toBeLessThanOrEqual(before);
+      expect(local.x).toBeGreaterThanOrEqual(80.35);
+    }
+    expect(local.x).toBe(80.35);
+  });
+
+  it('停步校正中，两个轴都取整的静止快照不会改写精确落点', () => {
+    const { local } = tap();
+    local.confirmStop(2, 300, 80.3455, 80.0055);
+    local.update(FRAME, 320);
+    expect(local.correcting).toBe(true);
+    // 世界先保留两位小数，二进制快照再按 2 厘米取整。
+    local.onServerState(80.36, 80.02, false, 350);
+    runFrames(local, 30, 350);
+    expect(local).toMatchObject({ x: 80.3455, z: 80.0055, moving: false, correcting: false });
+  });
+
+  it('换路线、重新放置与技能位移均撤销旧确认', () => {
+    for (const action of ['move', 'place', 'jump']) {
+      const { local } = tap();
+      if (action === 'move') local.requestMove(83, 80);
+      if (action === 'place') local.place(81, 80);
+      if (action === 'jump') {
+        local.setCombatMotion({ skill: 'jump', start: 90, until: 890,
+          from: { x: local.x, z: 80 }, to: { x: 82, z: 80 } }, 90);
+        local.update(.05, 900);
+      }
+      local.confirmStop(2, 120, 79, 80);
+      runFrames(local, 60, 910);
+      expect(local.x).toBe(action === 'move' ? 83 : action === 'place' ? 81 : 82);
+    }
+  });
+});
 
 describe('LocalPlayer', () => {
   it.each([FRAME, .15])('迟到的快照在墙另一侧时逐段对齐，显示位置不穿墙（帧间隔 %s）', dt => {

@@ -151,7 +151,11 @@ export interface Player extends EntityBase {
   /** 已通过校验、还没寻路的目标。新的 moveTo 会覆盖旧的。 */
   pendingTarget: Point | null;
   /** 空中接到的最后一条移动指令，落地时才提交寻路。 */
-  jumpMoveTarget?: Point;
+  jumpMoveTarget?: Point & { keyboardAt?: number };
+  /** 当前键盘路线尚未结算的起点时间。只使用服务端的单调时钟。 */
+  keyboardAt?: number;
+  /** 本步扣除先前键盘路段后，还能用于当前路线的时间。 */
+  keyboardRemainingMs?: number;
   /** 只在落地的 tick 内保留，用来计算可以用于地面移动的剩余时间。 */
   jumpLandedAt?: number;
   /** 当前移动命令尚未应用的后台寻路任务；收到结果后仍须等 tick 处理。 */

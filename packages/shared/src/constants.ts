@@ -3,7 +3,7 @@ import { monsterPopulation } from './monsters';
 /** 面向玩家显示的游戏版本；README 中的版本号必须同步。 */
 export const GAME_VERSION = '0.29.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 38;
+export const GAME_PROTOCOL_VERSION = 39;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;
@@ -64,6 +64,8 @@ export const MAX_VISIBLE_PLAYERS = 96;
 
 /** 移动速度（单位/秒）。 */
 export const MOVE_SPEED = 6;
+/** 等待键盘停步确认的最长时间。超时后由静止快照接管。 */
+export const MOVE_STOP_TIMEOUT_MS = 1000;
 
 /** AOI 格子边长。每个玩家能看到自己所在格和周围 8 格。 */
 export const AOI_CELL_SIZE = 32;

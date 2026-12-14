@@ -19,6 +19,19 @@ import {
 } from '../src/index';
 
 describe('protocol', () => {
+  it('键盘移动只接受真实标记，停步确认包含序号、采样时间和坐标', () => {
+    const move = { t: 'moveTo', x: 8, z: 7, keyboard: true } as const;
+    expect(decodeClientMsg(JSON.stringify({ ...move, duration: 1000, speed: 50 }))).toEqual(move);
+    for (const keyboard of [false, 1, 'true', null]) {
+      expect(decodeClientMsg(JSON.stringify({ ...move, keyboard }))).toBeNull();
+    }
+    const ack = { t: 'moveStopped', seq: 3, time: 75, x: 8.2, z: 7 } as const;
+    expect(decodeServerMsg(encode(ack))).toEqual(ack);
+    for (const value of [{ seq: 0 }, { time: -1 }, { x: null }, { z: '7' }]) {
+      expect(decodeServerMsg(JSON.stringify({ ...ack, ...value }))).toBeNull();
+    }
+  });
+
   it('合法的客户端消息能往返编解码', () => {
     const join = { t: 'join', token: 'abc123', mapVersion: MAP_LAYOUT_VERSION } as const;
     expect(decodeClientMsg(encode(join))).toEqual(join);

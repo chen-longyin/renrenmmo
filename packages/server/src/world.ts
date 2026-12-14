@@ -64,6 +64,7 @@ import {
   monsterXpMilli, XP_SCALE, storyXp, canEquip, duplicateSetChance,
   MOVE_MIN_INTERVAL_MS,
   SHORT_DIRECT_MOVE_RANGE,
+  keyboardDistance,
   MOVE_SPEED,
   runningJumpWaypoint,
   merchantPosition,
@@ -136,7 +137,7 @@ import {
   STATE_MOVING,
   stepMover,
   SWORD_DROP_CHANCE, SWORD_DROP_MAX_LEVEL,
-  TICK_RATE,
+  TICK_RATE, TICK_MS,
   STORY_CHAPTERS,
   MAX_ACTIVE_CONTRACTS,
   MAX_CONTRACT_REVISION,
@@ -388,6 +389,12 @@ export class World {
   /** 最近拾取者是按哪个时刻算的；只有同一个时刻的拾取才按距离让位。 */
   private pickPlanAt = -1;
   private pathQueue: Player[] = [];
+  /** 已结束但还没结算完的键盘路段。Map 保留先来顺序，超出检查额度的玩家下一步优先。 */
+  private readonly keyboardSteps = new Map<Player, {
+    segments: { from: number; until: number; goal: Point }[];
+    until: number;
+    stopSeq?: number;
+  }>();
   private completedPaths: PathResult[] = [];
   private readonly snapshotPlanner = new SnapshotPlanner();
   private frameSeq = 0;
@@ -779,17 +786,20 @@ export class World {
     this.grantPendingDragonRewards(p, now);
   }
 
-  private stopPlayer(p: Player, keepTarget = false): void {
+  private stopPlayer(p: Player, reason: 'reset' | 'motion' | 'input' = 'reset'): void {
     this.cancelCast(p.id, this.clock);
     p.moveSeq++;
     p.jumpMoveTarget = undefined;
     p.jumpLandedAt = undefined;
+    p.keyboardAt = undefined;
+    p.keyboardRemainingMs = undefined;
+    if (reason !== 'input') this.keyboardSteps.delete(p);
     p.pendingTarget = null;
     p.pathJobSeq = null;
     p.path = null;
     p.moving = false;
     p.staffStillSince = this.clock;
-    if (!keepTarget) this.setPlayerTarget(p, 0);
+    if (reason === 'reset') this.setPlayerTarget(p, 0);
   }
 
   private setPlayerTarget(p: Player, targetId: number): void {
@@ -847,6 +857,7 @@ export class World {
   leave(id: number): void {
     const player = this.players.get(id);
     if (!player) return;
+    this.keyboardSteps.delete(player);
     this.duels.interrupt(id, 'disconnected', this.clock);
     this.parties.offline(player, this.clock);
     this.dragon.leave(player.characterId, onDragonChapter(player));
@@ -868,7 +879,7 @@ export class World {
    * 玩家请求移动到 (x, z)。校验通过后排队等待寻路，返回是否接受。
    * 寻路放到 tick 里做，并且每个 tick 有次数上限，避免很多人同时点击时卡住整个世界。
    */
-  moveTo(id: number, x: number, z: number, now = this.clock): boolean {
+  moveTo(id: number, x: number, z: number, now = this.clock, keyboard = false): boolean {
     const p = this.players.get(id);
     if (!p || p.dead || p.disconnectedUntil !== null || (p.motion && p.motion.skill !== 'jump')) return false;
     const from = p.motion?.to ?? p;
@@ -876,10 +887,13 @@ export class World {
       this.stats.rejectedMoves++;
       return false;
     }
+    if (keyboard) this.closeKeyboardSegment(p, now);
+    else this.keyboardSteps.delete(p);
     if (p.motion) {
-      p.jumpMoveTarget = { x, z };
+      p.jumpMoveTarget = { x, z, keyboardAt: keyboard ? Math.max(now, p.motion.until) : undefined };
       return true;
     }
+    p.keyboardAt = keyboard ? now : undefined;
     this.cancelCast(p.id, now);
     this.interactions.cancel(p);
     this.relics.cancel(p);
@@ -900,13 +914,14 @@ export class World {
    * 玩家选择攻击目标，targetId 为 0 表示取消。目标必须是活着的怪物或可交战的敌方玩家。
    * 这里只记下目标；能不能打到（距离、视线和冷却）在 tick 里判定。
    */
-  setTarget(id: number, targetId: number, seq?: number, stopMove = false, manual = false): boolean {
+  setTarget(id: number, targetId: number, seq?: number, stopMove = false, manual = false, now = this.clock): boolean {
     const p = this.players.get(id);
     if (!p || p.dead) return false;
     // 指令按发送顺序到达。点选时要求停步，即使已落地或寻路仍在后台也应撤销。
     if (stopMove) {
+      this.closeKeyboardSegment(p, now, seq);
       if (p.motion) p.jumpMoveTarget = undefined;
-      else this.stopPlayer(p, true);
+      else this.stopPlayer(p, 'input');
     }
     p.targetSeq = seq;
     if (targetId === 0) {
@@ -1768,7 +1783,7 @@ export class World {
   private startCombatMotion(e: Character, to: Point, skill: CombatMotion['skill'], now: number): void {
     if (e.kind === 'player') {
       // 位移只暂停追击与攻击，保留选敌意图，避免与在途的选敌请求相互覆盖。
-      this.stopPlayer(e, true); this.cancelReload(e); this.interactions.cancel(e);
+      this.stopPlayer(e, 'motion'); this.cancelReload(e); this.interactions.cancel(e);
     } else { e.path = null; e.nextPathAt = now; }
     e.motion = { skill, from: { x: e.x, z: e.z }, to, start: now, until: now + SKILLS[skill].durationMs };
     if (e.kind === 'player') e.staffStillSince = now;
@@ -1790,7 +1805,10 @@ export class World {
     if (!e.moving && e.kind === 'player' && motion.skill === 'jump') {
       const target = e.jumpMoveTarget;
       e.jumpMoveTarget = undefined;
-      if (target && this.moveTo(e.id, target.x, target.z, now)) e.jumpLandedAt = motion.until;
+      if (target && this.moveTo(e.id, target.x, target.z, now, target.keyboardAt !== undefined)) {
+        e.jumpLandedAt = motion.until;
+        e.keyboardAt = target.keyboardAt;
+      }
     }
   }
 
@@ -2380,6 +2398,7 @@ export class World {
 
   /** 推进一个固定步长（1 / TICK_RATE 秒）。now 是这个 tick 对应的服务器时间。 */
   tick(now: number): void {
+    if (now - this.clock > TICK_MS + .001) this.skipKeyboardTime(now - TICK_MS);
     this.clock = now;
     this.tickCount++;
     this.duels.tick(now);
@@ -2431,12 +2450,20 @@ export class World {
         p.nextRationAt = now + 1000;
         if (now >= p.rationsUntil || p.hp >= p.maxHp) p.rationsUntil = p.nextRationAt = undefined;
       }
-      if (p.path) {
+      if (p.path && !this.keyboardSteps.has(p)) {
         // 落地可能发生在两个 tick 之间，空中的那部分时间已经算进了跳跃。
-        const dt = p.jumpLandedAt === undefined ? DT : Math.min(DT, (now - p.jumpLandedAt) / 1000);
-        p.moving = stepMover(p, MOVE_SPEED * (p.relicId ? RELIC.speed : 1) * frostSpeedFactor(true, p.frostUntil, now) * dt);
+        const speed = this.playerSpeedFactor(p, now);
+        if (p.keyboardAt !== undefined) {
+          const until = Math.min(now, p.keyboardAt + (p.keyboardRemainingMs ?? TICK_MS));
+          p.moving = stepMover(p, keyboardDistance(p.keyboardAt, until, speed));
+          p.keyboardAt = until;
+        } else {
+          const dt = p.jumpLandedAt === undefined ? DT : Math.min(DT, (now - p.jumpLandedAt) / 1000);
+          p.moving = stepMover(p, MOVE_SPEED * speed * dt);
+        }
         this.afterMove(p);
       }
+      p.keyboardRemainingMs = undefined;
       p.jumpLandedAt = undefined;
       if (p.lootWrites === 0 && this.dropCount > 0) this.pickUpNearby(p, now);
       this.updateFirearm(p, now);
@@ -2536,7 +2563,92 @@ export class World {
     return changed;
   }
 
+  private playerSpeedFactor(p: Player, now: number): number {
+    return (p.relicId ? RELIC.speed : 1) * frostSpeedFactor(true, p.frostUntil, now);
+  }
+
+  /** 主循环放弃追赶时，只扣掉与跳过区间重叠的时间，保留之前已排队的按键时长。 */
+  private skipKeyboardTime(resume: number): void {
+    const skip = (from: number, until = resume) =>
+      from + Math.max(0, Math.min(resume, until) - Math.max(this.clock, from));
+    for (const p of this.players.values()) {
+      if (p.keyboardAt !== undefined) p.keyboardAt = skip(p.keyboardAt);
+      if (p.jumpMoveTarget?.keyboardAt !== undefined) p.jumpMoveTarget.keyboardAt = skip(p.jumpMoveTarget.keyboardAt);
+    }
+    for (const step of this.keyboardSteps.values()) {
+      for (const segment of step.segments) segment.from = skip(segment.from, segment.until);
+      step.segments = step.segments.filter(segment => segment.from < segment.until);
+    }
+  }
+
+  /** 换向或松键前记下还没走完的时间。不能把不到一个 tick 的轻点随 pendingTarget 一起丢掉。 */
+  private closeKeyboardSegment(p: Player, now: number, stopSeq?: number): void {
+    // 收包时跳跃可能已经结束，但主循环还没推进到落地的那一步。
+    const start = p.jumpMoveTarget?.keyboardAt ?? p.keyboardAt;
+    if (start === undefined || (p.motion && now < p.motion.until)) return;
+    let step = this.keyboardSteps.get(p);
+    if (!step) {
+      step = { segments: [], until: now };
+      this.keyboardSteps.set(p, step);
+    }
+    const goal = p.jumpMoveTarget ?? p.pendingTarget ?? p.path?.[p.pathIndex];
+    if (goal && now > start) step.segments.push({ from: start, until: now, goal });
+    step.until = now;
+    step.stopSeq = stopSeq;
+  }
+
+  /** 每次换向都从上一段的实际终点检查直达，保留墙角转折，不追加 A*。 */
+  private applyKeyboardSteps(now: number): number {
+    let budget = MAX_DIRECT_MOVES_PER_TICK;
+    for (const [p, step] of this.keyboardSteps) {
+      if (p.dead || p.disconnectedUntil !== null) {
+        this.keyboardSteps.delete(p);
+        continue;
+      }
+      if (p.motion) continue; // 跳跃续行只在落地后结算。新技能和断线均已由 stopPlayer 清理。
+      const { segments, stopSeq } = step;
+      let remaining = TICK_MS;
+      if (segments.length && segments[0].from < now) {
+        if (!budget) break;
+        const probe = { x: p.x, z: p.z, path: null as Point[] | null, pathIndex: 1 };
+        const speed = this.playerSpeedFactor(p, now);
+        let done = 0;
+        for (const segment of segments) {
+          const { from, until, goal } = segment;
+          if (!budget || remaining <= 0 || from >= now) break;
+          const end = Math.min(now, until, from + remaining);
+          budget--;
+          if (Math.hypot(goal.x - probe.x, goal.z - probe.z) <= SHORT_DIRECT_MOVE_RANGE &&
+              this.pathfinder.lineOfSight(probe.x, probe.z, goal.x, goal.z)) {
+            setPath(probe, [p, goal]);
+            stepMover(probe, keyboardDistance(from, end, speed));
+          }
+          remaining -= end - from;
+          if (end < until) {
+            segment.from = end;
+            break;
+          }
+          done++;
+        }
+        segments.splice(0, done);
+        if (p.x !== probe.x || p.z !== probe.z) {
+          p.x = probe.x; p.z = probe.z;
+          this.afterMove(p);
+        }
+      }
+      // 等待检查的时间不计入移动，未结算的片段也不能提前确认。
+      if (segments.length || step.until > now) continue;
+      this.keyboardSteps.delete(p);
+      if (p.keyboardAt !== undefined) p.keyboardRemainingMs = remaining;
+      else if (stopSeq !== undefined) {
+        p.conn.send({ t: 'moveStopped', seq: stopSeq, time: now, x: p.x, z: p.z });
+      }
+    }
+    return budget;
+  }
+
   private processPathQueue(now: number): void {
+    let directBudget = this.applyKeyboardSteps(now);
     for (const result of this.completedPaths) {
       const p = this.players.get(result.id);
       if (!p || p.moveSeq !== result.seq || p.pathJobSeq !== result.seq || p.dead || p.disconnectedUntil !== null) continue;
@@ -2557,7 +2669,6 @@ export class World {
     let budget = MAX_PATHFINDS_PER_TICK;
     const threaded = this.compute?.hasPaths;
     let capacity = this.compute?.pathCapacity ?? 0;
-    let directBudget = MAX_DIRECT_MOVES_PER_TICK;
     const jobs: PathJob[] = [];
     for (const p of queue) {
       // 已经离线的玩家直接丢掉。
@@ -2566,6 +2677,15 @@ export class World {
       if (!target) {
         p.queued = false;
         continue;
+      }
+      if (p.keyboardAt !== undefined) {
+        // 旧路线的有效时间已经记入键盘路段，不能在等待新路线时再次推进。
+        p.path = null;
+        p.moving = false;
+        if (p.keyboardAt > now || this.keyboardSteps.has(p) || !directBudget) {
+          this.pathQueue.push(p);
+          continue;
+        }
       }
       const due = now - p.lastPathAt >= MOVE_MIN_INTERVAL_MS;
       // 按键改向可以在下一个模拟步替换直线路径。同一玩家只检查最后一个落点，

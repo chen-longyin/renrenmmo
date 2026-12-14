@@ -14,6 +14,8 @@ const MAX_DISTANCE = 60;
 const DEFAULT_DISTANCE = 34;
 /** 跟随的平滑程度，越大跟得越紧。 */
 const FOLLOW_SHARPNESS = 18;
+const QUICK_FOLLOW_MS = 150;
+const QUICK_FOLLOW_SHARE = .9;
 const ZOOM_SHARPNESS = 8;
 /** 双击中键或 Alt 回正的时间。缓入缓出比直接跳转更容易看清方向变化。 */
 const RESET_DURATION = 0.45;
@@ -44,6 +46,8 @@ export class CameraRig {
   /** 屏幕上方在世界里的方向，供头顶标签留出间距。 */
   readonly screenUp = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
+  private lastX = 0;
+  private lastZ = 0;
   private yaw = DEFAULT_YAW;
   private pitch = DEFAULT_PITCH;
   private angleReset: { yaw: number; pitch: number; yawDelta: number; elapsed: number } | null = null;
@@ -129,12 +133,22 @@ export class CameraRig {
 
   /** 立刻对准某个位置，不做平滑。 */
   snapTo(x: number, z: number): void {
+    this.lastX = x;
+    this.lastZ = z;
     this.target.set(x, 0, z);
     this.apply();
   }
 
-  update(x: number, z: number, dt: number): void {
+  update(x: number, z: number, dt: number, keyboardMs = Infinity): void {
     this.updateAngleReset(dt);
+    // 轻点时同步跟进本帧的实际位移，长跑在 150–300 毫秒间平滑恢复原跟随。
+    if (keyboardMs < QUICK_FOLLOW_MS * 2) {
+      const share = QUICK_FOLLOW_SHARE * (1 - THREE.MathUtils.smoothstep(keyboardMs, QUICK_FOLLOW_MS, QUICK_FOLLOW_MS * 2));
+      this.target.x += (x - this.lastX) * share;
+      this.target.z += (z - this.lastZ) * share;
+    }
+    this.lastX = x;
+    this.lastZ = z;
     const k = 1 - Math.exp(-FOLLOW_SHARPNESS * dt);
     this.target.x += (x - this.target.x) * k;
     this.target.z += (z - this.target.z) * k;

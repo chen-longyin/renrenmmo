@@ -259,7 +259,7 @@ export type ClientMsg =
   /** 每周悬赏：接取、放弃、交付都在本村悬赏官旁进行。 */
   | { t: 'weekly'; action: 'accept' | 'abandon' | 'turnIn'; offerId: number }
   | { t: 'weeklyRefresh' }
-  | { t: 'moveTo'; x: number; z: number }
+  | { t: 'moveTo'; x: number; z: number; keyboard?: true }
   /** id 为 0 表示取消攻击。stopMove 表示这次点选还要取消先前的跑跳续行。 */
   | { t: 'target'; id: number; seq?: number; stopMove?: true; manual?: true }
   | { t: 'attack'; pressed: boolean; direction?: Point }
@@ -351,6 +351,8 @@ export type ServerMsg =
   | { t: 'snap'; time: number; entities: SnapEntity[] }
   /** 所选目标被拒绝或失效。客户端只清除对应这次点选的目标。 */
   | { t: 'targetCleared'; id: number; seq: number; reason?: 'evading' }
+  /** 仅发送给本人。seq 沿用这次键盘停步的 target 序号。 */
+  | { t: 'moveStopped'; seq: number; time: number; x: number; z: number }
   /** 仅给受击者的可靠反击提示；客户端仍须用 target / moveTo 提交意图。 */
   | { t: 'retaliationHint'; from: number; time: number; targetSeq: number }
   /** 一次命中。只用来播放动作和显示伤害数字，血量以快照为准。 */
@@ -488,7 +490,8 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return isValidUsername(to) ? { t: 'chatSend', channel: 'whisper', to, requestId, text } : null;
     }
     case 'moveTo':
-      return isFiniteNumber(m.x) && isFiniteNumber(m.z) ? { t: 'moveTo', x: m.x, z: m.z } : null;
+      if (!isFiniteNumber(m.x) || !isFiniteNumber(m.z) || (m.keyboard !== undefined && m.keyboard !== true)) return null;
+      return { t: 'moveTo', x: m.x, z: m.z, ...(m.keyboard ? { keyboard: true } : {}) };
     case 'syncReady':
       return { t: 'syncReady' };
     case 'chooseCharacter': {
@@ -629,6 +632,10 @@ export function decodeServerMsg(raw: string): ServerMsg | null {
 function readServerMsg(value: unknown): ServerMsg | null {
   if (typeof value !== 'object' || value === null || typeof (value as { t?: unknown }).t !== 'string') return null;
   const m = value as Record<string, unknown>;
+  if (m.t === 'moveStopped') {
+    return isEntityId(m.seq) && isFiniteNumber(m.time) && m.time >= 0 && isFiniteNumber(m.x) && isFiniteNumber(m.z)
+      ? { t: 'moveStopped', seq: m.seq as number, time: m.time, x: m.x, z: m.z } : null;
+  }
   if (m.t === 'monsterTarget') {
     return isEntityId(m.id) && (m.targetId === null || isEntityId(m.targetId))
       ? { t: 'monsterTarget', id: m.id as number, targetId: m.targetId as number | null } : null;

@@ -1,4 +1,4 @@
-import { MAX_MOVE_DISTANCE } from './constants';
+import { MAX_MOVE_DISTANCE, MOVE_SPEED } from './constants';
 import { isWalkable } from './map';
 import type { GameMap } from './map';
 import type { Point } from './pathfinding';
@@ -15,6 +15,11 @@ export interface Mover {
 export function setPath(m: Mover, path: Point[] | null): void {
   m.path = path && path.length > 1 ? path : null;
   m.pathIndex = 1;
+}
+
+/** 按当前路段的有效时间计算距离。两端各自使用本机单调时钟。 */
+export function keyboardDistance(start: number, end: number, speedFactor: number): number {
+  return MOVE_SPEED * speedFactor * Math.max(0, end - start) / 1000;
 }
 
 /** 跑跳沿已经开始行走的路段起跳。只排了寻路、或正在原地停步，都按站定处理。 */

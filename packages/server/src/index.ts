@@ -571,7 +571,7 @@ async function main(): Promise<void> {
           if (client.player) void world.chat.send(client.player.playerId, client.player.accountId, msg, now, findChatCharacter);
           break;
         case 'moveTo':
-          if (client.player) world.moveTo(client.player.playerId, msg.x, msg.z, now);
+          if (client.player) world.moveTo(client.player.playerId, msg.x, msg.z, now, msg.keyboard);
           break;
         case 'syncReady':
           if (client.player && now >= client.allowKeyframeAt) {
@@ -580,7 +580,7 @@ async function main(): Promise<void> {
           }
           break;
         case 'target':
-          if (client.player) world.setTarget(client.player.playerId, msg.id, msg.seq, msg.stopMove, msg.manual);
+          if (client.player) world.setTarget(client.player.playerId, msg.id, msg.seq, msg.stopMove, msg.manual, now);
           break;
         case 'attack':
           if (client.player) world.attackInput(client.player.playerId, msg.pressed, now, msg.direction);
