@@ -9,6 +9,7 @@ import {
   merchantPosition,
   SHOP_RANGE,
   TICK_MS,
+  totalXpForLevel,
 } from '@mmo/shared';
 import type { Inventory, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
@@ -53,6 +54,20 @@ describe('向商人买东西', () => {
     expect(world.buy(id, 'potion', 1)).toBe(true);
     expect(world.sell(id, 'potion', 1)).toBe(true);
     expect(world.getPlayer(id)?.items).toEqual({ gold: POTION_SELL });
+  });
+
+  it.each(FACTIONS)('%s 村的 10 级战士能购买、装备并卖回荒牙月斧', faction => {
+    const world = new World(emptyMap(SIZE));
+    const conn = new FakeConn();
+    const id = world.join('战士', conn, 0, merchantPosition(SIZE, faction), 100, { gold: 240 }, null,
+      { characterId: 1, faction, xp: totalXpForLevel(10), appearance: defaultAppearance('male') });
+    conn.take();
+    expect(world.buy(id, 'axe_3', 1)).toBe(true);
+    expect(conn.take()).toEqual([{ t: 'inv', gold: 0, slots: [{ item: 'axe_3', count: 1 }], equipment: {} }]);
+    expect(world.equip(id, 'axe_3', 0)).toBe(true);
+    expect(world.unequip(id, 'mainHand', 'axe_3')).toBe(true);
+    expect(world.sell(id, 'axe_3', 1, 0)).toBe(true);
+    expect(world.getPlayer(id)?.items).toEqual({ gold: 48 });
   });
 
   it.each(FACTIONS)('%s 村的 1 级法师能购买、装备并卖回初星法杖', faction => {

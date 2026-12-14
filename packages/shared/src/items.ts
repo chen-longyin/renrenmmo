@@ -271,7 +271,7 @@ function defineItems(): Record<ItemId, ItemDef> {
         slot: 'mainHand',
         quality: tier >= 4 ? 'rare' : tier >= 2 ? 'fine' : 'common',
         weapon: { kind, damage, interval },
-        buyPrice: tier === 1 ? 80 : undefined,
+        buyPrice: tier === 1 ? 80 : kind === 'axe' && tier === 3 ? 240 : undefined,
         sellPrice: 16 * tier,
       });
     }

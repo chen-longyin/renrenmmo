@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buyProblem,
+  canEquip,
   CLIENT_SHOP_RANGE,
   ITEM_IDS,
   ITEMS,
@@ -43,10 +44,18 @@ describe('商人的位置', () => {
 });
 
 describe('价格', () => {
-  it('两村商人备有基础武器、护甲和补给，珍品由野外掉落', () => {
+  it('两村商人备有基础武器、护甲和补给', () => {
     expect(SHOP_GOODS).toEqual(expect.arrayContaining(['potion', 'sword', 'axe_1', 'hammer_1', 'shield_1', 'bandage', 'cloth_chest_1', 'plate_legs_1']));
     expect(SHOP_GOODS).not.toContain('gold');
-    expect(SHOP_GOODS).not.toContain('axe_5');
+  });
+
+  it('两村只出售林卫手斧和荒牙月斧，买入荒牙月斧后仍需 10 级战士才能装备', () => {
+    expect(SHOP_GOODS.filter(id => ITEMS[id].weapon?.kind === 'axe')).toEqual(['axe_1', 'axe_3']);
+    expect(ITEMS.axe_3).toMatchObject({ buyPrice: 240, sellPrice: 48 });
+    expect(buyProblem({ gold: 239 }, 'axe_3', 1)).toBe('gold');
+    expect(buyProblem({ gold: 240 }, 'axe_3', 1)).toBeNull();
+    expect(canEquip('adventurer', 9, 'axe_3')).toBe(false);
+    expect(canEquip('mage', 10, 'axe_3')).toBe(false);
   });
 
   it('七阶法杖只上架初星法杖，售价 80 金、回收 15 金', () => {

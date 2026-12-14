@@ -1,4 +1,7 @@
-import { buyProblem, enhanceName, ITEM_IDS, ITEMS, maxBuy, MERCHANT_NAME, sellProblem, SHOP_GOODS } from '@mmo/shared';
+import {
+  buyProblem, canEquipClass, CHARACTER_CLASSES, CLASS_NAMES, enhanceName, ITEM_IDS, ITEMS,
+  maxBuy, MERCHANT_NAME, sellProblem, SHOP_GOODS,
+} from '@mmo/shared';
 import type { BagSlots, BagStack, Inventory, ItemId, TradeProblem } from '@mmo/shared';
 import type { ItemTooltip } from './itemTooltip';
 import { itemIcon, itemNote, uiIcon, uiText } from './ui';
@@ -12,6 +15,14 @@ const PROBLEM_TEXT: Record<TradeProblem, string> = {
   full: '带满了',
   missing: '没有了',
 };
+
+/** 交易允许提前购买，进阶装备在商品行直接提示穿戴条件。 */
+export function shopEquipHint(id: ItemId): string {
+  const level = ITEMS[id].requiredLevel;
+  if (!level || level <= 1) return '';
+  const classes = CHARACTER_CLASSES.filter(c => canEquipClass(c, id)).map(c => CLASS_NAMES[c]);
+  return `${classes.join('、')} ${level} 级可装备`;
+}
 
 /** 商店里的一行。按钮只建一次，之后只改上面的字，这样连着点的时候不会因为重建而漏掉点击。 */
 interface Row {
@@ -238,7 +249,9 @@ export class ShopPanel {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `bag-row shop-row ${kind} ${id}`;
-    button.setAttribute('aria-label', `${action}${enhanceName(ITEMS[id].name, stack?.enhance ?? 0)}，价格 ${price} 金币`);
+    const name = enhanceName(ITEMS[id].name, stack?.enhance ?? 0);
+    const hint = kind === 'buy' ? shopEquipHint(id) : '';
+    button.setAttribute('aria-label', [action + name, `价格 ${price} 金币`, hint].filter(Boolean).join('，'));
     this.tooltip.bind(button, () => ({ item: id, count: stack?.count ?? this.items[id] ?? 0,
       ...(stack?.affixes?.length ? { affixes: stack.affixes } : {}),
       ...(stack?.enhance ? { enhance: stack.enhance } : {}) }));
@@ -249,7 +262,8 @@ export class ShopPanel {
     const actionLabel = uiText('bag-action', action);
     const details = document.createElement('span');
     details.className = 'shop-item';
-    details.append(uiText('bag-name', enhanceName(ITEMS[id].name, stack?.enhance ?? 0)), kind === 'buy' ? uiText('bag-note', itemNote(id)) : count);
+    details.append(uiText('bag-name', name));
+    details.append(kind === 'buy' ? uiText('bag-note', [hint, itemNote(id)].filter(Boolean).join(' · ')) : count);
     button.append(itemIcon(id), details, priceBox, actionLabel);
     return { button, count, action: actionLabel };
   }
