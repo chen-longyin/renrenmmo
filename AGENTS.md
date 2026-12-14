@@ -188,8 +188,9 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 **手枪与换弹**
 
 - `pistol_1` 使用 `attackProfile` 的 10 米服务端射程、9.5 米追击停止和 9.8 米保持距离，近战继续使用原规则。手枪在村内不能攻击怪物；对玩家使用阵营 PvP 规则，允许本村守方射击村内入侵者，也允许无庇护的入侵者射击村外玩家。
-- 弹匣 8 发、无限备用弹药、换弹 2 秒。弹量只在 `Player.firearm` 保存，不落库、不进入背包、不从 `hit` 推算。私有可靠 `firearmState` 同步弹量，可靠 `reloadPose` 和 `CharacterInfo.reloadUntil` 恢复旁观者动画。移动、用药、交互、换装、死亡、断线中断，受击不中断；自动换弹必须等最后一枪的冷却结束。
-- 移动排队、后台寻路和结果等待应用期间都不能射击或换弹。`Player.pathJobSeq` 保留当前后台任务的命令序号，主线程应用结果或重新排队后才解除；新命令、断线、重连和死亡使旧任务失效，迟到的结果不能清除新任务的等待状态。
+- 弹匣 8 发，备用弹药无限。工坊手枪换弹 2 秒，其他手枪及魔铳按各自的 `reloadMs` 计时。弹量只在 `Player.firearm` 保存，不落库、不进入背包、不从 `hit` 推算。私有可靠 `firearmState` 同步弹量，可靠 `reloadPose` 和 `CharacterInfo.reloadUntil` 恢复旁观者动画。用药、施法、交互、换装、死亡、断线中断换弹，普通移动和受击不中断。自动换弹必须等最后一枪的冷却结束。
+- `World.useItem` 成功扣除补给后中断换弹，按 `ITEM_USE_LOCKOUT_MS`（800 毫秒）限制手枪和魔铳射击、手动或自动换弹及法师施法。更新 `firearmBlockedUntil` 时保留更晚的截止时间。补给共用 5 秒冷却，重新换弹仍需完整的 `reloadMs`。
+- 普通移动排队、后台寻路和结果等待应用期间仍可射击和换弹。`Player.pathJobSeq` 保留当前后台任务的命令序号，主线程应用结果或重新排队后才解除。新命令、断线、重连和死亡使旧任务失效，迟到的结果不能清除新任务的等待状态。
 - 切枪不重置弹量；同一实体重连保留剩余弹量并取消换弹，新实体和死亡从 0 发开始。待确认的装备事务不能开火。`prepareEquipFromBag` 原子归还互斥的盾牌／手枪，容量不足整笔拒绝；试穿和属性比较使用 `equipmentWithItem`。
 - 手枪模型由 `build-firearms.mjs` 读取 Ultimate Gun Pack 原始 OBJ/MTL，枪管沿 +Z，人物独立握点 `Pistol_R`，枪口节点 `Muzzle`；不能更改剑使用的 `Weapon_R` 坐标。六种体型都有 `Pistol_Idle_Loop`、三个 `Pistol_Aim_*`、`Pistol_Shoot` 和 `Pistol_Reload`，不做枪体拆件动画。
 - 游戏协议通过独立 `GAME_PROTOCOL_VERSION` 校验。不要为了协议更新改 `MAP_LAYOUT_VERSION`；宝箱持久化主键使用独立的 `CHEST_LAYOUT_VERSION`。
@@ -201,7 +202,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 走到商人跟前是客户端发的普通 `moveTo`，服务器不知道“去找商人”这回事。服务器只在 `World.buy`、`World.sell` 里判定：活着、按服务器算的位置离商人不超过 `SHOP_RANGE`、通过 `buyProblem` / `sellProblem`。成了就发一次 `inv`，不成什么也不发；没有“买卖结果”这种消息，客户端也是从前后两次 `inv` 看出结果的。
 - `buyProblem`、`sellProblem`、`maxBuy` 在 `shared/src/shop.ts`，服务器靠它们决定买卖成不成，客户端靠它们决定按钮能不能点、Shift 一次买几个。改规则只改这一处。
 - 客户端打开商店的距离 `CLIENT_SHOP_RANGE` 故意比 `SHOP_RANGE` 小，和攻击距离是同一个道理；改其中一个时保持这个关系。商人的位置加上 `SHOP_RANGE` 必须还在出生点的空地（`SPAWN_CLEAR_RADIUS`）里面，这样不用判断中间有没有墙（`shared/test/shop.test.ts` 里有检查）。
-- 价格写在 `ITEMS` 的 `buyPrice`（商人卖多少钱，没有就是不卖）和 `sellPrice`（商人收多少钱，没有就是不收）里。`sellPrice` 必须比 `buyPrice` 低，否则可以倒手刷金币。
+- 价格写在 `ITEMS` 的 `buyPrice`（商人卖多少钱，没有就是不卖）和 `sellPrice`（商人收多少钱，没有就是不收）里。`sellPrice` 必须比 `buyPrice` 低，否则可以倒手刷金币。七阶法杖中，两村商人只出售初星法杖（`mage_staff_1`），玩家买入 80 金、卖回 15 金。Ⅱ–Ⅶ 阶法杖不设 `buyPrice`。
 - 一笔买卖要么全成要么不成，不会只买一部分。已经穿戴的装备不在行囊里，所以卖不掉，要先卸下放回行囊。
 - 商店列表按物品总量出售；背包右键的单件出售会额外携带真实格子序号，服务器必须同时校验该格的物品与数量，不能从另一堆同名物品里扣除。
 

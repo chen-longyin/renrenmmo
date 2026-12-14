@@ -211,7 +211,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   }));
   const staffs = [
     { name: '初星法杖', level: 1, damage: 11, interval: 1250, quality: 'common' as Quality, spellPower: .04, manaRegen: .5,
-      stillSpellPower: .03, spellRange: 1, sellPrice: 15 },
+      stillSpellPower: .03, spellRange: 1, buyPrice: 80, sellPrice: 15 },
     { name: '霜语法杖', level: 5, damage: 14, interval: 1200, quality: 'fine' as Quality, spellPower: .06, manaRegen: .75,
       stillSpellPower: .04, spellRange: 1, sellPrice: 30 },
     { name: '流萤法杖', level: 10, damage: 18, interval: 1150, quality: 'fine' as Quality, spellPower: .08, manaRegen: 1,
@@ -227,6 +227,7 @@ function defineItems(): Record<ItemId, ItemDef> {
   ] as const;
   staffs.forEach((spec, i) => add(`mage_staff_${(i + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7}`, spec.name, {
     tier: i + 1, craftLevel: spec.level, quality: spec.quality, slot: 'mainHand', classOnly: 'mage',
+    ...('buyPrice' in spec ? { buyPrice: spec.buyPrice } : {}),
     sellPrice: spec.sellPrice, discardable: true,
     weapon: { kind: 'staff', damage: spec.damage, interval: spec.interval, range: STAFF_RANGE },
     staffWeapon: { spellPower: spec.spellPower, manaRegen: spec.manaRegen,

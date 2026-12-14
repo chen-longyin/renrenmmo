@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { combatStats, defaultAppearance, emptyMap, levelDamage, maxMana, mentorPosition, totalXpForLevel } from '@mmo/shared';
-import type { BagSlots, ServerMsg } from '@mmo/shared';
+import type { BagSlots, ItemId, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 import type { WorldPersistence } from '../src/world';
 
-function setup(level = 15, persistence?: WorldPersistence) {
+function setup(level = 15, persistence?: WorldPersistence, mainHand: ItemId = 'pistol_1') {
   const map = emptyMap(256), messages: ServerMsg[] = [];
   const world = new World(map, () => .9, persistence, undefined, () => .9, () => .5, () => 1);
   const id = world.join('法师测试', { send: m => messages.push(m) }, 0, { x: 80.5, z: 80.5 }, undefined,
     { mana_potion: 2, greater_mana_potion: 2, sword: 1, cloth_chest_1: 1 }, null,
-    { characterId: 1, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male'), xp: totalXpForLevel(level), equipment: { mainHand: 'pistol_1' } });
+    { characterId: 1, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male'), xp: totalXpForLevel(level), equipment: { mainHand } });
   const monster = world.spawnMonster(85.5, 80.5, 'demon', 30);
   world.setTarget(id, monster, 1, false, true);
   return { world, id, monster, messages, p: world['players'].get(id)!, m: world['monstersById'].get(monster)! };
@@ -38,6 +38,18 @@ describe('法师的权威战斗与资源', () => {
     expect(a.world.useSkill(a.id, 'fireBolt', 7201)).toBe(true);
     expect(a.world.useSkill(a.id, 'frostBolt', 7202)).toBe(false);
     expect(a.messages.at(-1)).toMatchObject({ reason: 'cooldown' });
+  });
+
+  it.each(['apprentice_pistol', 'mage_staff_1'] as const)('%s 用药后 800 毫秒可施法，补给仍共用 5 秒冷却', mainHand => {
+    const s = setup(15, undefined, mainHand);
+    s.p.mana = 0;
+    const usedAt = 5000;
+    expect(s.world.useItem(s.id, 'mana_potion', usedAt)).toBe(true);
+    expect(s.world.useSkill(s.id, 'fireBolt', usedAt + 799)).toBe(false);
+    expect(s.messages.at(-1)).toMatchObject({ reason: 'busy', busyReason: 'item' });
+    expect(s.world.useSkill(s.id, 'fireBolt', usedAt + 800)).toBe(true);
+    expect(s.world.useItem(s.id, 'greater_mana_potion', usedAt + 4999)).toBe(false);
+    expect(s.world.useItem(s.id, 'greater_mana_potion', usedAt + 5000)).toBe(true);
   });
 
   it('魔铳装填保留星火，重连与切换主手清空星火', () => {

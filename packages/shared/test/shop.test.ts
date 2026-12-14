@@ -49,6 +49,14 @@ describe('价格', () => {
     expect(SHOP_GOODS).not.toContain('axe_5');
   });
 
+  it('七阶法杖只上架初星法杖，售价 80 金、回收 15 金', () => {
+    expect(SHOP_GOODS.filter(id => ITEMS[id].staffWeapon)).toEqual(['mage_staff_1']);
+    expect(ITEMS.mage_staff_1).toMatchObject({ buyPrice: 80, sellPrice: 15, classOnly: 'mage', requiredLevel: 1 });
+    for (const id of ITEM_IDS) {
+      if (ITEMS[id].staffWeapon && id !== 'mage_staff_1') expect(buyProblem({ gold: 9999 }, id, 1)).toBe('invalid');
+    }
+  });
+
   it('每种东西的回收价都比卖价低，倒手刷不出金币', () => {
     for (const id of ITEM_IDS) {
       const { buyPrice, sellPrice } = ITEMS[id];

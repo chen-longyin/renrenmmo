@@ -351,16 +351,42 @@ describe('权威手枪战斗', () => {
     expect(ammunition(messages)).toEqual({ rounds: 7, reloadUntil: null });
   });
 
-  it('使用补给中断装填，不立即抢回饮用动作', () => {
+  it.each([['pistol_1', PISTOL_RELOAD_MS], ['pistol_6', 1400]] as const)(
+    '%s 使用补给打断换弹，800 毫秒后才按原时长重新装填', (mainHand, reloadMs) => {
+      const world = new World(emptyMap(256), () => .9);
+      const gunner = player(world, { mainHand }, undefined, undefined, { potion: 1 }, 50);
+      const usedAt = POTION_COOLDOWN_MS + 100;
+      world.tick(usedAt - 100);
+      expect(ammunition(gunner.messages).reloadUntil).toBe(usedAt - 100 + reloadMs);
+      expect(world.useItem(gunner.id, 'potion', usedAt)).toBe(true);
+      expect(ammunition(gunner.messages)).toEqual({ rounds: 0, reloadUntil: null });
+      world.tick(usedAt + 799);
+      expect(world.reload(gunner.id, usedAt + 799)).toBe(false);
+      expect(ammunition(gunner.messages).reloadUntil).toBeNull();
+      world.tick(usedAt + 800);
+      const done = usedAt + 800 + reloadMs;
+      expect(ammunition(gunner.messages)).toEqual({ rounds: 0, reloadUntil: done });
+      world.tick(done - 1);
+      expect(ammunition(gunner.messages).rounds).toBe(0);
+      world.tick(done);
+      expect(ammunition(gunner.messages)).toEqual({ rounds: 8, reloadUntil: null });
+    });
+
+  it('有余弹时补给后等待 800 毫秒恢复射击，使用失败不延长等待', () => {
     const world = new World(emptyMap(256), () => .9, undefined, undefined, Math.random, () => 0, () => 1);
-    const gunner = player(world, { mainHand: 'pistol_1' }, undefined, undefined, { potion: 1 }, 50);
-    world.tick(POTION_COOLDOWN_MS);
-    expect(world.useItem(gunner.id, 'potion', POTION_COOLDOWN_MS + 100)).toBe(true);
-    expect(ammunition(gunner.messages).reloadUntil).toBeNull();
-    world.tick(POTION_COOLDOWN_MS + 150);
-    expect(ammunition(gunner.messages).reloadUntil).toBeNull();
-    world.tick(POTION_COOLDOWN_MS + 100 + PISTOL_RELOAD_MS);
-    expect(ammunition(gunner.messages).reloadUntil).not.toBeNull();
+    const gunner = player(world, { mainHand: 'pistol_1' }, undefined, undefined, { potion: 2 }, 30);
+    const target = player(world, {}, { x: 85.5, z: 80.5 }, 'tidebound');
+    world.tick(0);
+    world.tick(PISTOL_RELOAD_MS);
+    const usedAt = POTION_COOLDOWN_MS;
+    expect(world.useItem(gunner.id, 'potion', usedAt)).toBe(true);
+    world.setTarget(gunner.id, target.id);
+    world.tick(usedAt + 799);
+    expect(hits(gunner.messages, gunner.id)).toHaveLength(0);
+    expect(world.useItem(gunner.id, 'potion', usedAt + 799)).toBe(false);
+    world.tick(usedAt + 800);
+    expect(hits(gunner.messages, gunner.id)).toHaveLength(1);
+    expect(ammunition(gunner.messages)).toEqual({ rounds: 7, reloadUntil: null });
   });
 
   it('安全区内连 PvE 也不能射击', () => {

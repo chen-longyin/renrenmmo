@@ -85,6 +85,7 @@ import {
   PARTY_SHARE_RADIUS,
   PARTY_XP_BONUS,
   PARTY_XP_BONUS_MAX,
+  ITEM_USE_LOCKOUT_MS,
   POTION_COOLDOWN_MS,
   POTION_DROP_CHANCE,
   PVP_DISCONNECT_MS,
@@ -1870,8 +1871,7 @@ export class World {
     this.interactions.cancel(p);
     this.relics.cancel(p);
     this.cancelReload(p);
-    const gun = p.publishedEquipment.mainHand && ITEMS[p.publishedEquipment.mainHand].weapon;
-    p.firearmBlockedUntil = now + (gun?.reloadMs ?? PISTOL_RELOAD_MS);
+    p.firearmBlockedUntil = Math.max(p.firearmBlockedUntil, now + ITEM_USE_LOCKOUT_MS);
     let healAmount = 0;
     if (def.manaRestore) {
       const restored = Math.round(def.manaRestore * (1 + p.stats.mage.manaPotionBonus));

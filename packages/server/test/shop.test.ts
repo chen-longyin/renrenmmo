@@ -55,6 +55,33 @@ describe('向商人买东西', () => {
     expect(world.getPlayer(id)?.items).toEqual({ gold: POTION_SELL });
   });
 
+  it.each(FACTIONS)('%s 村的 1 级法师能购买、装备并卖回初星法杖', faction => {
+    const world = new World(emptyMap(SIZE));
+    const conn = new FakeConn();
+    const id = world.join('法师', conn, 0, merchantPosition(SIZE, faction), 100, { gold: 80 }, null,
+      { characterId: 1, faction, classId: 'mage', appearance: defaultAppearance('female') });
+    expect(world.buy(id, 'mage_staff_1', 1)).toBe(true);
+    expect(conn.take()).toContainEqual({ t: 'inv', gold: 0, slots: [{ item: 'mage_staff_1', count: 1 }], equipment: {} });
+    expect(world.equip(id, 'mage_staff_1', 0)).toBe(true);
+    expect(world.unequip(id, 'mainHand', 'mage_staff_1')).toBe(true);
+    expect(world.sell(id, 'mage_staff_1', 1, 0)).toBe(true);
+    expect(world.getPlayer(id)?.items).toEqual({ gold: 15 });
+  });
+
+  it('金币不足、背包已满或请求高阶法杖时不扣钱、不发背包', () => {
+    const full = { gold: 80, sword: ITEMS.sword.maxCount };
+    for (const items of [{ gold: 79 }, full]) {
+      const { world, conn, id } = shopper(items);
+      expect(world.buy(id, 'mage_staff_1', 1)).toBe(false);
+      expect(world.getPlayer(id)?.items).toEqual(items);
+      expect(conn.take()).toEqual([]);
+    }
+    const { world, conn, id } = shopper({ gold: 9999 });
+    expect(world.buy(id, 'mage_staff_2', 1)).toBe(false);
+    expect(world.getPlayer(id)?.items).toEqual({ gold: 9999 });
+    expect(conn.take()).toEqual([]);
+  });
+
   it('买一瓶药水：金币减少，药水增加，自己收到新的背包', () => {
     const { world, conn, id } = shopper({ gold: POTION_BUY + 7 });
     expect(world.buy(id, 'potion', 1)).toBe(true);
