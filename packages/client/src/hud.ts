@@ -200,7 +200,6 @@ export class Hud {
   private readonly menuButton = document.createElement('button');
   private readonly status = document.createElement('div');
   private readonly soundButton = document.createElement('button');
-  private readonly soundLabel = uiText('hud-action-label', '');
   private readonly bannerIcon = uiIcon('skull');
   private readonly bannerText = uiText('banner-text', '');
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -341,7 +340,7 @@ export class Hud {
     this.soundButton.append(
       uiIcon('sound', 'sound-on-icon'),
       uiIcon('mute', 'sound-off-icon'),
-      this.soundLabel,
+      uiText('hud-action-label', '音效'),
     );
     this.soundButton.addEventListener('click', () => this.toggleSound());
     this.setSoundOn(true);
@@ -790,13 +789,12 @@ export class Hud {
     this.status.hidden = !settings.showStats;
     this.el.style.setProperty('--hud-scale', String(settings.hudScale / 100));
     this.el.dataset.hudScale = String(settings.hudScale);
-    this.setSoundOn(!settings.muted);
+    this.setSoundOn(settings.sfxEnabled);
   }
 
   private setSoundOn(on: boolean): void {
-    this.soundLabel.textContent = on ? '音效' : '静音';
     this.soundButton.classList.toggle('off', !on);
-    this.soundButton.title = on ? '关掉声音' : '打开声音';
+    this.soundButton.title = on ? '关闭音效' : '开启音效';
     this.soundButton.setAttribute('aria-label', '音效');
     this.soundButton.setAttribute('aria-pressed', String(on));
   }

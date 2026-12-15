@@ -4,13 +4,14 @@ export type SpaceAction = 'dodge' | 'jump';
 export type ControlMode = 'mouse' | 'wasd';
 
 export const VOLUME_LABELS = {
-  volume: '总音量', musicVolume: '背景音乐', combatVolume: '战斗音效', ambientVolume: '环境音效', uiVolume: '界面音效',
+  volume: '总音量', musicVolume: '音乐音量', combatVolume: '战斗音效', ambientVolume: '环境音效', uiVolume: '界面音效',
 } as const;
 export type VolumeKey = keyof typeof VOLUME_LABELS;
 export const VOLUME_KEYS = Object.keys(VOLUME_LABELS) as VolumeKey[];
 
 export interface GameSettings extends Record<VolumeKey, number> {
-  muted: boolean;
+  sfxEnabled: boolean;
+  musicEnabled: boolean;
   quality: QualityMode;
   hudScale: HudScale;
   showStats: boolean;
@@ -21,7 +22,8 @@ export interface GameSettings extends Record<VolumeKey, number> {
 }
 
 export const DEFAULT_SETTINGS: Readonly<GameSettings> = {
-  muted: false, volume: 100, musicVolume: 35, combatVolume: 80, ambientVolume: 40, uiVolume: 60,
+  sfxEnabled: true, musicEnabled: true,
+  volume: 100, musicVolume: 35, combatVolume: 80, ambientVolume: 40, uiVolume: 60,
   quality: 'auto', hudScale: 100, showStats: false, autoAttack: true, combatFeedback: true,
   spaceAction: 'dodge', controlMode: 'wasd',
 };
@@ -38,15 +40,19 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): GameSettings {
   const settings = { ...DEFAULT_SETTINGS };
   try {
     const source = storage ?? localStorage;
-    settings.muted = source.getItem('mmo25d.muted') === '1';
     const previous = parseValue(source.getItem(SETTINGS_KEY));
     const saved: Record<string, unknown> = previous && typeof previous === 'object' ? { ...previous } : {};
+    // 旧静音只为尚未单独保存的开关提供初值，开启其中一路不能顺带开启另一路。
+    const muted = parseValue(source.getItem(SETTINGS_KEY + '.muted'));
+    const legacyMuted = typeof muted === 'boolean' ? muted
+      : typeof saved.muted === 'boolean' ? saved.muted : source.getItem('mmo25d.muted') === '1';
     for (const key of settingNames) {
       const value = parseValue(source.getItem(SETTINGS_KEY + '.' + key));
       if (value !== undefined) saved[key] = value;
     }
     if (typeof saved.combatFeedback === 'boolean') settings.combatFeedback = saved.combatFeedback;
-    if (typeof saved.muted === 'boolean') settings.muted = saved.muted;
+    settings.sfxEnabled = typeof saved.sfxEnabled === 'boolean' ? saved.sfxEnabled : !legacyMuted;
+    settings.musicEnabled = typeof saved.musicEnabled === 'boolean' ? saved.musicEnabled : !legacyMuted;
     for (const key of VOLUME_KEYS) {
       const volume = saved[key];
       if (typeof volume === 'number' && Number.isFinite(volume)) settings[key] = Math.min(100, Math.max(0, Math.round(volume)));

@@ -3617,7 +3617,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .virtual-joystick { display: block; width: 116px; height: 116px; }
 }
 
-/* Login and HUD share the same mute setting. */
+/* 登录页控制背景音乐，动作栏控制音效。 */
 #login-sound {
   position: absolute; z-index: 2; top: max(22px, env(safe-area-inset-top)); right: max(22px, env(safe-area-inset-right));
   width: 42px; height: 42px; padding: 9px; border: 1px solid #c7a66991; border-radius: 50%;
@@ -3626,7 +3626,28 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 #login-sound:hover, #login-sound:focus-visible { border-color: var(--gold); background: #344436; }
 #login-sound svg { width: 100%; height: 100%; }
 #login-sound[aria-pressed="true"] svg:last-child, #login-sound[aria-pressed="false"] svg:first-child { display: none; }
+.menu-audio-switches {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px;
+  background: linear-gradient(#74694c80 0 0) center / 1px 55% no-repeat;
+}
+.menu-audio-switches label { min-height: 44px; gap: 4px; }
+.menu-audio-switches input {
+  appearance: none; flex: none; width: 36px; height: 20px; padding: 2px;
+  background: #121a16; border: 1px solid #776d58; border-radius: 12px; box-shadow: var(--inset);
+}
+.menu-audio-switches input::before {
+  content: ''; display: block; width: 14px; height: 14px; border-radius: 50%;
+  background: linear-gradient(#c8c5af, #807967); box-shadow: 0 1px 3px #080d0baf;
+}
+.menu-audio-switches input:checked { background: #386049; border-color: #c7a567; }
+.menu-audio-switches input:checked::before { transform: translateX(16px); background: linear-gradient(#fff0c0, #d6a458); }
+.menu-audio-switches input:focus-visible { outline: 2px solid #ffe8ab; outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .menu-audio-switches input::before { transition: transform .14s ease; }
+}
 #audio-levels { padding: 5px 0; }
+.menu-volume:has(input:disabled) { opacity: .58; }
+.menu-volume input:disabled { cursor: default; }
 .menu-volume label { min-width: 4em; color: #ddd3bb; }
 .menu-volume input {
   margin: 0; appearance: none; height: 32px;
@@ -3639,6 +3660,8 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .menu-volume input::-moz-range-thumb { background: #ffe1a2; border: 2px solid #856833; }
 @media (max-width: 760px), (max-height: 620px) {
   #login-sound { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
+  .menu-audio-switches { column-gap: 16px; }
+  .menu-audio-switches label { font-size: 13px; }
   .menu-volume { min-height: 36px; gap: 7px; font-size: 12px; }
   .game-menu #audio-levels input { min-height: 36px; }
 }

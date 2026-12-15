@@ -1,6 +1,6 @@
 import { carriedItems, ITEM_IDS, ITEMS } from '@mmo/shared';
 import type { Equipment, Inventory, ItemId, WarehouseBagChange } from '@mmo/shared';
-import type { GameSettings } from './settings';
+import type { GameSettings, VolumeKey } from './settings';
 import cues from './assets/audio/cues.json';
 import { AudioTracks, loadAudio } from './audioTracks';
 import type { Buses, Channel } from './audioTracks';
@@ -158,10 +158,11 @@ export function variant(count: number, previous: number | undefined, random = Ma
   return (previous+1+Math.floor(random()*(count-1))) % count;
 }
 
-type Settings = Pick<GameSettings,'muted' | 'volume' | 'musicVolume' | 'combatVolume' | 'ambientVolume' | 'uiVolume'>;
+type Settings = Pick<GameSettings, 'sfxEnabled' | 'musicEnabled' | VolumeKey>;
 /** 字符串标识互斥的连续音效。飞行中的法术可同时命中，按双方实体撤销。 */
 export type SoundGroup = string | { from: number; to: number };
 interface Voice {
+  channel: Channel;
   group?: SoundGroup;
   when: number;
   volume: number;
@@ -200,23 +201,29 @@ export class SoundPlayer {
     });
   }
 
+  private channelVolume(channel: Channel): number {
+    const enabled = channel === 'music' ? this.settings.musicEnabled : this.settings.sfxEnabled;
+    return enabled ? this.settings[`${channel}Volume`] : 0;
+  }
+
+  private bankEnabled(bank: Bank): boolean {
+    if (bank === 'events') return this.channelVolume('music') > 0;
+    return !!(this.channelVolume('combat') || this.channelVolume('ambient') || this.channelVolume('ui'));
+  }
+
   private get quiet(): boolean {
-    return this.settings.muted || !this.settings.volume || document.hidden;
+    return !this.settings.volume || document.hidden || (!this.bankEnabled('sfx') && !this.bankEnabled('events'));
   }
 
   setSettings(settings: Settings): void {
     this.settings = settings;
-    if (!settings.combatVolume) {
-      for (const [source, { group }] of this.playing)
-        if (typeof group === 'object' || group?.startsWith('fall-')) this.stopSource(source);
+    if (this.quiet) return this.silence();
+    // 关闭一路时连同已排程的命中、倒地或事件短曲一起撤销，重开不补播。
+    for (const [source, { channel }] of this.playing) {
+      if (!this.channelVolume(channel)) this.stopSource(source);
     }
-    if (!settings.musicVolume && this.event) this.stopSource(this.event.source);
-    if (this.quiet) this.silence();
-    else {
-      this.wake();
-      this.mix();
-      this.refresh();
-    }
+    this.wake();
+    if (this.ctx?.state === 'running') this.onState();
   }
 
   setScene(scene: Soundscape): void {
@@ -260,7 +267,7 @@ export class SoundPlayer {
     const ctx = this.ctx;
     const channel = channelFor(id);
     if (this.quiet || !ctx || !this.buses || ctx.state !== 'running' || !(volume > .01) ||
-        !this.settings[`${channel}Volume`]) return;
+        !this.channelVolume(channel)) return;
     const priority = PRIORITY[id];
     // 巨龙结算、掉落和升级常在同一帧到达，只保留最重要的乐句。
     if (priority && this.event && priority <= this.event.priority) return;
@@ -324,7 +331,7 @@ export class SoundPlayer {
     const delay = id === 'victory' ? FALLS.victoryDelaySeconds :
       id === 'otherPlayerDeath' && clips ? Math.max(0, delaySeconds - FALLS.playerLeadSeconds) : delaySeconds;
     const when = delay > 0 ? ctx.currentTime + delay : 0;
-    this.playing.set(source, { group, when, volume, fall, distantCombat: !important && channel === 'combat' });
+    this.playing.set(source, { channel, group, when, volume, fall, distantCombat: !important && channel === 'combat' });
     if (clips) {
       const index = variant(clips.length,this.last.get(id));
       this.last.set(id,index);
@@ -339,12 +346,12 @@ export class SoundPlayer {
     const now = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(MASTER_VOLUME*this.settings.volume/100,now,.012);
     for (const channel of Object.keys(this.buses) as Channel[])
-      this.buses[channel].gain.setTargetAtTime(this.settings[`${channel}Volume`]/100,now,.012);
+      this.buses[channel].gain.setTargetAtTime(this.channelVolume(channel)/100,now,.012);
   }
 
   private refresh(): void {
     if (this.quiet || this.ctx?.state !== 'running') return;
-    this.tracks?.update(this.scene,!!this.settings.musicVolume,!!this.settings.ambientVolume);
+    this.tracks?.update(this.scene, !!this.channelVolume('music'), !!this.channelVolume('ambient'));
   }
 
   private readonly wake = (): void => {
@@ -368,7 +375,14 @@ export class SoundPlayer {
       this.stopPlayback();
       return;
     }
+    // 后台也会收到其他标签页的设置，恢复播放前按最新开关和音量重新混音。
+    this.mix();
     for (const bank of ['sfx','events'] as const) {
+      if (!this.bankEnabled(bank)) {
+        this.requests.get(bank)?.abort();
+        this.requests.delete(bank);
+        continue;
+      }
       if (this.banks.has(bank) || this.requests.has(bank)) continue;
       const request = new AbortController();
       this.requests.set(bank,request);
@@ -395,7 +409,6 @@ export class SoundPlayer {
     this.ctx = ctx;
     this.buses = { music:ctx.createGain(), combat:ctx.createGain(), ui:ctx.createGain(), ambient:ctx.createGain() };
     for (const node of Object.values(this.buses)) node.connect(this.master);
-    this.mix();
     this.tracks = new AudioTracks(ctx,this.buses);
     ctx.onstatechange = this.onState;
     this.onState();

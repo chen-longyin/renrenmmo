@@ -46,13 +46,13 @@ const sound = new SoundPlayer(settings);
 hud.setSettings(settings);
 const loginSound = document.querySelector<HTMLButtonElement>('#login-sound')!;
 function updateLoginSound(): void {
-  loginSound.setAttribute('aria-pressed', String(!settings.muted));
-  loginSound.title = settings.muted ? '打开声音' : '关掉声音';
+  loginSound.setAttribute('aria-pressed', String(settings.musicEnabled));
+  loginSound.title = settings.musicEnabled ? '关闭背景音乐' : '开启背景音乐';
   loginSound.hidden = false;
 }
 updateLoginSound();
-loginSound.onclick = () => changeSettings({ muted: !settings.muted });
-hud.onToggleSound = () => changeSettings({ muted: !settings.muted });
+loginSound.onclick = () => changeSettings({ musicEnabled: !settings.musicEnabled });
+hud.onToggleSound = () => changeSettings({ sfxEnabled: !settings.sfxEnabled });
 menu.onChange = changeSettings;
 menu.onLogout = switchAccount;
 menu.password.onSubmit = async (body) => {

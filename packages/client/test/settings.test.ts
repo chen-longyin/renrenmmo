@@ -13,11 +13,11 @@ describe('本机游戏设置', () => {
   it('保留旧主音量，音乐、战斗、环境与界面四路独立校验及保存', () => {
     const local = storage();
     local.setItem('mmo25d.settings', '{"muted":true,"volume":22,"uiVolume":"false"}');
-    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, volume: 22, muted: true });
+    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, volume: 22, sfxEnabled: false, musicEnabled: false });
     saveSettings({ musicVolume: 12.7, ambientVolume: -1, combatVolume: 101 }, local);
-    saveSettings({ muted: false }, local);
+    saveSettings({ musicEnabled: true }, local);
     expect(loadSettings(local)).toMatchObject({
-      muted: false, volume: 22, musicVolume: 13, combatVolume: 100, ambientVolume: 0, uiVolume: 60,
+      sfxEnabled: false, musicEnabled: true, volume: 22, musicVolume: 13, combatVolume: 100, ambientVolume: 0, uiVolume: 60,
     });
   });
 
@@ -25,13 +25,27 @@ describe('本机游戏设置', () => {
     const local = storage();
     local.setItem('mmo25d.muted', '1');
     local.setItem('mmo25d.session', '登录状态');
-    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, muted: true });
-    const settings = { ...DEFAULT_SETTINGS, combatFeedback: false, muted: false, volume: 24, quality: 'low', hudScale: 115, showStats: false, autoAttack: false, spaceAction: 'jump', controlMode: 'mouse' } as const;
+    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, sfxEnabled: false, musicEnabled: false });
+    const settings = { ...DEFAULT_SETTINGS, combatFeedback: false, musicEnabled: false, volume: 24, quality: 'low', hudScale: 115, showStats: false, autoAttack: false, spaceAction: 'jump', controlMode: 'mouse' } as const;
     saveSettings(settings, local);
     expect(loadSettings(local)).toEqual(settings);
     saveSettings(DEFAULT_SETTINGS, local);
     expect(loadSettings(local)).toEqual(DEFAULT_SETTINGS);
     expect(local.getItem('mmo25d.session')).toBe('登录状态');
+  });
+
+  it('按字段的旧静音优先，两个新开关独立覆盖，损坏的值沿用旧偏好', () => {
+    const local = storage();
+    local.setItem('mmo25d.settings', '{"muted":false,"musicVolume":56}');
+    local.setItem('mmo25d.settings.muted', 'true');
+    local.setItem('mmo25d.settings.musicEnabled', '"false"');
+    local.setItem('mmo25d.settings.sfxEnabled', '1');
+    expect(loadSettings(local)).toMatchObject({ sfxEnabled: false, musicEnabled: false });
+    saveSettings({ sfxEnabled: true }, local);
+    expect(loadSettings(local)).toMatchObject({ sfxEnabled: true, musicEnabled: false });
+    saveSettings({ musicEnabled: true }, local);
+    saveSettings({ sfxEnabled: false }, local);
+    expect(loadSettings(local)).toMatchObject({ sfxEnabled: false, musicEnabled: true, musicVolume: 56 });
   });
 
   it('另一个标签页的旧值不会覆盖已保存的音量', () => {
@@ -70,7 +84,7 @@ describe('本机游戏设置', () => {
     expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, showStats: false });
     local.setItem('mmo25d.muted', '1');
     local.setItem('mmo25d.settings', '{');
-    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, muted: true });
+    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, sfxEnabled: false, musicEnabled: false });
   });
 
   it('禁用存储时仍能读取默认值与应用本次修改', () => {

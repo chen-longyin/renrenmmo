@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AudioTracks, loadAudio } from '../src/audioTracks';
 import type { Buses } from '../src/audioTracks';
+import { DEFAULT_SETTINGS } from '../src/settings';
+import { SoundPlayer } from '../src/sound';
 import { SONGS } from '../src/valleyAudio';
 
 function audioDevice() {
@@ -40,6 +42,97 @@ afterEach(() => {
 });
 
 describe('配乐分段与环境音轨', () => {
+  it('后台收到另一标签页的设置后，切回前台按最新开关和音量恢复各声道', async () => {
+    const { requests } = audioDevice();
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('navigator', { userActivation: { hasBeenActive: true } });
+    const ctx = {
+      state: 'running', currentTime: 0,
+      async suspend() { this.state = 'suspended'; },
+      async resume() { this.state = 'running'; },
+    };
+    const node = () => ({ gain: { value: 1, setTargetAtTime(value: number) { this.value = value; } } });
+    const master = node();
+    const buses = { music: node(), combat: node(), ambient: node(), ui: node() };
+    const levels = () => [master, buses.music, buses.combat, buses.ambient, buses.ui].map(n => n.gain.value);
+    const player = new SoundPlayer(DEFAULT_SETTINGS);
+    Object.assign(player, { ctx, master, buses });
+    function hide(hidden: boolean) {
+      page.hidden = hidden;
+      page.dispatchEvent(new Event('visibilitychange'));
+    }
+
+    player.setSettings({ ...DEFAULT_SETTINGS, musicEnabled: false });
+    expect(levels()).toEqual([.6, 0, .8, .4, .6]);
+    hide(true);
+    player.setSettings({ ...DEFAULT_SETTINGS, sfxEnabled: false, volume: 50, musicVolume: 65 });
+    expect(ctx.state).toBe('suspended');
+    expect(requests).toHaveLength(1);
+    hide(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(levels()).toEqual([.3, .65, 0, 0, 0]);
+
+    hide(true);
+    player.setSettings({ ...DEFAULT_SETTINGS, musicEnabled: false, combatVolume: 70, ambientVolume: 15, uiVolume: 45 });
+    hide(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(levels()).toEqual([.6, 0, .7, .15, .45]);
+  });
+
+  it('切场中关音乐立即撤销新旧曲和战鼓，单独关音效只撤销环境声', async () => {
+    const { tracks, requests, sources } = audioDevice();
+    const scene = { theme: 'dragon', rhythm: 'fury', nearby: 'river' } as const;
+    tracks.update({ theme: 'valley', nearby: 'river' }, true, true);
+    for (const file of requests) file.finish();
+    await vi.advanceTimersByTimeAsync(100);
+    tracks.update(scene, true, true);
+    for (const file of requests.slice(2)) file.finish();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sources).toHaveLength(4);
+    tracks.update(scene, false, true);
+    for (const i of [0, 2, 3]) expect(sources[i].stop).toHaveBeenCalledOnce();
+    expect(sources[1].stop).not.toHaveBeenCalled();
+    tracks.update(scene, true, true);
+    for (const file of requests.slice(4)) file.finish();
+    await vi.advanceTimersByTimeAsync(100);
+    tracks.update(scene, true, false);
+    expect(sources[1].stop).toHaveBeenCalledOnce();
+    expect(sources).toHaveLength(6);
+    for (const source of sources.slice(4)) expect(source.stop).not.toHaveBeenCalled();
+    tracks.stop();
+  });
+
+  it('开关独立控制音效和短曲图集的下载，迟到的加载结果不能覆盖新请求', async () => {
+    const { requests } = audioDevice();
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('document', new EventTarget());
+    vi.stubGlobal('navigator', { userActivation: { hasBeenActive: true } });
+    const player = new SoundPlayer(DEFAULT_SETTINGS);
+    Object.assign(player, { ctx: { state: 'running' } });
+    player.setSettings({ ...DEFAULT_SETTINGS, musicEnabled: false });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toContain('sfx');
+    player.setSettings({ ...DEFAULT_SETTINGS, sfxEnabled: false });
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(requests[1].url).toContain('events');
+    player.setSettings(DEFAULT_SETTINGS);
+    expect(requests[1].signal.aborted).toBe(false);
+    expect(requests[2].url).toContain('sfx');
+    requests[0].finish();
+    requests[1].finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player['banks'].has('sfx')).toBe(false);
+    expect(player['banks'].has('events')).toBe(true);
+    requests[2].finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player['banks'].has('sfx')).toBe(true);
+    player.setSettings({ ...DEFAULT_SETTINGS, musicEnabled: false });
+    player.setSettings(DEFAULT_SETTINGS);
+    expect(requests).toHaveLength(3);
+  });
+
   it('重复刷新不会重复请求，切场撤销旧请求，晚到的片段不会播放', async () => {
     const { tracks, requests, sources } = audioDevice();
     tracks.update({ theme: 'title' }, true, true);

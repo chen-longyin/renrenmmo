@@ -164,14 +164,17 @@ export class AudioTracks {
     }
     for (const slot of ['theme','rhythm','backdrop','nearby'] as const) {
       const song = slot === 'theme' || slot === 'rhythm';
-      const name = (song ? music : ambient) ? scene[slot] : undefined;
+      const enabled = song ? music : ambient;
+      // 手动关闭时立即撤掉正在渐弱的旧曲，快速重开时不让旧声音串回来。
+      if (!enabled) this.fading.get(slot)?.end(0);
+      const name = enabled ? scene[slot] : undefined;
       const old = this.current.get(slot);
       if (old?.name === name) continue;
       if (old) {
         this.fading.get(slot)?.end(0);
         this.current.delete(slot);
         this.fading.set(slot,old);
-        old.end(slot === 'theme' ? 3 : 1.2);
+        old.end(!enabled ? 0 : slot === 'theme' ? 3 : 1.2);
       }
       if (!name || (this.failed.get(name) ?? 0) > performance.now()) continue;
       const layer = new Layer(this.ctx,slot,name,this.buses[song ? 'music' : 'ambient'], () => {

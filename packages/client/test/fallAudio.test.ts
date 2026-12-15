@@ -5,6 +5,7 @@ import type { MonsterKind } from '@mmo/shared';
 import cues from '../src/assets/audio/cues.json';
 import { Game } from '../src/game';
 import { HitSparks } from '../src/meleeEffects';
+import { DEFAULT_SETTINGS } from '../src/settings';
 import { SoundPlayer } from '../src/sound';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -14,8 +15,7 @@ function setup() {
   vi.stubGlobal('document', { addEventListener: vi.fn(), hidden: false });
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
-  const settings = { volume: 100, muted: false, musicVolume: 35, combatVolume: 80, ambientVolume: 40, uiVolume: 60 };
-  const sound = new SoundPlayer(settings);
+  const sound = new SoundPlayer(DEFAULT_SETTINGS);
   const source = () => ({
     start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn(), onended: () => {},
     playbackRate: { value: 1 }, buffer: undefined,
@@ -178,7 +178,7 @@ describe('倒地声与最后一次接触', () => {
     expect(sources).toHaveLength(2);
   });
 
-  it('分别关闭战斗和音乐只撤销对应的排程，总静音停止全部声音', () => {
+  it('分别调零战斗和音乐只撤销对应的排程，两个开关都关闭时停止全部声音', () => {
     const { add, snap, sound, sources, step } = setup();
     vi.stubGlobal('navigator', { userActivation: { hasBeenActive: true } });
     const settings = sound['settings'];
@@ -194,9 +194,37 @@ describe('倒地声与最后一次接触', () => {
     add(3, undefined, 'Death02'); snap(3);
     sound.play('victory');
     Object.assign(sound['ctx']!, { suspend: vi.fn().mockResolvedValue(undefined) });
-    sound.setSettings({ ...settings, muted: true });
+    sound.setSettings({ ...settings, sfxEnabled: false, musicEnabled: false });
     expect(sources).toHaveLength(4);
     for (const source of sources) expect(source.stop).toHaveBeenCalledOnce();
+  });
+
+  it('关闭音效撤销战斗、脚步和界面声音，保留音乐短曲，反向切换后不补播', () => {
+    const { sound, sources, step } = setup();
+    vi.stubGlobal('navigator', { userActivation: { hasBeenActive: true } });
+    const effects = () => {
+      sound.play('otherPlayerDeath', 1, 0, true, 'fall-2', 1);
+      sound.play('stepGrass');
+      sound.play('click');
+    };
+    effects();
+    sound.play('victory');
+    expect(sources).toHaveLength(4);
+    sound.setSettings({ ...DEFAULT_SETTINGS, sfxEnabled: false });
+    for (const source of sources.slice(0, 3)) expect(source.stop).toHaveBeenCalledOnce();
+    expect(sources[3].stop).not.toHaveBeenCalled();
+    step(100);
+    effects();
+    expect(sources).toHaveLength(4);
+    sound.setSettings({ ...DEFAULT_SETTINGS, musicEnabled: false });
+    expect(sources[3].stop).toHaveBeenCalledOnce();
+    sound.play('victory');
+    expect(sources).toHaveLength(4);
+    effects();
+    expect(sources).toHaveLength(7);
+    sound.setSettings(DEFAULT_SETTINGS);
+    for (const source of sources.slice(4)) expect(source.stop).not.toHaveBeenCalled();
+    expect(sources).toHaveLength(7);
   });
 });
 

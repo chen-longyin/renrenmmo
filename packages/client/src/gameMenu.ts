@@ -17,7 +17,8 @@ export class GameMenu {
   onEditAppearance?: () => void;
   onChange?: (change: Partial<GameSettings>) => void;
   readonly password: PasswordForm;
-  private readonly muted: HTMLInputElement;
+  private readonly sfxEnabled: HTMLInputElement;
+  private readonly musicEnabled: HTMLInputElement;
   private readonly volumes: ((settings: GameSettings) => void)[];
   private readonly showStats: HTMLInputElement;
   private readonly combatFeedback: HTMLInputElement;
@@ -78,7 +79,10 @@ export class GameMenu {
     element.querySelector('#menu-pvp-note')!.textContent =
       `PvP 交战后退出，角色最多仍会在场上停留 ${PVP_DISCONNECT_MS / 1000} 秒。`;
 
-    this.muted = element.querySelector('input[name="muted"]')!;
+    this.sfxEnabled = element.querySelector('input[name="sfxEnabled"]')!;
+    this.musicEnabled = element.querySelector('input[name="musicEnabled"]')!;
+    this.sfxEnabled.onchange = () => this.onChange?.({ sfxEnabled: this.sfxEnabled.checked });
+    this.musicEnabled.onchange = () => this.onChange?.({ musicEnabled: this.musicEnabled.checked });
     const levels = element.querySelector('#audio-levels')!;
     this.volumes = VOLUME_KEYS.map(key => {
       const row = document.createElement('div');
@@ -98,6 +102,7 @@ export class GameMenu {
       levels.append(row);
       input.oninput = () => this.onChange?.({ [key]: input.valueAsNumber });
       return (settings: GameSettings) => {
+        input.disabled = key === 'musicVolume' ? !settings.musicEnabled : key !== 'volume' && !settings.sfxEnabled;
         input.valueAsNumber = settings[key];
         percent.value = settings[key] + '%';
         input.setAttribute('aria-valuetext', percent.value);
@@ -113,7 +118,6 @@ export class GameMenu {
     this.spaceActions = element.querySelectorAll('input[name="spaceAction"]');
     this.controlModes = element.querySelectorAll('input[name="controlMode"]');
     this.controlHint = element.querySelector('#control-mode-hint')!;
-    this.muted.onchange = () => this.onChange?.({ muted: this.muted.checked });
     this.showStats.onchange = () => this.onChange?.({ showStats: this.showStats.checked });
     this.autoAttack.onchange = () => this.onChange?.({ autoAttack: this.autoAttack.checked });
     for (const radio of this.quality) radio.onchange = () => this.onChange?.({ quality: radio.value as QualityMode });
@@ -153,7 +157,8 @@ export class GameMenu {
   }
 
   setSettings(settings: GameSettings): void {
-    this.muted.checked = settings.muted;
+    this.sfxEnabled.checked = settings.sfxEnabled;
+    this.musicEnabled.checked = settings.musicEnabled;
     for (const update of this.volumes) update(settings);
     this.showStats.checked = settings.showStats;
     this.combatFeedback.checked = settings.combatFeedback;

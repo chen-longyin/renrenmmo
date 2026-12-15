@@ -76,7 +76,10 @@
         </section>
         <section id="menu-system" role="tabpanel" aria-labelledby="menu-system-tab" hidden>
           <div class="menu-pref">
-            <label class="menu-toggle">静音<input type="checkbox" name="muted" /></label>
+            <div class="menu-audio-switches" role="group" aria-label="声音开关">
+              <label class="menu-toggle">音效<input type="checkbox" role="switch" name="sfxEnabled" /></label>
+              <label class="menu-toggle">背景音乐<input type="checkbox" role="switch" name="musicEnabled" /></label>
+            </div>
             <div id="audio-levels" role="group" aria-label="音量调节"></div>
             <div class="menu-camera" role="group" aria-labelledby="menu-camera-label">
               <span id="menu-camera-label">镜头</span>
@@ -155,7 +158,7 @@
       </div>
     </dialog>
     <div id="overlay">
-      <button type="button" id="login-sound" aria-label="游戏声音" aria-pressed="true" hidden>
+      <button type="button" id="login-sound" aria-label="背景音乐" aria-pressed="true" hidden>
         <svg viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#sound"></use></svg>
         <svg viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#mute"></use></svg>
       </button>
