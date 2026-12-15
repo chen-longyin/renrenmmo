@@ -1,7 +1,7 @@
 import { AVATAR_HAIRSTYLES, BODY_TYPE_NAMES, FACTION_NAMES, MODEL_NAMES, PVP_DISCONNECT_MS, SKIN_TONES, skinToneFor, VILLAGE_NAMES } from '@mmo/shared';
 import type { CharacterProfile } from '@mmo/shared';
 import type { CameraRig } from './camera';
-import { DEFAULT_SETTINGS } from './settings';
+import { DEFAULT_SETTINGS, VOLUME_KEYS, VOLUME_LABELS } from './settings';
 import type { ControlMode, GameSettings, HudScale, QualityMode, SpaceAction } from './settings';
 import { factionCrest, uiIcon } from './ui';
 import { setPortraitImage } from './portraits';
@@ -18,8 +18,7 @@ export class GameMenu {
   onChange?: (change: Partial<GameSettings>) => void;
   readonly password: PasswordForm;
   private readonly muted: HTMLInputElement;
-  private readonly volume: HTMLInputElement;
-  private readonly percent: HTMLOutputElement;
+  private readonly volumes: ((settings: GameSettings) => void)[];
   private readonly showStats: HTMLInputElement;
   private readonly combatFeedback: HTMLInputElement;
   private readonly autoAttack: HTMLInputElement;
@@ -80,8 +79,31 @@ export class GameMenu {
       `PvP 交战后退出，角色最多仍会在场上停留 ${PVP_DISCONNECT_MS / 1000} 秒。`;
 
     this.muted = element.querySelector('input[name="muted"]')!;
-    this.volume = element.querySelector('input[name="volume"]')!;
-    this.percent = element.querySelector('output')!;
+    const levels = element.querySelector('#audio-levels')!;
+    this.volumes = VOLUME_KEYS.map(key => {
+      const row = document.createElement('div');
+      row.className = 'menu-volume';
+      const label = document.createElement('label');
+      label.textContent = VOLUME_LABELS[key];
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = '0';
+      input.max = '100';
+      input.step = '1';
+      input.name = key;
+      input.id = label.htmlFor = 'menu-' + key;
+      const percent = document.createElement('output');
+      percent.htmlFor.add(input.id);
+      row.append(label, input, percent);
+      levels.append(row);
+      input.oninput = () => this.onChange?.({ [key]: input.valueAsNumber });
+      return (settings: GameSettings) => {
+        input.valueAsNumber = settings[key];
+        percent.value = settings[key] + '%';
+        input.setAttribute('aria-valuetext', percent.value);
+        input.style.setProperty('--volume', percent.value);
+      };
+    });
     this.showStats = element.querySelector('input[name="showStats"]')!;
     this.combatFeedback = element.querySelector('input[name="combatFeedback"]')!;
     this.combatFeedback.onchange = () => this.onChange?.({ combatFeedback: this.combatFeedback.checked });
@@ -92,7 +114,6 @@ export class GameMenu {
     this.controlModes = element.querySelectorAll('input[name="controlMode"]');
     this.controlHint = element.querySelector('#control-mode-hint')!;
     this.muted.onchange = () => this.onChange?.({ muted: this.muted.checked });
-    this.volume.oninput = () => this.onChange?.({ volume: this.volume.valueAsNumber });
     this.showStats.onchange = () => this.onChange?.({ showStats: this.showStats.checked });
     this.autoAttack.onchange = () => this.onChange?.({ autoAttack: this.autoAttack.checked });
     for (const radio of this.quality) radio.onchange = () => this.onChange?.({ quality: radio.value as QualityMode });
@@ -133,9 +154,7 @@ export class GameMenu {
 
   setSettings(settings: GameSettings): void {
     this.muted.checked = settings.muted;
-    this.volume.valueAsNumber = settings.volume;
-    this.percent.value = settings.volume + '%';
-    this.volume.setAttribute('aria-valuetext', this.percent.value);
+    for (const update of this.volumes) update(settings);
     this.showStats.checked = settings.showStats;
     this.combatFeedback.checked = settings.combatFeedback;
     this.autoAttack.checked = settings.autoAttack;

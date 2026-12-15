@@ -1,7 +1,7 @@
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
-import { frostSpeedFactor } from '@mmo/shared';
+import { frostSpeedFactor, MAGE_OVERCHARGE_SHOTS } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
 import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE } from '@mmo/shared';
 import { RelicView } from './relicView';
@@ -92,7 +92,8 @@ import type { MouseSlot } from './mouseSkills';
 import { WorldScene } from './scene';
 import { distanceVolume, inventoryFeedbackDelta, inventorySound } from './sound';
 import type { SoundPlayer } from './sound';
-import type { SoundId } from './synth';
+import { ValleyAudio, meleeCues, stepCue, impactCue, SPELL_CUES, region } from './valleyAudio';
+import type { Cue } from './valleyAudio';
 import { Targeting } from './targeting';
 import { AutoAttack } from './autoAttack';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
@@ -206,6 +207,9 @@ export class Game {
   private readonly portraits: CharacterPortraits;
   private readonly labels: CSS2DRenderer;
   private readonly world: WorldScene;
+  private readonly soundtrack: ValleyAudio;
+  private skillAudio?: Partial<Record<SkillId, number>>;
+  private runeCount?: number;
   private readonly map: GameMap;
   private readonly pathfinder: Pathfinder;
   private readonly villages: Village[];
@@ -342,6 +346,11 @@ export class Game {
     );
     this.renderer = createGameRenderer(false);
     this.world = new WorldScene(map, landscape, this.renderer, nature, terrainData);
+    this.soundtrack = new ValleyAudio(map,this.villages,this.dragonPoint);
+    this.world.footprints.onStep = (x,z,boots,landing) => {
+      this.sound.play(stepCue(map,x,z,boots));
+      if (landing) this.sound.play('land');
+    };
     this.portraits = new CharacterPortraits(this.renderer, assets, this.world.reflections);
     this.world.scene.add(this.marker.mesh, this.ring.mesh);
     this.floating = new FloatingTexts(this.world.scene);
@@ -382,8 +391,9 @@ export class Game {
       this.relics.interrupt();
       this.requestMove(x,z);
     }, (sound, object) => {
-      this.playAt(sound, object.x, object.z, sound === 'forge' || sound === 'chestUnlock');
-      if (sound === 'forge') { this.selfView?.turnTo(object.x, object.z); this.selfView?.interact(); }
+      const atForge = object.kind === 'forge';
+      this.playAt(sound, object.x, object.z, atForge || sound === 'chestUnlock');
+      if (atForge) { this.selfView?.turnTo(object.x, object.z); this.selfView?.interact(); }
     });
     this.relics = new RelicView(map, this.world.scene, hud, this.interactions, pathfinder, m => net.send(m),
       (x,z) => this.requestMove(x,z), () => this.clearTarget(true, 'stop'), () => {
@@ -605,6 +615,8 @@ export class Game {
           if (view) this.sparks.cancelFor(view.root);
           this.skillEffects.remove(id);
           this.mageEffects.remove(id); this.castVersions.delete(id);
+          this.sound?.cancel?.('cast-' + id);
+          this.sound?.cancel?.('warning-' + id);
           if (id === this.selfId) { this.mageCast = null; this.hud.setCast(null); this.frostUntil = 0; this.castRequestedUntil = 0; this.selfView?.setMageCast(null, this.net.serverNow()); }
           if (id === this.selectedId) {
             if (this.mageCast) {
@@ -654,7 +666,8 @@ export class Game {
           remote.view.setHp(hp);
           if (id === this.selectedId) this.hud.setTargetHp(hp, remote.maxHp);
           if (this.setRemoteDead(remote, state === STATE_DEAD) && remote.dead) {
-            const cue = remote.kind === 'monster' ? 'monsterDeath' : 'playerDeath';
+            const cue: Cue = remote.monsterKind ? `${remote.monsterKind}Death`
+              : remote.kind === 'monster' ? 'monsterDeath' : 'playerDeath';
             // 自己正在打的那只倒下时，声音不按距离减小。
             this.playAt(cue, x, z, id === this.targeting.targetId);
           }
@@ -704,6 +717,7 @@ export class Game {
         this.onAttackMiss(msg.id, msg.direction, msg.shot);
         break;
       case 'firearmState':
+        if (msg.charge === MAGE_OVERCHARGE_SHOTS && this.firearm.charge === MAGE_OVERCHARGE_SHOTS - 1) this.sound.play('charge');
         this.firearm = { rounds: msg.rounds, reloadUntil: msg.reloadUntil,
           charge: msg.charge ?? 0, chargeUntil: msg.chargeUntil ?? null };
         this.selfView?.setReload(msg.reloadUntil, this.net.serverNow());
@@ -752,6 +766,7 @@ export class Game {
         break;
       }
       case 'quests':
+        if (this.questState && msg.state.storyChapter > this.questState.storyChapter) this.sound.play('chapter');
         this.questState = msg.state;
         this.quest?.setState(msg.state);
         break;
@@ -770,6 +785,15 @@ export class Game {
       case 'enhanceResult': this.interactions.enhanceResult(msg); break;
       case 'enhanceError': this.interactions.enhanceError(msg.reason); break;
       case 'skillState': {
+        // 初次同步和重发不重放技能起手。使用服务器截止时间，避免本地时钟漂移重复触发。
+        if (this.skillAudio) {
+          const start = { chargedStrike:'charged', taunt:'taunt', guard:'guard', battleFury:'battleFury' } as const;
+          for (const key of Object.keys(start) as (keyof typeof start)[]) {
+            const until = msg.cooldowns[key];
+            if (until && until !== this.skillAudio[key] && until > this.net.serverNow()) this.sound.play(start[key]);
+          }
+        }
+        this.skillAudio = msg.cooldowns;
         const cooldowns = Object.fromEntries(Object.entries(msg.cooldowns).map(([skill, until]) =>
           [skill, performance.now() + Math.max(0, until - this.net.serverNow())]));
         this.hud.setSkillState({ cooldowns, effects: msg.effects, spellReadyAt: performance.now() + Math.max(0, (msg.spellReadyAt ?? 0) - this.net.serverNow()) });
@@ -794,6 +818,7 @@ export class Game {
         const view = this.viewOf(msg.id);
         view?.setLevel(msg.level);
         if (msg.id === this.selfId) {
+          this.sound.play('levelUp');
           this.selfMaxHp = msg.maxHp;
           this.hud.setHp(this.selfHp, msg.maxHp);
         } else {
@@ -816,10 +841,15 @@ export class Game {
         break;
       case 'bossCast':
         this.telegraphs.set(msg.id, msg.cast);
-        if (msg.cast) this.viewOf(msg.id)?.cast(msg.cast.yaw);
+        if (msg.cast) {
+          this.viewOf(msg.id)?.cast(msg.cast.yaw);
+          if (msg.cast.resolvesAt > this.net.serverNow())
+            this.playAt(msg.cast.skill,msg.cast.x,msg.cast.z,false,'warning-' + msg.id);
+        } else this.sound.cancel('warning-' + msg.id);
         break;
       case 'bossStatus':
         this.bossStatus = msg.status;
+        if (msg.status.phase !== 'alive') this.soundtrack?.bossEnded(msg.status, cue => this.sound.play(cue));
         this.updateBossStatus();
         if (msg.notice) this.interactions.systemNotice(msg.notice.text);
         break;
@@ -861,6 +891,7 @@ export class Game {
   }
 
   stop(): void {
+    this.sound.leaveWorld();
     this.cancelKeyboard();
     this.autoAttack.reset();
     this.renderer.setAnimationLoop(null);
@@ -983,7 +1014,7 @@ export class Game {
       this.mageEffects.track(info.id, this.selfView, info.effects ?? []);
       if (info.mageCast) this.setMageCast(info.id, info.mageCast, info.mageCast.id, true);
       this.applySkillPose(info.id, info.effects ?? []);
-      if (info.motion) this.applyCombatMotion(info.id, info.motion);
+      if (info.motion) this.applyCombatMotion(info.id, info.motion, true);
       return;
     }
 
@@ -1030,7 +1061,7 @@ export class Game {
     this.mageEffects.track(info.id, remote.view, info.effects ?? []);
     if (info.mageCast) this.setMageCast(info.id, info.mageCast, info.mageCast.id, true);
     this.applySkillPose(info.id, info.effects ?? []);
-    if (info.motion) this.applyCombatMotion(info.id, info.motion);
+    if (info.motion) this.applyCombatMotion(info.id, info.motion, true);
     // 先放一个初始状态，之后的快照会接着它插值。
     remote.buffer.push(this.net.serverNow(), info.x, info.z, info.state === STATE_MOVING);
   }
@@ -1135,7 +1166,15 @@ export class Game {
         this.hud.closeShop();
         this.respawnAt = performance.now() +
           (respawnAt !== undefined ? Math.max(0, respawnAt - this.net.serverNow()) : PLAYER_RESPAWN_MS);
-        this.sound.play('playerDeath');
+        if (this.soundtrack) {
+          this.soundtrack.resetBattle();
+          this.sound.setScene(region(this.map, this.villages, { x, z }));
+        }
+        this.sound.cancel?.('cast-' + this.selfId);
+        if (sampleTime !== undefined) {
+          this.sound.play('playerDeath');
+          this.sound.play('fallen');
+        }
       } else {
         this.hud.setBanner(null);
         this.sound.play('respawn');
@@ -1157,12 +1196,13 @@ export class Game {
     if (to === this.selfId) { this.attackerId = from; this.attackerUntil = performance.now() + 6000; }
     const attacker = this.viewOf(from);
     const target = this.viewOf(to);
-    if (shot?.staff) {
+    const secondary = skillFx?.thorns || skillFx?.set === 'windExtra' || skillFx?.set === 'spellEcho' || skillFx?.set === 'riftEcho';
+    if (!secondary && shot?.staff) {
       const position = target?.root.position ?? shot.target;
       if (attacker?.weaponKind === 'staff') attacker.shoot(position.x, position.z, target?.height ?? 1.1, shot.interval);
       this.mageEffects.release(from, 'star', shot.origin, position, this.net.serverNow(), true);
       this.playAt('spellCast', shot.origin.x, shot.origin.z, from === this.selfId);
-    } else if (shot) {
+    } else if (!secondary && shot) {
       const position = target?.root.position ?? shot.target;
       const height = target ? target.root.position.y + target.height * .6 : 1.8 * .6;
       attacker?.shoot(position.x, position.z, height, shot.interval);
@@ -1186,14 +1226,25 @@ export class Game {
       this.floating.spawn(at.x, target.headY + 0.3, at.z, `${prefix}-${damage}`, className);
     };
     // 套装追加伤害和反甲各有独立的 hit，但没有第二次出手。伏击和格挡仍属于原攻击。
-    if (skillFx?.thorns || skillFx?.set === 'windExtra' || skillFx?.set === 'spellEcho' || skillFx?.set === 'riftEcho') {
+    if (secondary) {
       showDamage();
       if (skillFx.thorns) target.flash();
       return;
     }
     // 本人的实际伤害直接随服务器命中显示，不受近战接触回调过期影响。
     if (ownDamage) showDamage();
-    const swing = shot || skillFx?.repel || skillFx?.spell ? false : attacker?.attack(x, z, skillFx) ?? false;
+    const own = from === this.selfId || to === this.selfId;
+    const remote = this.remotes?.get(from === this.selfId ? to : from);
+    if (own) this.soundtrack?.hit(performance.now(),remote?.kind === 'player',remote?.monsterKind === 'ancientDragon');
+    const monster = this.remotes?.get(from)?.monsterKind;
+    const [wind, contact] = meleeCues(attacker?.weaponKind,attacker?.twoHandedMelee ?? false);
+    const melee = !shot && !skillFx?.repel && !skillFx?.spell;
+    // attack 返回是否有持械挥击动画，徒手和怪物也有起手音。
+    const swing = melee && (attacker?.attack(x, z, skillFx) ?? false);
+    if (melee && attacker) {
+      const pos = attacker.root.position;
+      this.playAt(monster ? `${monster}Attack` : wind, pos.x, pos.z, own);
+    }
     const staffBolt = shot?.staff || (attacker?.weaponKind === 'staff' &&
       (skillFx?.spell === 'fireBolt' || skillFx?.spell === 'frostBolt'));
     this.sparks.hit({
@@ -1201,7 +1252,12 @@ export class Game {
       from: attacker?.root.position, kind: shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
       contactTime: staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : swing ? attacker?.meleeContactTime : undefined,
       onImpact: () => {
-        if (staffBolt && to !== this.selfId) this.playAt('spellImpact', target.root.position.x, target.root.position.z, from === this.selfId);
+        const pos = target.root.position;
+        const impact = impactCue(skillFx, staffBolt ? 'spellImpact' : shot ? null : monster ? 'claw' : contact);
+        if (impact) this.playAt(impact,pos.x,pos.z,own);
+        if (skillFx?.crit && own) this.playAt('crit',pos.x,pos.z,true);
+        if (to === this.selfId && damage > 0)
+          this.playAt(damage >= this.selfMaxHp*.2 ? 'wound' : 'hurt',pos.x,pos.z,true);
         if (skillFx) this.skillEffects.impact(from, to, attacker ?? undefined, target, skillFx, this.net.serverNow());
         if (from === this.selfId && (skillFx?.armorBreak || skillFx?.repel)) this.combatFeedback?.trigger(performance.now());
         target.flash();
@@ -1210,16 +1266,6 @@ export class Game {
       },
     });
 
-    if (staffBolt && to !== this.selfId) return;
-    const playerAttack = from === this.selfId || this.remotes.get(from)?.kind === 'player' ||
-      this.remotes.get(to)?.kind === 'monster';
-    let cue: SoundId;
-    if (to === this.selfId) cue = 'hurt';
-    else if (!playerAttack) cue = 'claw';
-    else if (skillFx?.spell) cue = 'spellImpact';
-    else if (shot) return;
-    else cue = !skillFx?.repel && attacker?.armed ? 'slash' : 'punch';
-    this.playAt(cue, x, z, from === this.selfId || to === this.selfId);
   }
 
   private onAttackMiss(id: number, direction: Point, shot?: Extract<ServerMsg, { t: 'attackMiss' }>['shot']): void {
@@ -1242,7 +1288,7 @@ export class Game {
       if (!shot.dry) this.playAt('gunshot', pos.x, pos.z, id === this.selfId);
     } else {
       view.attack(x, z);
-      this.playAt(view.armed ? 'slash' : 'punch', pos.x, pos.z, id === this.selfId);
+      this.playAt(meleeCues(view.weaponKind,view.twoHandedMelee)[0], pos.x, pos.z, id === this.selfId);
     }
   }
 
@@ -1251,11 +1297,11 @@ export class Game {
    * 别的按离自己多远变小，太远就不响。左右的位置跟着它在画面上的位置走。
    * 声音都是从已有的消息和状态里推出来的，不为它加消息；hit 和 heal 积压时会被丢掉，那一下就没有声音。
    */
-  private playAt(id: SoundId, x: number, z: number, own: boolean): void {
+  private playAt(id: Cue, x: number, z: number, own: boolean, group?: string): void {
     const volume = own ? 1 : OTHERS_VOLUME * distanceVolume(Math.hypot(x - this.local.x, z - this.local.z));
     if (volume <= 0) return;
     const onScreen = this.projected.set(x, 0, z).project(this.rig.camera);
-    this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH);
+    this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH, own, group);
   }
 
   private onHeal(id: number, amount: number, source?: 'potion' | 'lifesteal'): void {
@@ -1330,6 +1376,9 @@ export class Game {
     const items = bagTotals(bag);
     const before = this.inventory;
     const gearBefore = this.equipment;
+    const count = Object.values(runes).reduce<number>((total,n) => total+(n ?? 0),0);
+    if (this.runeCount !== undefined && count < this.runeCount) this.sound.play('rune');
+    this.runeCount = count;
     this.inventory = items;
     this.equipment = gear;
     this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances);
@@ -1341,7 +1390,14 @@ export class Game {
     if (!before) return;
 
     const cue = inventorySound(before, gearBefore, items, gear, discarded, warehouseChange);
-    if (cue && !forged) this.sound.play(cue);
+    const oldTotal = carriedItems(before, gearBefore), newTotal = carriedItems(items, gear);
+    if (!forged) {
+      const gained = ITEM_IDS.filter(id => inventoryFeedbackDelta(oldTotal,newTotal,id,warehouseChange) > 0);
+      const reward = gained.some(id => ITEMS[id].quality === 'legendary') ? 'legendary'
+        : gained.some(id => ITEMS[id].quality === 'rare') ? 'rare' : undefined;
+      if (cue && (!reward || cue === 'trade')) this.sound.play(cue);
+      if (reward) this.sound.play(reward);
+    }
     if (cue === 'drink') {
       this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
       this.hud.setPotionCooldown(this.potionReadyAt);
@@ -1349,7 +1405,6 @@ export class Game {
     if (!this.selfView) return;
     const { x, z } = this.selfView.root.position;
     let line = 0;
-    const oldTotal = carriedItems(before, gearBefore), newTotal = carriedItems(items, gear);
     for (const id of ITEM_IDS) {
       // 手里的那一件也算进去，这样把武器拿起来、收回去不会被当成丢了或者捡到一件。
       const gained = inventoryFeedbackDelta(oldTotal, newTotal, id, warehouseChange);
@@ -1693,21 +1748,24 @@ export class Game {
   }
 
   private setMageCast(id: number, cast: MageCast | null, version: number, restore = false): void {
-    if (version < (this.castVersions.get(id) ?? 0)) return;
+    const previous = this.castVersions.get(id) ?? 0;
+    if (version < previous || (cast && version === previous)) return;
+    this.sound?.cancel?.('cast-' + id);
     this.castVersions.set(id, version);
     this.viewOf(id)?.setMageCast(cast, this.net.serverNow());
     this.mageEffects.cast(id, cast);
     if (id === this.selfId) { this.mageCast = cast; this.castRequestedUntil = 0; this.hud.setCast(cast); }
     if (cast && !restore) {
       const view = this.viewOf(id);
-      if (view) this.playAt('spellCast', view.root.position.x, view.root.position.z, id === this.selfId);
+      if (view) this.playAt('channel', view.root.position.x, view.root.position.z, id === this.selfId, 'cast-' + id);
     }
   }
 
   private onSpellRelease(msg: Extract<ServerMsg, { t: 'spellRelease' }>): void {
     this.viewOf(msg.id)?.releaseSpell(msg.skill, msg.to.x, msg.to.z);
     this.mageEffects.release(msg.id, msg.skill, msg.from, msg.to, this.net.serverNow(), msg.staff);
-    this.playAt('spellCast', msg.from.x, msg.from.z, msg.id === this.selfId);
+    this.sound?.cancel?.('cast-' + msg.id);
+    this.playAt(SPELL_CUES[msg.skill], msg.from.x, msg.from.z, msg.id === this.selfId);
   }
 
   private applySkillPose(id: number, effects: readonly ActiveEffect[]): void {
@@ -1718,7 +1776,7 @@ export class Game {
     if (repel) view?.setCombatPose('repel', performance.now() + repel.until - this.net.serverNow(), SKILLS.repel.durationMs);
   }
 
-  private applyCombatMotion(id: number, motion: CombatMotion): void {
+  private applyCombatMotion(id: number, motion: CombatMotion, restore = false): void {
     const now = performance.now(), serverNow = this.net.serverNow();
     const offset = now - serverNow;
     if (id === this.selfId) {
@@ -1744,6 +1802,7 @@ export class Game {
     }
     this.skillEffects?.motion(id, motion, serverNow);
     if (motion.until <= serverNow) return;
+    if (!restore && id === this.selfId && motion.skill !== 'repel') this.sound?.play(motion.skill === 'jump' ? 'jump' : 'roll');
     const until = motion.until + offset;
     // 其他角色的脚下位置来自稍早的插值快照，动作本身仍沿用原来的时间轴。
     const displayedUntil = until + (id === this.selfId ? 0 : INTERP_DELAY_MS);
@@ -2350,8 +2409,9 @@ export class Game {
     }
   }
 
-  /** 同一个动作周期迈两步。变速或换方向时保留到下一步的进度。 */
+  /** 骨骼尚未可用时沿用跑步周期，正常情况下仅按脚掌落地发声。 */
   private updateSteps(dt: number): void {
+    if (this.selfView?.footAudioReady) return;
     const seconds = this.selfView?.stepSeconds;
     if (!seconds || !this.local.moving || this.local.display.yaw !== undefined) {
       this.stepIn = FIRST_STEP;
@@ -2494,6 +2554,10 @@ export class Game {
     this.world.followSun(display.x, display.z);
     this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt);
     this.world.footprints.update(now, this.rig.camera, this.selfName ? this.selfView : null, this.nearbyPlayers);
+    if (this.selfName && !this.selfDead) {
+      const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue));
+      if (scene) this.sound.setScene(scene);
+    }
 
     const appearance = this.appearanceAvailability(now);
     this.hud.setAppearanceAvailability(appearance.available, appearance.note);

@@ -3,7 +3,7 @@ import { Terrain } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { sole } from './assets/landscape/ground.generated';
 
-export type Stamp = (x: number, z: number, yaw: number, side: number, boots: boolean, scale: number) => void;
+export type Stamp = (x: number, z: number, yaw: number, side: number, boots: boolean, scale: number, landing?: boolean) => void;
 export type JumpLanding = Point & { at: number };
 type Gait = 'still' | 'run' | 'jump';
 const STALE_MS = 300;
@@ -33,6 +33,8 @@ export class FootContacts {
       return ankle && toe ? [{ ankle, toe, side: i === 0 ? 1 : -1, raised: false, x: 0, z: 0, yaw: 0 }] : [];
     });
   }
+
+  get available(): boolean { return this.feet.length === 2; }
 
   reset(): void {
     this.last = this.steppedAt = -Infinity;
@@ -94,7 +96,7 @@ export class FootContacts {
     if (now - target.at > STALE_MS) { this.pending = undefined; return; }
     if (Math.hypot(target.x - this.x, target.z - this.z) > ARRIVAL_RADIUS) return;
     this.pending = undefined;
-    for (const foot of this.feet) emit(foot.x, foot.z, foot.yaw, foot.side, boots, this.scale);
+    for (const foot of this.feet) emit(foot.x, foot.z, foot.yaw, foot.side, boots, this.scale, true);
     this.steppedAt = now;
   }
 }
@@ -155,7 +157,16 @@ export class Footprints {
     }
   }
 
-  private readonly emit: Stamp = (x, z, yaw, side, boots, scale) => {
+  onStep?: (x: number, z: number, boots: boolean, landing: boolean) => void;
+  private soundedAt = -Infinity;
+
+  private readonly emit: Stamp = (x, z, yaw, side, boots, scale, landing = false) => {
+    // 双脚落地只响一次。石板、桥面和缺图模式都要在足印材质过滤之前通知。
+    if (this.local && this.soundedAt !== this.now) {
+      this.soundedAt = this.now;
+      this.onStep?.(x,z,boots,landing);
+    }
+    if (!this.atlas) return;
     const surface = footprintSurface(this.map, this.layers, this.reserved, x, z);
     if (!surface) return;
     let slot;
@@ -179,11 +190,11 @@ export class Footprints {
   };
 
   update(now: number, camera: THREE.Camera, self: Walker | null, candidates: readonly Walker[]): void {
-    if (!this.atlas) return;
     if (!self) { this.clear(); return; }
     this.now = now;
     this.local = true;
     self.sampleFeet(now, this.emit);
+    if (!this.atlas) return;
     this.local = false;
     const origin = self.root.position;
     this.nearby.length = 0;

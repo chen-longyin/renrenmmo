@@ -19,7 +19,7 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
   Object.assign(view, {
     selected: null, arrived: false, pending: false, state: null, attempt: null, forgePhase: 'idle',
     forgePanel: panel, forgeEligible: false, returningFromBag: false, hud, prompt, action, progress,
-    title: {}, hint: {}, lastUi: 0, notice: {}, noticeUntil: 0, nextFireSound: Infinity,
+    title: {}, hint: {}, lastUi: 0, notice: {}, noticeUntil: 0,
     effects: { update: vi.fn() }, decorations: [], batches: [], send, move, cue, notify: vi.fn(),
     states: new Map([object, other].map(o => [o.id, { id: o.id, phase: 'ready', generation: 0, until: 0 }])),
     targets: [object, other].map((o, i) => ({ object: o, pickId: -100 - i, root: { visible: true }, marker: { element: {} } })),

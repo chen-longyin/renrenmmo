@@ -24,6 +24,7 @@ beforeAll(async () => {
   writeFileSync(join(root, '.env'), SECRET);
   writeFileSync(join(dist, 'index.html'), INDEX);
   writeFileSync(join(dist, 'assets', 'index-abc123.js'), SCRIPT);
+  writeFileSync(join(dist, 'assets', 'title-0-music.mp3'), Buffer.alloc(8192, 7));
   writeFileSync(join(dist, 'models', 'robot.glb'), Buffer.from([0x67, 0x6c, 0x54, 0x46, 1, 2, 3, 4]));
   symlinkSync(join(root, '.env'), join(dist, 'leak.txt'));
 
@@ -57,6 +58,15 @@ async function rawGet(path: string): Promise<{ status: number; body: string }> {
 }
 
 describe('静态文件', () => {
+  it('音乐分段按 MP3 返回，沿用哈希缓存且不做二次压缩', async () => {
+    const res = await fetch(base + '/assets/title-0-music.mp3', { headers: { 'accept-encoding': 'gzip' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('audio/mpeg');
+    expect(res.headers.get('content-encoding')).toBeNull();
+    expect(res.headers.get('cache-control')).toContain('immutable');
+    expect(Buffer.from(await res.arrayBuffer()).equals(Buffer.alloc(8192, 7))).toBe(true);
+  });
+
   it('根路径和 /index.html 都返回入口页面，并且要求浏览器每次确认是否有新版本', async () => {
     for (const path of ['/', '/index.html', '/?from=share']) {
       const res = await fetch(base + path);

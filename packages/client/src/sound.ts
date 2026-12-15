@@ -1,6 +1,11 @@
 import { carriedItems, ITEM_IDS, ITEMS } from '@mmo/shared';
 import type { Equipment, Inventory, ItemId, WarehouseBagChange } from '@mmo/shared';
 import type { GameSettings } from './settings';
+import cues from './assets/audio/cues.json';
+import { AudioTracks, loadAudio } from './audioTracks';
+import type { Buses, Channel } from './audioTracks';
+import { TITLE } from './valleyAudio';
+import type { Cue, Soundscape } from './valleyAudio';
 import { renderSound, SOUND_IDS } from './synth';
 import type { SoundId } from './synth';
 
@@ -93,7 +98,7 @@ export function inventorySound(
 
 /** 限制同时响的声音数量，以及同一种声音重复的频率。 */
 export class SoundThrottle {
-  private readonly last = new Map<SoundId, { at: number; volume: number }>();
+  private readonly last = new Map<Cue, { at: number; volume: number }>();
   private active = 0;
 
   /**
@@ -101,8 +106,8 @@ export class SoundThrottle {
    * 刚响过同一种声音时，只有比刚才那一下更响的才放行：
    * 远处别人的一拳不能把紧跟着的自己的一拳挡掉，反过来则没关系。
    */
-  tryStart(id: SoundId, now: number, volume = 1): boolean {
-    if (this.active >= MAX_VOICES) return false;
+  tryStart(id: Cue, now: number, volume = 1, own = true): boolean {
+    if (this.active >= MAX_VOICES - (own ? 0 : 4)) return false;
     const last = this.last.get(id);
     if (last && now - last.at < MIN_REPEAT_MS) {
       if (volume <= last.volume) return false;
@@ -120,30 +125,67 @@ export class SoundThrottle {
   }
 }
 
-/**
- * 播放声效。
- *
- * 浏览器只允许在用户点过、按过键之后出声，所以音频设备是在第一次点击或按键时才打开的；
- * 在那之前，以及静音、页面切到后台的时候，play 什么也不做。
- * 所有声音都只是给玩家的反馈，播不出来（浏览器不支持、被系统打断）不影响游戏。
- */
+const UI = new Set<Cue>(['click','equip','unequip','trade','coin','rare','drink','pickup','chestUnlock',
+  'chestOpen','forge','forgeDown','forgeHold','rune']);
+const IMPORTANT = new Set<Cue>(['breath','slam','roar']);
+type Bank = 'sfx' | 'events';
+const PRIORITY: Partial<Record<Cue, number>> = {
+  discover: 1, levelUp: 2, chapter: 3, legendary: 4, victory: 5, fallen: 6,
+};
+const sheet: Record<string, number[][]> = { ...cues.sfx, ...cues.events };
+
+export function channelFor(id: Cue): Channel {
+  if (id in cues.events) return 'music';
+  if (id === 'campfire' || id === 'anvil' || id.startsWith('step') || id.startsWith('bare') || id === 'land') return 'ambient';
+  return UI.has(id) ? 'ui' : 'combat';
+}
+
+/** 新音色共用同类旧声效的增益与应急音色。没有合适替代的提示宁可静默。 */
+function fallback(id: Cue): SoundId | undefined {
+  if (id in MIX) return id as SoundId;
+  if (/^(step|bare)/.test(id)) return 'step';
+  if (id.endsWith('Attack')) return 'claw';
+  if (id.endsWith('Death')) return 'monsterDeath';
+  if (id.endsWith('Swing')) return 'slash';
+  if (id.endsWith('Cast')) return 'spellCast';
+  if (id === 'iceHit' || id === 'fireHit' || id === 'burstHit') return 'spellImpact';
+  if (id.endsWith('Hit') || id === 'land') return 'punch';
+  if (id === 'wound') return 'hurt';
+  if (id === 'forgeDown' || id === 'forgeHold' || id === 'rune') return 'forge';
+  if (id === 'rare' || id === 'legendary') return 'pickup';
+}
+
+export function variant(count: number, previous: number | undefined, random = Math.random): number {
+  if (count < 2) return 0;
+  if (previous === undefined) return Math.floor(random()*count);
+  return (previous+1+Math.floor(random()*(count-1))) % count;
+}
+
+type Settings = Pick<GameSettings,'muted' | 'volume' | 'musicVolume' | 'combatVolume' | 'ambientVolume' | 'uiVolume'>;
+const LEVELS: Partial<Record<Cue, number>> = {
+  land: .36, roll: .37, jump: .31, anvil: .13, breath: .78, slam: .76, roar: .58, crit: .26,
+  charge: .19, shield: .32, absorb: .24, burst: .55, channel: .33, block: .48, fallen: .91, victory: 1,
+  slash: .32, axeSwing: .33, greatAxeSwing: .38, hammerSwing: .31, maulSwing: .38, fistSwing: .22,
+};
+
+/** 单设备、四路混音。短音从已解码图集立即播放，慢请求不会延迟补响。 */
 export class SoundPlayer {
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private readonly buffers = new Map<SoundId, AudioBuffer>();
-  private readonly playing = new Set<AudioBufferSourceNode>();
-  private readonly throttle = new SoundThrottle();
-  private isMuted: boolean;
-  private volume: number;
+  private ctx?: AudioContext;
+  private master?: GainNode;
+  private buses?: Buses;
+  private tracks?: AudioTracks;
+  private scene = TITLE;
+  private banks = new Map<Bank, AudioBuffer>();
+  private requests = new Map<Bank, AbortController>();
+  private buffers = new Map<SoundId,AudioBuffer>();
+  private last = new Map<Cue,number>();
+  private playing = new Map<AudioBufferSourceNode,string | undefined>();
+  private throttle = new SoundThrottle();
+  private event?: { source: AudioBufferSourceNode; priority: number };
   private failed = false;
-  /** 已经要求设备停下（静音、切到后台），之后还没有要求它恢复。 */
   private resting = false;
 
-  constructor(settings: Pick<GameSettings, 'muted' | 'volume'>) {
-    this.isMuted = settings.muted;
-    this.volume = settings.volume;
-    // 一直听着，不是只听第一次：手机上来电话、切走再回来之后，音频会被系统停掉，要再点一下才能恢复。
-    // 各个浏览器认哪些事件算“用户操作”不一样（有的认按下，有的要到抬起），所以都听。
+  constructor(private settings: Settings) {
     for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchend'] as const) {
       window.addEventListener(type, this.wake, { capture: true, passive: true });
     }
@@ -153,114 +195,178 @@ export class SoundPlayer {
     });
   }
 
-  setSettings({ muted, volume }: Pick<GameSettings, 'muted' | 'volume'>): void {
-    if (this.volume !== volume) {
-      this.volume = volume;
-      if (this.master) this.master.gain.value = MASTER_VOLUME * volume / 100;
-    }
-    if (this.isMuted === muted) return;
-    this.isMuted = muted;
-    if (muted) this.silence();
-    else this.wake();
+  private get quiet(): boolean {
+    return this.settings.muted || !this.settings.volume || document.hidden;
   }
 
-  /**
-   * 播放一个声效。volume 是 0 到 1 的音量；pan 是左右的位置，-1 最左，1 最右。
-   */
-  play(id: SoundId, volume = 1, pan = 0): void {
-    const ctx = this.ctx;
-    const buffer = this.buffers.get(id);
-    // 设备没在运行时不能把声音排进去：它们会攒着，等恢复的时候一起响。
-    if (this.isMuted || !ctx || !this.master || !buffer || ctx.state !== 'running') return;
-    if (!(volume > 0.01) || !this.throttle.tryStart(id, performance.now(), volume)) return;
+  setSettings(settings: Settings): void {
+    this.settings = settings;
+    if (this.quiet) this.silence();
+    else {
+      this.wake();
+      this.mix();
+      this.refresh();
+    }
+  }
 
-    const mix = MIX[id];
+  setScene(scene: Soundscape): void {
+    this.scene = scene;
+    this.refresh();
+  }
+
+  leaveWorld(): void {
+    this.stopClips();
+    this.setScene(TITLE);
+  }
+
+  cancel(key: string): void {
+    for (const [source, group] of this.playing) if (key === group) source.stop();
+  }
+
+  play(id: Cue, volume = 1, pan = 0, own = true, group?: string): void {
+    const ctx = this.ctx;
+    const channel = channelFor(id);
+    if (this.quiet || !ctx || !this.buses || ctx.state !== 'running' || !(volume > .01) ||
+        !this.settings[`${channel}Volume`]) return;
+    const priority = PRIORITY[id];
+    // 巨龙结算、掉落和升级常在同一帧到达，只保留最重要的乐句。
+    if (priority && this.event && priority <= this.event.priority) return;
+    const base = fallback(id);
+    const bank = this.banks.get(channel === 'music' ? 'events' : 'sfx');
+    const clips = bank && sheet[id];
+    const buffer = clips ? bank : base && this.buffers.get(base);
+    if (!buffer || !this.throttle.tryStart(id,performance.now(),volume,own || IMPORTANT.has(id))) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value = 1 + (Math.random() * 2 - 1) * mix.jitter;
+    const mix = base && MIX[base];
+    const jitter = channel === 'music' ? 0 : (mix?.jitter ?? .022);
+    source.playbackRate.value = 1 + (Math.random()*2-1)*jitter;
     const gain = ctx.createGain();
-    gain.gain.value = mix.gain * Math.min(1, volume);
+    gain.gain.value = (LEVELS[id] ?? (channel === 'music' ? .88 : mix?.gain ?? .45)) * Math.min(1,volume);
     source.connect(gain);
     let last: AudioNode = gain;
-    // 位置算不出来（不是有效的数）时放在中间；把这样的值交给音频接口会抛异常。
     if (pan !== 0 && Number.isFinite(pan) && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
-      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      panner.pan.value = Math.max(-1, Math.min(1,pan));
       gain.connect(panner);
       last = panner;
     }
-    last.connect(this.master);
-    this.playing.add(source);
+    last.connect(this.buses[channel]);
+    if (priority) {
+      this.event?.source.stop();
+      this.event = { source, priority };
+    }
+    if (group) this.cancel(group);
+    this.playing.set(source,group);
     source.onended = () => {
-      this.playing.delete(source);
-      this.throttle.finish();
+      if (source === this.event?.source) this.event = undefined;
+      if (this.playing.delete(source)) this.throttle.finish();
       last.disconnect();
+      source.disconnect();
     };
-    source.start();
+    if (clips) {
+      const index = variant(clips.length,this.last.get(id));
+      this.last.set(id,index);
+      const [offset, duration] = clips[index];
+      source.start(0,offset,duration);
+    } else source.start();
   }
 
-  /** 打开音频设备（第一次），或者把被停掉的设备恢复过来。只有在用户操作的时候调用才有用。 */
+  private mix(): void {
+    if (!this.ctx || !this.master || !this.buses) return;
+    const now = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(MASTER_VOLUME*this.settings.volume/100,now,.012);
+    for (const channel of Object.keys(this.buses) as Channel[])
+      this.buses[channel].gain.setTargetAtTime(this.settings[`${channel}Volume`]/100,now,.012);
+  }
+
+  private refresh(): void {
+    if (this.quiet || this.ctx?.state !== 'running') return;
+    this.tracks?.update(this.scene,!!this.settings.musicVolume,!!this.settings.ambientVolume);
+  }
+
   private readonly wake = (): void => {
-    if (this.isMuted || this.failed || document.hidden || navigator.userActivation?.hasBeenActive === false) return;
+    if (this.quiet || this.failed || navigator.userActivation?.hasBeenActive === false) return;
     if (!this.ctx) {
       try {
         this.open();
-      } catch (err) {
-        // 浏览器不支持或者不让用：以后不再尝试，游戏照常。
+      } catch {
         this.failed = true;
-        console.warn('无法播放声音。', err);
         return;
       }
     }
-    // resting：刚让设备歇下，它的状态可能还没来得及变，这时也要恢复，不然等它真的停了就没人叫醒了。
     if (this.ctx && (this.ctx.state !== 'running' || this.resting)) {
       this.resting = false;
-      void this.ctx.resume().catch(() => {});
+      void this.ctx.resume().then(this.onState).catch(() => {});
     }
+  };
+
+  private readonly onState = (): void => {
+    if (this.ctx?.state !== 'running' || this.quiet) {
+      this.stopPlayback();
+      return;
+    }
+    for (const bank of ['sfx','events'] as const) {
+      if (this.banks.has(bank) || this.requests.has(bank)) continue;
+      const request = new AbortController();
+      this.requests.set(bank,request);
+      void loadAudio(bank,request.signal).then(buffer => {
+        if (!request.signal.aborted) this.banks.set(bank,buffer);
+      }).catch(() => { /* 保留对应短音的本地回退。 */ }).finally(() => {
+        if (this.requests.get(bank) === request) this.requests.delete(bank);
+      });
+    }
+    this.refresh();
   };
 
   private open(): void {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
-    // 很多声音同时响的时候压一下，不让它们加起来爆音。
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -10;
     limiter.knee.value = 6;
     limiter.ratio.value = 6;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.15;
+    limiter.attack.value = .003;
+    limiter.release.value = .15;
     limiter.connect(ctx.destination);
-    const master = ctx.createGain();
-    master.gain.value = MASTER_VOLUME * this.volume / 100;
-    master.connect(limiter);
+    this.master = ctx.createGain();
+    this.master.connect(limiter);
     this.ctx = ctx;
-    this.master = master;
-    this.renderFrom(ctx, 0);
+    this.buses = { music:ctx.createGain(), combat:ctx.createGain(), ui:ctx.createGain(), ambient:ctx.createGain() };
+    for (const node of Object.values(this.buses)) node.connect(this.master);
+    this.mix();
+    this.tracks = new AudioTracks(ctx,this.buses);
+    ctx.onstatechange = this.onState;
+    this.onState();
+    this.renderFrom(ctx,0);
   }
 
-  /**
-   * 把声效的波形一个一个算出来，每算完一个让出一次，不让页面卡住。
-   * 设备是在登录页上第一次点击或按键时打开的，等进了世界早就算完了；还没算好的声音先不响。
-   */
   private renderFrom(ctx: AudioContext, index: number): void {
     if (index >= SOUND_IDS.length) return;
     const id = SOUND_IDS[index];
-    const samples = renderSound(id, ctx.sampleRate);
-    const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-    buffer.copyToChannel(samples, 0);
-    this.buffers.set(id, buffer);
-    setTimeout(() => this.renderFrom(ctx, index + 1), 0);
+    const samples = renderSound(id,24000);
+    const buffer = ctx.createBuffer(1,samples.length,24000);
+    buffer.copyToChannel(samples,0);
+    this.buffers.set(id,buffer);
+    setTimeout(() => this.renderFrom(ctx,index+1),0);
   }
 
-  /** 停掉正在响的声音并让设备歇着。不停掉的话，它们会在恢复的时候接着响完。 */
+  private stopClips(): void {
+    for (const source of this.playing.keys()) source.stop();
+    this.playing.clear();
+    this.event = undefined;
+    this.throttle = new SoundThrottle();
+  }
+
+  private stopPlayback(): void {
+    this.stopClips();
+    this.tracks?.stop();
+    for (const request of this.requests.values()) request.abort();
+    this.requests.clear();
+  }
+
   private silence(): void {
-    for (const source of this.playing) {
-      try {
-        source.stop();
-      } catch {
-        // 已经停了。
-      }
-    }
-    if (this.ctx && this.ctx.state === 'running') {
+    this.stopPlayback();
+    if (this.ctx) {
       this.resting = true;
       void this.ctx.suspend().catch(() => {});
     }

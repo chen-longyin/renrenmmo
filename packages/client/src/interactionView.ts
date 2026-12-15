@@ -1,6 +1,6 @@
 import { CampEffects } from './campEffects';
 import { chestOpened } from './interactionFeedback';
-import type { SoundId } from './synth';
+import type { Cue } from './valleyAudio';
 import { EnhancePanel } from './enhancePanel';
 import type { ForgePhase } from './enhancePanel';
 import * as THREE from 'three';
@@ -96,7 +96,6 @@ export class InteractionView {
   private noticeUntil = 0;
   private readonly bulletin = document.createElement('aside');
   private readonly bulletinTimers = new Set<number>();
-  private nextFireSound = 0;
   private attempt: { index: number; item: ItemId; target: number; object: WorldObject } | null = null;
   private forgePhase: ForgePhase = 'idle';
   private forgeEligible = false;
@@ -112,7 +111,7 @@ export class InteractionView {
     private readonly reflections: WorldReflections,
     private readonly send: (msg: ClientMsg) => void,
     private readonly move: (x: number, z: number) => void,
-    private readonly cue: (sound: SoundId, object: WorldObject) => void = () => {},
+    private readonly cue: (sound: Cue, object: WorldObject) => void = () => {},
   ) {
     this.effects = new CampEffects(scene, map.sites?.objects ?? []);
     this.forgePanel = new EnhancePanel(hud.itemTooltip);
@@ -437,9 +436,10 @@ export class InteractionView {
       this.forgePanel.feedback(`强化成功：${name} 提升到 +${result.to}。`, true);
       if (!this.forgePanel.open) this.notify(`强化成功：${name} +${result.to}`, item);
     } else if (result.downgraded) {
-      if (object) this.cue('forge', object);
+      if (object) this.cue('forgeDown', object);
       this.forgePanel.feedback(`强化失败：${name} 降到 +${result.to}，装备没有破碎。`, false);
     } else {
+      if (object) this.cue('forgeHold', object);
       this.forgePanel.feedback(`强化失败：${name} 保持 +${result.to}，装备没有破碎。`, false);
     }
     this.syncForge();
@@ -478,7 +478,7 @@ export class InteractionView {
     const object = this.selected?.kind === 'forge' ? this.selected : undefined;
     // 声效和火花跟随已确认的候选，不跟随请求。
     if (this.offer && object) {
-      this.cue('forge', object);
+      this.cue('rune', object);
       this.effects.forge(object);
     }
     this.syncForge();
@@ -589,15 +589,6 @@ export class InteractionView {
   ): void {
     this.effects.update(x, z, dt, reduced);
     if (performance.now() >= this.noticeUntil) this.notice.hidden = true;
-    if (performance.now() >= this.nextFireSound && document.visibilityState === 'visible') {
-      const fire = this.targets
-        .filter((t) => t.object.kind === 'campfire')
-        .sort(
-          (a, b) => Math.hypot(a.object.x - x, a.object.z - z) - Math.hypot(b.object.x - x, b.object.z - z),
-        )[0];
-      if (fire && Math.hypot(fire.object.x - x, fire.object.z - z) < 12) this.cue('campfire', fire.object);
-      this.nextFireSound = performance.now() + 1500;
-    }
     for (const t of this.targets) {
       const near = Math.hypot(t.object.x - x, t.object.z - z) < 48;
       // 远处同样可见箱盖。仅名称和点选限距，开合完成后无需再推进混合器。

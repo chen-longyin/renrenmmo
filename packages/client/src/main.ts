@@ -44,6 +44,14 @@ let settings = loadSettings();
 // 声音从登录页就准备着：浏览器要等用户点过、按过键才让出声，登录的那一下正好算数。
 const sound = new SoundPlayer(settings);
 hud.setSettings(settings);
+const loginSound = document.querySelector<HTMLButtonElement>('#login-sound')!;
+function updateLoginSound(): void {
+  loginSound.setAttribute('aria-pressed', String(!settings.muted));
+  loginSound.title = settings.muted ? '打开声音' : '关掉声音';
+  loginSound.hidden = false;
+}
+updateLoginSound();
+loginSound.onclick = () => changeSettings({ muted: !settings.muted });
 hud.onToggleSound = () => changeSettings({ muted: !settings.muted });
 menu.onChange = changeSettings;
 menu.onLogout = switchAccount;
@@ -75,6 +83,7 @@ function changeSettings(change: Partial<GameSettings>): void {
 function applySettings(next: GameSettings): void {
   settings = next;
   sound.setSettings(settings);
+  updateLoginSound();
   hud.setSettings(settings);
   game?.setQuality(settings.quality);
   game?.setAutoAttack(settings.autoAttack);

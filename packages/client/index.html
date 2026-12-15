@@ -77,11 +77,7 @@
         <section id="menu-system" role="tabpanel" aria-labelledby="menu-system-tab" hidden>
           <div class="menu-pref">
             <label class="menu-toggle">静音<input type="checkbox" name="muted" /></label>
-            <div class="menu-volume">
-              <label for="menu-volume">总音量</label>
-              <input id="menu-volume" type="range" name="volume" min="0" max="100" step="1" />
-              <output for="menu-volume"></output>
-            </div>
+            <div id="audio-levels" role="group" aria-label="音量调节"></div>
             <div class="menu-camera" role="group" aria-labelledby="menu-camera-label">
               <span id="menu-camera-label">镜头</span>
               <div class="menu-camera-actions">
@@ -159,6 +155,10 @@
       </div>
     </dialog>
     <div id="overlay">
+      <button type="button" id="login-sound" aria-label="游戏声音" aria-pressed="true" hidden>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#sound"></use></svg>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#mute"></use></svg>
+      </button>
       <div class="login-shell">
         <header class="auth-brand">
           <svg class="auth-emblem" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
@@ -228,7 +228,7 @@
               <dt>镜头</dt>
               <dd>电脑版按住中键，或按住 Alt 再用右键拖动，可左右旋转 360° 并上下调整俯角；双击中键或快速按两下 Alt 可平滑回正。滚轮或双指捏合调远近，系统设置也可调整镜头。</dd>
               <dt>背包与聊天</dt>
-              <dd>数字键 1–0 使用十格快捷栏，B 打开背包，M 切换音效。拖动快捷格可换位，恢复用品可从背包拖到快捷栏；右键快捷格或点「快捷栏」设置技能和用品，触屏也可在背包详情中选「放入快捷栏」。鼠标悬停物品查看属性，右键打开快捷操作；背包拖动整格换位，触屏用「调整位置」。按 Enter 或点「聊天」输入，回车发送，空行回车收起，Esc 保留草稿返回游戏。附近发言显示头顶气泡，点玩家名字或目标头像可跨阵营私聊；「系统」频道只读，可单独回看公告。</dd>
+              <dd>数字键 1–0 使用十格快捷栏，B 打开背包，M 打开世界地图，点击动作栏的「音效」切换全部声音。拖动快捷格可换位，恢复用品可从背包拖到快捷栏；右键快捷格或点「快捷栏」设置技能和用品，触屏也可在背包详情中选「放入快捷栏」。鼠标悬停物品查看属性，右键打开快捷操作；背包拖动整格换位，触屏用「调整位置」。按 Enter 或点「聊天」输入，回车发送，空行回车收起，Esc 保留草稿返回游戏。附近发言显示头顶气泡，点玩家名字或目标头像可跨阵营私聊；「系统」频道只读，可单独回看公告。</dd>
             </dl>
           </details>
         </form>

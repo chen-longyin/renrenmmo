@@ -29,6 +29,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
   '.glb': 'model/gltf-binary',
   '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
@@ -41,7 +42,7 @@ const HASHED_PREFIX = '/assets/';
 /**
  * 把构建好的客户端（packages/client/dist）整个读进内存。
  *
- * 文件只有几个、加起来一两兆，启动时读一次就够了。请求来了直接按路径查表，
+ * 音乐分段与其他资源共用哈希缓存，已编码文件不再 gzip。请求来了直接按路径查表，
  * 不会根据请求去拼文件系统路径，所以不存在用 `..` 读到目录外面的问题。
  */
 export function loadStaticFiles(dir: string): StaticFiles {

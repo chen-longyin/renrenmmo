@@ -994,6 +994,10 @@ export class EntityView {
     return this.weapon !== null;
   }
 
+  get twoHandedMelee(): boolean { return motionStyle(this.equipment) === 'two-hand'; }
+
+  get footAudioReady(): boolean { return this.contacts?.available ?? false; }
+
   get weaponKind(): WeaponKind | undefined {
     return this.weapon ? ITEMS[this.weapon].weapon?.kind : undefined;
   }

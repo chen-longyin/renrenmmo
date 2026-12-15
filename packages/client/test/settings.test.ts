@@ -10,12 +10,23 @@ function storage() {
 }
 
 describe('本机游戏设置', () => {
+  it('保留旧主音量，音乐、战斗、环境与界面四路独立校验及保存', () => {
+    const local = storage();
+    local.setItem('mmo25d.settings', '{"muted":true,"volume":22,"uiVolume":"false"}');
+    expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, volume: 22, muted: true });
+    saveSettings({ musicVolume: 12.7, ambientVolume: -1, combatVolume: 101 }, local);
+    saveSettings({ muted: false }, local);
+    expect(loadSettings(local)).toMatchObject({
+      muted: false, volume: 22, musicVolume: 13, combatVolume: 100, ambientVolume: 0, uiVolume: 60,
+    });
+  });
+
   it('沿用旧静音偏好，新设置与恢复默认都能跨登录保存', () => {
     const local = storage();
     local.setItem('mmo25d.muted', '1');
     local.setItem('mmo25d.session', '登录状态');
     expect(loadSettings(local)).toEqual({ ...DEFAULT_SETTINGS, muted: true });
-    const settings = { combatFeedback: false, muted: false, volume: 24, quality: 'low', hudScale: 115, showStats: false, autoAttack: false, spaceAction: 'jump', controlMode: 'mouse' } as const;
+    const settings = { ...DEFAULT_SETTINGS, combatFeedback: false, muted: false, volume: 24, quality: 'low', hudScale: 115, showStats: false, autoAttack: false, spaceAction: 'jump', controlMode: 'mouse' } as const;
     saveSettings(settings, local);
     expect(loadSettings(local)).toEqual(settings);
     saveSettings(DEFAULT_SETTINGS, local);
