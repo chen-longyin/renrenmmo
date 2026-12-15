@@ -2,8 +2,8 @@ import { mulberry32 } from '@mmo/shared';
 import cues from './assets/audio/cues.json';
 
 /**
- * 近战沿用原版合成声。其他短音在采样不可用时也可以用这里的本地声音。
- * 近战配方来自素材库的 foley.json，保留前四个编号以复现原版噪声种子。
+ * 近战与金币沿用原版合成声。其他短音在采样不可用时也可以用这里的本地声音。
+ * 配方来自素材库的 foley.json，保留声音编号以复现原版噪声种子。
  * 这个文件只做计算、不碰浏览器的音频接口，所以能直接单测；播放在 sound.ts。
  */
 export const SOUND_IDS = [
@@ -120,6 +120,7 @@ function mechanismClick(at: number, hz: number, gain: number): Layer[] {
   ];
 }
 
+const { coin, ...melee } = cues.foley.layers;
 const RECIPES: Record<SoundId, Layer[]> = {
   spellCast: [
     { type: 'sine', from: 420, to: 890, duration: .283, attack: .018, decay: .095, gain: .65 },
@@ -172,7 +173,7 @@ const RECIPES: Record<SoundId, Layer[]> = {
     { type: 'noise', pass: 'low', from: 950, duration: 1.13, attack: .14, decay: .55, gain: .12 },
     ...[.17, .43, .81].map(at => ({ type: 'noise' as const, pass: 'high' as const, from: 2600, at, duration: .035, attack: .002, decay: .009, gain: .05 })),
   ],
-  ...cues.foley.layers as Record<keyof typeof cues.foley.layers, Layer[]>,
+  ...melee as Record<keyof typeof melee, Layer[]>,
   // 图集还未就绪时，怪物和其他玩家只响一声低沉的落地声。
   monsterDeath: cues.foley.falls.fallback as Layer[],
   // 本人倒下专用的四个下行音。
@@ -188,7 +189,7 @@ const RECIPES: Record<SoundId, Layer[]> = {
     { type: 'noise', pass: 'high', from: 5000, duration: 0.5, attack: 0.2, decay: 0.15, gain: 0.05 },
   ],
   // 捡到金币：硬币落进钱袋，磕了两下。第一下短，第二下高一些、余音长一些。
-  coin: [...clink(0, 2640, 0.05, 0.7), ...clink(0.075, 3520, 0.11, 1)],
+  coin: coin.flatMap(({ at, hz, ring, gain }) => clink(at, hz, ring, gain)),
   // 捡到别的东西：往上滑的一声“啵”。
   pickup: [
     { type: 'sine', from: 420, to: 880, duration: 0.11, attack: 0.005, decay: 0.06, gain: 0.8 },

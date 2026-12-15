@@ -32,8 +32,6 @@ const MIX: Record<SoundId, { gain: number; jitter: number }> = {
   monsterDeath: FALLS.monster,
   playerDeath: { gain: 0.6, jitter: 0 },
   respawn: { gain: 0.5, jitter: 0 },
-  // 金币的声音很短、很尖，同样的幅度听起来比一声长音轻得多，所以比别的捡东西的声音开得大。
-  coin: { gain: 0.7, jitter: 0.03 },
   pickup: { gain: 0.45, jitter: 0.03 },
   drink: { gain: 0.5, jitter: 0 },
   equip: { gain: 0.45, jitter: 0.03 },
@@ -407,7 +405,7 @@ export class SoundPlayer {
   private renderFrom(ctx: AudioContext, index: number): void {
     if (index >= SOUND_IDS.length) return;
     const id = SOUND_IDS[index];
-    // 近战的噪声和滤波按原版设备采样率计算，其他应急短音仍用 24 kHz。
+    // 近战和金币的噪声与滤波按原版设备采样率计算，其他应急短音仍用 24 kHz。
     const rate = id in cues.foley.layers ? ctx.sampleRate : 24000;
     const samples = renderSound(id, rate);
     const buffer = ctx.createBuffer(1, samples.length, rate);

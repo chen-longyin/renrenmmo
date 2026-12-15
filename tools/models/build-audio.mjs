@@ -15,8 +15,9 @@ const manifest = { sources: digest(fs.readFileSync(path.join(library, 'scripts/a
 const timeline = JSON.parse(fs.readFileSync(path.join(source, 'cues.json'), 'utf8'));
 if (!timeline.sfx || !timeline.events || !timeline.songs) throw Error('音频时间表不完整，请先在素材库完整制作一次');
 const foley = JSON.parse(fs.readFileSync(path.join(library, 'scripts/audio/foley.json'), 'utf8'));
-if (!foley.falls || !isDeepStrictEqual(timeline.foley, foley) || Object.keys(foley.layers).some(id => id in timeline.sfx))
-  throw Error('近战、脚步或倒地混音与素材库不一致，请先重建并校验音效');
+if (!foley.falls || !foley.layers?.coin || !foley.mix?.coin || !isDeepStrictEqual(timeline.foley, foley) ||
+    Object.keys(foley.layers).some(id => id in timeline.sfx))
+  throw Error('原版合成声、脚步或倒地混音与素材库不一致，请先重建并校验音效');
 for (const id of ['wolf', 'slime', 'mushroom', 'bull', 'ghost', 'skullGhost', 'demon', 'otherPlayer', 'ancientDragon']) {
   if (timeline.sfx[id+'Death']?.length !== (id === 'ancientDragon' ? 2 : 3))
     throw Error('倒地音效缺少变体 ' + id);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { emptyMap, REGEN_DELAY_MS, Terrain } from '@mmo/shared';
+import { emptyMap, readBag, REGEN_DELAY_MS, Terrain } from '@mmo/shared';
 import type { BossStatus, Village } from '@mmo/shared';
 import { Footprints } from '../src/footprints';
 import { Game } from '../src/game';
@@ -85,6 +85,22 @@ describe('七桥之声', () => {
       sampleFeet: (_, emit) => { for (const side of [-1, 1]) emit(3, 0, 0, side, true, 1, true); },
     }, []);
     expect(step).toHaveBeenCalledExactlyOnceWith(3, 0, true, true);
+  });
+
+  it('金币入袋只触发一段原版双响，首次同步、重复确认和取仓不响', () => {
+    const game: Game = Object.create(Game.prototype);
+    const play = vi.fn();
+    Object.assign(game, { sound: { play }, hud: { setInventory: vi.fn() } });
+    game['onInventory'](readBag({ gold: 4 }), {});
+    game['onInventory'](readBag({ gold: 9 }), {}, false, false, undefined, {}, {}, { item: 'gold', amount: 5 });
+    expect(play).not.toHaveBeenCalled();
+    game['onInventory'](readBag({ gold: 12 }), {});
+    game['onInventory'](readBag({ gold: 12 }), {});
+    expect(play).toHaveBeenCalledExactlyOnceWith('coin');
+    expect(channelFor('coin')).toBe('ui');
+    expect(cues.sfx).not.toHaveProperty('coin');
+    expect(cues.foley.layers.coin.map(c => [c.at, c.hz])).toEqual([[0, 2640], [.075, 3520]]);
+    expect(cues.foley.mix.coin).toEqual({ gain: .7, jitter: .03 });
   });
 
   it('原版近战按设备采样率合成，图集不覆盖，跑步音量与环境声分开配平', () => {
