@@ -35,6 +35,7 @@ export class AuthScreen {
   private readonly modeButtons: HTMLButtonElement[];
   private readonly reveals: HTMLButtonElement[];
   private readonly primary: HTMLButtonElement;
+  private primaryLabel = LABELS.login;
   private readonly secondary: HTMLButtonElement;
   private readonly reload: HTMLButtonElement;
   private readonly message: HTMLElement;
@@ -125,7 +126,7 @@ export class AuthScreen {
     this.reload.addEventListener('click', () => this.onReload?.());
   }
 
-  show(view: AuthView, options: { name?: string; message?: string; tone?: NoticeTone } = {}): void {
+  show(view: AuthView, options: { name?: string; message?: string; tone?: NoticeTone; reshaping?: boolean } = {}): void {
     this.view = view;
     this.overlay.hidden = false;
     this.overlay.dataset.view = view;
@@ -143,7 +144,9 @@ export class AuthScreen {
     const [title, description] = HEADINGS[view];
     this.title.textContent = title;
     this.description.textContent = description;
-    this.form.setAttribute('aria-label', credentialView ? view === 'login' ? '账号登录' : '注册账号' : view === 'creation' ? '创建角色' : title);
+    this.primaryLabel = options.reshaping ? '核对重塑信息' : LABELS[view];
+    const creationLabel = options.reshaping ? '角色重塑' : '创建角色';
+    this.form.setAttribute('aria-label', credentialView ? view === 'login' ? '账号登录' : '注册账号' : view === 'creation' ? creationLabel : title);
     for (const button of this.modeButtons) button.setAttribute('aria-pressed', String(button.dataset.authMode === view));
     this.clearPasswords();
     for (const field of Object.keys(this.inputs) as AuthField[]) this.setFieldError(field);
@@ -171,7 +174,7 @@ export class AuthScreen {
     this.form.setAttribute('aria-busy', String(value));
     this.primary.disabled = this.secondary.disabled = value;
     this.reload.disabled = !value || !allowReload;
-    this.primary.textContent = value ? '请稍候…' : LABELS[this.view];
+    this.primary.textContent = value ? '请稍候…' : this.primaryLabel;
     for (const [field, input] of Object.entries(this.inputs)) input.disabled = value || (field === 'confirmPassword' && this.view !== 'register');
     for (const button of [...this.modeButtons, ...this.reveals]) button.disabled = value;
     this.clearWait();

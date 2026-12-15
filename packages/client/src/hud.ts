@@ -347,6 +347,10 @@ export class Hud {
     this.setSoundOn(true);
     this.worldMap.element.id = 'world-map';
     this.worldMap.onClose = () => this.closeMap();
+    // 全图打开后，纸面、控件和四周遮罩的右键都落在 HUD 上。
+    el.addEventListener('contextmenu', event => {
+      if (this.worldMap.open) event.preventDefault();
+    });
     this.minimap.element.setAttribute('aria-keyshortcuts', 'M');
     this.minimap.element.setAttribute('aria-controls', 'world-map');
     this.minimap.element.addEventListener('click', event => {

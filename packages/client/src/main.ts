@@ -110,17 +110,21 @@ auth.onEnter = enterWorld;
 auth.onSwitchAccount = switchAccount;
 auth.onReload = () => location.reload();
 auth.onCreate = () => {
-  if (!creator || !connection || !creator.confirmChoice()) return;
-  setBusy(true, '正在确认角色…', true);
-  connection.send(creator.reshaping ? { t: 'confirmProfession', classId: creator.selection.classId! } : { t: 'chooseCharacter', ...creator.selection });
+  const editor = creator, net = connection;
+  if (!editor || !net) return;
+  editor.requestChoice(selection => {
+    if (connection !== net || auth.view !== 'creation' || auth.busy) return;
+    const sent = net.send(editor.reshaping ? { t: 'confirmProfession', classId: selection.classId! } : { t: 'chooseCharacter', ...selection });
+    if (sent) setBusy(true, '正在确认角色…', true);
+    else auth.setMessage('连接已断开，请重新进入游戏。', 'error');
+  });
 };
 
 // 静态表单保持禁用，所有提交处理器就绪后才允许输入与操作。
 show(session ? 'resume' : 'login');
 
-function show(next: AuthView, text?: string, tone: 'info' | 'error' = text ? 'error' : 'info'): void {
-  if (next !== 'creation' && !creationRoot.hidden) creator?.close();
-  if (next === 'creation') creator?.setBusy(false);
+function show(next: Exclude<AuthView, 'creation'>, text?: string, tone: 'info' | 'error' = text ? 'error' : 'info'): void {
+  if (!creationRoot.hidden) creator?.close();
   auth.show(next, { name: session?.name, message: text, tone });
 }
 
@@ -195,7 +199,7 @@ function enterWorld(): void {
       void import('./characterEditor').then(({ CharacterEditor }) => {
         if (connection !== net) return;
         creator ??= new CharacterEditor(creationRoot, characters);
-        show('creation');
+        auth.show('creation', { reshaping: !!msg.reshape });
         creator.open(session?.name ?? '冒险者', msg.reshape);
       }).catch((err: unknown) => {
         failStartup(err, '角色界面加载失败，请检查网络后重新进入。');

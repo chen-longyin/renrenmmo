@@ -157,6 +157,35 @@
         </section>
       </div>
     </dialog>
+    <dialog id="reshape-confirm" class="game-panel reshape-confirm" aria-labelledby="reshape-title" aria-describedby="reshape-identity reshape-info">
+      <header class="reshape-header">
+        <div class="reshape-emblem"></div>
+        <div>
+          <p id="reshape-identity"></p>
+          <h2 id="reshape-title">确认选择<span></span>？</h2>
+        </div>
+        <button type="button" class="panel-close" aria-label="关闭重塑确认">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#close"></use></svg>
+        </button>
+      </header>
+      <div class="reshape-body" id="reshape-info">
+        <p id="reshape-warning">
+          <svg class="ui-icon" viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#lock"></use></svg>
+          重塑仅限一次，确认后无法改选职业。
+        </p>
+        <dl id="reshape-counts">
+          <div><dt>调整装备</dt><dd><strong id="reshape-gear"></strong> 件</dd></div>
+          <div><dt>返还符文</dt><dd><strong id="reshape-runes"></strong> 枚</dd></div>
+          <div><dt>待领取</dt><dd><strong id="reshape-waiting"></strong> 件</dd></div>
+        </dl>
+        <p id="reshape-overflow" hidden>腾出行囊或符文袋空间后，重新登录即可领取。</p>
+        <p>保留角色等级、阵营、造型和装备强化等级。</p>
+      </div>
+      <footer class="reshape-actions">
+        <button type="button" class="menu-action" id="reshape-back" autofocus>返回修改</button>
+        <button type="button" class="menu-action primary" id="reshape-accept">确认重塑</button>
+      </footer>
+    </dialog>
     <div id="overlay">
       <button type="button" id="login-sound" aria-label="背景音乐" aria-pressed="true" hidden>
         <svg viewBox="0 0 32 32" aria-hidden="true"><use href="%BASE_URL%ui/icons.svg#sound"></use></svg>

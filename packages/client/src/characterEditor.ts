@@ -11,6 +11,8 @@ import { SkinPicker } from './skinPicker';
 import { GameSelect } from './gameSelect';
 import { DEFAULT_CREATION_SKIN_TONE, defaultCreationAppearance } from './characterCreationDefaults';
 
+const RESHAPE_CONFIRM_DELAY_MS = 500;
+
 const OATHS: Record<Faction, string> = {
   stonewatch: '我们守着山口，也守着身后的家园。',
   tidebound: '渡口连接群村，潮帆之下皆是同盟。',
@@ -45,16 +47,61 @@ export class CharacterEditor {
   private name = '';
   private readonly info = element('section', 'profession-card');
   private offer?: ReshapeOffer;
+  private readonly confirmation = document.querySelector<HTMLDialogElement>('#reshape-confirm')!;
+  private readonly accept = this.confirmation.querySelector<HTMLButtonElement>('#reshape-accept')!;
+  private enableConfirmTimer?: ReturnType<typeof setTimeout>;
   get reshaping(): boolean { return !!this.offer; }
 
-  confirmChoice(): boolean {
-    if (!this.offer) return true;
-    const role = this.selection.classId!;
-    const result = this.offer.roles[role];
-    return confirm(`确认将 ${this.name} 重塑为${CLASS_NAMES[role]}？\n涉及 ${result.changes.length} 件装备，返还 ${result.returned} 枚符文，${result.waiting} 件待领取。\n等级、阵营和强化保留，确认后无法再改选职业。`);
+  /** 确认期间仍会收到断线或新预览，提交时只认弹窗里展示的那次选择。 */
+  requestChoice(submit: (selection: CharacterProfile) => void): void {
+    const dialog = this.confirmation;
+    if (this.root.hidden || dialog.open || this.profession.disabled) return;
+    const selection = this.selection;
+    const offer = this.offer;
+    if (!offer) { submit(selection); return; }
+    const role = selection.classId!;
+    const result = offer.roles[role];
+    this.profession.close();
+    dialog.querySelector('.reshape-emblem')!.replaceChildren(factionCrest(offer.profile.faction));
+    dialog.querySelector('#reshape-identity')!.textContent = `${this.name} · ${FACTION_NAMES[offer.profile.faction]}`;
+    dialog.querySelector('#reshape-title span')!.textContent = CLASS_NAMES[role];
+    dialog.querySelector('#reshape-gear')!.textContent = String(result.changes.length);
+    dialog.querySelector('#reshape-runes')!.textContent = String(result.returned);
+    dialog.querySelector('#reshape-waiting')!.textContent = String(result.waiting);
+    dialog.querySelector<HTMLElement>('#reshape-overflow')!.hidden = !result.waiting;
+    // 防止打开面板的连点直接确认不可撤销的职业选择。返回和关闭始终可用。
+    this.accept.disabled = true;
+    // 禁用期间按住、启用后松手也会触发 click。键盘和辅助技术激活时 detail 为 0。
+    let pressedWhenEnabled = false;
+    this.accept.onpointerdown = () => { pressedWhenEnabled = !this.accept.disabled; };
+    this.accept.onclick = event => {
+      if (!dialog.open || this.accept.disabled) return;
+      if (event.detail > 0 && !pressedWhenEnabled) return;
+      this.dismissConfirmation();
+      if (this.offer === offer && this.profession.value === role) submit(selection);
+    };
+    dialog.showModal();
+    this.enableConfirmTimer = setTimeout(() => {
+      this.accept.disabled = false;
+    }, RESHAPE_CONFIRM_DELAY_MS);
+  }
+
+  private dismissConfirmation(): void {
+    clearTimeout(this.enableConfirmTimer);
+    this.accept.onpointerdown = null;
+    this.accept.onclick = null;
+    if (this.confirmation.open) this.confirmation.close();
   }
 
   constructor(private readonly root: HTMLElement, private readonly assets: CharacterAssets) {
+    const cancel = () => this.dismissConfirmation();
+    this.confirmation.querySelector<HTMLButtonElement>('#reshape-back')!.onclick = cancel;
+    this.confirmation.querySelector<HTMLButtonElement>('.panel-close')!.onclick = cancel;
+    this.confirmation.oncancel = cancel;
+    this.confirmation.onkeydown = event => {
+      event.stopPropagation();
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    };
     const heading = element('h2');
     heading.textContent = '创建角色';
     const factions = element('div', 'avatar-factions');
@@ -114,6 +161,7 @@ export class CharacterEditor {
   }
 
   open(name: string, offer?: ReshapeOffer): void {
+    this.dismissConfirmation();
     this.offer = offer;
     this.root.classList.toggle('reshaping', !!offer);
     this.root.querySelector('.avatar-note')!.textContent = offer
@@ -137,6 +185,7 @@ export class CharacterEditor {
   }
 
   close(): void {
+    this.dismissConfirmation();
     for (const control of [this.profession, this.model, this.body, this.hair]) control.close();
     this.root.hidden = true;
     this.preview.hide();
