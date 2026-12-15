@@ -6,7 +6,8 @@ import type { Player } from '../src/entity';
 import { World } from '../src/world';
 import type { WorldPersistence } from '../src/world';
 
-function setup(persistence?: WorldPersistence) {
+function setup(persistence?: WorldPersistence, attacker: 'archer' | 'adventurer' = 'adventurer',
+  weapon: 'pistol_1' | 'mage_pistol_7' | 'bow_7' = 'pistol_1') {
   const map = emptyMap(256);
   map.blocked[80 * map.size + 81] = 1;
   const world = new World(map, () => .99, persistence);
@@ -14,7 +15,8 @@ function setup(persistence?: WorldPersistence) {
   const add = (name: string, faction: Faction = 'stonewatch', x = 50.5, hp = 100, items: Inventory = {}) => {
     const messages: ServerMsg[] = [];
     const id = world.join(name, { send: m => messages.push(m) }, 0, { x, z: 50.5 }, hp, items, null,
-      { characterId: players.size + 1, faction, appearance: defaultAppearance('male'), xp: MAX_TOTAL_XP });
+      { characterId: players.size + 1, faction, classId: name === '甲' ? attacker : 'adventurer',
+        equipment: name === '甲' && attacker === 'archer' ? { mainHand: weapon } : {}, appearance: defaultAppearance('male'), xp: MAX_TOTAL_XP });
     return { id, p: players.get(id)!, messages };
   };
   const a = add('甲', 'stonewatch', 50.5, 100, { gold: 1000, potion: 10, battle_sigil: 20, sword: 1 });
@@ -36,6 +38,37 @@ function lastError(messages: ServerMsg[]) { return messages.filter(m => m.t === 
 function endState(states: DuelState[]) { return states.at(-1); }
 
 describe('同阵营单挑', () => {
+  it.each(['mage_pistol_7', 'pistol_1', 'bow_7'] as const)('切磋制胜一击在恢复血量前结算 %s 的专注与星火', weapon => {
+    const { world, a, b, begin, states } = setup(undefined, 'archer', weapon);
+    begin();
+    a.p.focus = 10;
+    a.p.firearm.rounds = 8;
+    if (weapon === 'mage_pistol_7') Object.assign(a.p.firearm, { charge: 2, chargeUntil: 3000 });
+    b.p.hp = 10;
+    world.setTarget(a.id, b.id, 1, false, true);
+    world.attackInput(a.id, true, 100);
+    expect(endState(states())).toMatchObject({ phase: 'ended', result: 'win' });
+    expect(b.p.hp).toBe(80);
+    expect(a.p.focus).toBe(16);
+    expect(a.p.firearm.charge).toBe(weapon === 'mage_pistol_7' ? 3 : 0);
+    if (weapon === 'mage_pistol_7') expect(a.p.firearm.chargeUntil).toBe(8100);
+  });
+
+  it('对手护盾全额吸收时消耗弹药，不恢复专注或叠加星火', () => {
+    const { world, a, b, begin } = setup(undefined, 'archer', 'mage_pistol_7');
+    begin();
+    a.p.focus = 10;
+    a.p.firearm.rounds = 8;
+    b.p.shieldUntil = 5000;
+    b.p.shieldAmount = 1000;
+    world.setTarget(a.id, b.id, 1, false, true);
+    world.attackInput(a.id, true, 100);
+    expect(b.p.shieldAmount).toBeLessThan(1000);
+    expect(b.p.hp).toBe(80);
+    expect(a.p.focus).toBe(10);
+    expect(a.p.firearm).toMatchObject({ rounds: 7, charge: 0 });
+  });
+
   it('未同意时免伤，只有收件人能接受，开始后双方均能选择对方', () => {
     const { world, a, b, invite, states } = setup();
     expect(world.setTarget(a.id, b.id, 1)).toBe(false);
@@ -157,12 +190,14 @@ describe('同阵营单挑', () => {
     expect(endState(s.states())).toMatchObject({ reason: 'surrender', result: 'loss' });
   });
 
-  it('手枪、破甲与震退沿用弹药、护甲和技能消耗，结束后不再震退友方', () => {
-    const s = setup(); s.begin(); s.world.setTarget(s.a.id, s.b.id);
-    s.a.p.equipment = s.a.p.publishedEquipment = { mainHand: 'pistol_1' }; s.a.p.firearm.rounds = 8;
+  it('游侠在单挑中射击也消耗弹药', () => {
+    const s = setup(undefined, 'archer'); s.begin(); s.world.setTarget(s.a.id, s.b.id);
+    s.a.p.firearm.rounds = 8;
     s.world.tick(0);
     expect(s.a.p.firearm.rounds).toBe(7); expect(s.b.p.hp).toBeLessThan(80);
-    s.a.p.equipment = s.a.p.publishedEquipment = {}; s.a.p.nextAttackAt = 0;
+  });
+  it('战士破甲与震退沿用护甲和技能消耗，结束后不再震退友方', () => {
+    const s = setup(); s.begin(); s.world.setTarget(s.a.id, s.b.id);
     expect(s.world.useSkill(s.a.id, 'armorBreak', 100)).toBe(true);
     s.world.tick(100);
     expect(s.b.p.brokenArmorUntil).toBeGreaterThan(100);

@@ -83,7 +83,7 @@ export type StoryRequest =
   | { t: 'storyClaim'; chapter: number };
 export type StoryErrorReason = 'bagFull' | 'unavailable' | 'moving' | 'outOfRange' | 'notReady';
 export const STORY_ERRORS: Record<StoryErrorReason, string> = {
-  bagFull: '请先留出一个背包空格，导师需要交给你练习手枪。',
+  bagFull: '请为导师发放的初始装备留出背包空格，骑士需要两格，其他职业需要一格。',
   unavailable: '当前无法进行这项剧情操作，请查看最新任务进度。', moving: '请站定后再操作。',
   outOfRange: '请走到对应地点附近，并确认中间没有障碍。', notReady: '请先完成本章的接令、讨伐与调查目标。',
 };

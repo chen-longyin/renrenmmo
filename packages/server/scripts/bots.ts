@@ -82,7 +82,8 @@ const FIGHT = !values.peaceful;
 if ((values.pistols || values.mages || values.professions) && !process.send) throw new Error('职业测试装备仅允许使用独立容量测试服创建。');
 function botClass(index: number) {
   if (values.professions) return (['adventurer', 'knight', 'mage', 'archer'] as const)[Math.floor(index / 2) % 4]!;
-  if (values.pistols && Math.floor(index / 2) % 2 === 0 || values.mages && index % 2 === 0) return 'mage';
+  if (values.pistols && Math.floor(index / 2) % 2 === 0) return 'archer';
+  if (values.mages && index % 2 === 0) return 'mage';
   return 'adventurer';
 }
 const fixtureWaiters = new Map<string, () => void>();
@@ -144,7 +145,8 @@ async function obtainToken(index: number): Promise<string> {
         clearTimeout(timeout); fixtureWaiters.delete(body.username); resolve();
       });
     }) : Promise.resolve();
-    process.send?.({ registered: body.username, role: botClass(index), pistol: values.mages ? index % 2 === 0 : Math.floor(index / 2) % 2 === 0, mage: values.mages && index % 2 === 0 });
+    const role = botClass(index);
+    process.send?.({ registered: body.username, role, pistol: values.pistols && role === 'archer', mage: values.mages && role === 'mage' });
     await prepared;
   }
   if (res.status === 409) res = await postAuth('login', body);
@@ -249,6 +251,7 @@ class Bot {
   sells = 0;
   private nextPotionAt = 0;
   private nextEquipAt = 0;
+  private equipSeq = 0;
   private nextShopAt = 0;
   private lootId = 0;
   private lootSince = 0;
@@ -520,7 +523,7 @@ class Bot {
     const item = this.slots[index]?.item;
     if (!item) return;
     this.nextEquipAt = now + 1000;
-    this.send({ t: 'equip', item, index });
+    this.send({ t: 'equip', item, index, requestId: ++this.equipSeq });
   }
 
   /**
@@ -644,10 +647,10 @@ class Bot {
       return false;
     }
     if (!this.mage && pistol && this.reloading && !this.moving) return true;
-    const profile = attackProfile(gear);
+    const profile = attackProfile(gear, values.professions ? 30 : 1);
     if (finder?.lineOfSight(this.x, this.z, target.x, target.z) &&
       Math.hypot(target.x - this.x, target.z - this.z) <= (this.moving ? profile.stopRange : profile.holdRange)) {
-      // 够近了：还在走就停下，服务端只在站定时结算攻击。
+      // 够近就停下，避免移动射击的伤害折扣。
       this.chaseTo = null;
       if (values.professions && !this.mage && now >= this.nextSpellAt) {
         const role = botClass(this.index);

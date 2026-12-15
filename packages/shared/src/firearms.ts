@@ -8,3 +8,9 @@ export interface FirearmState {
   /** 最后一层星火何时熄灭，使用服务器时钟；没有星火时省略。 */
   chargeUntil?: number | null;
 }
+
+/** 以已确认的装填状态为准，倒计时结束后仍需等服务端补齐弹药。 */
+export function firearmProblem(state: FirearmState): 'reloading' | 'ammo' | undefined {
+  if (state.reloadUntil !== null) return 'reloading';
+  if (state.rounds <= 0) return 'ammo';
+}

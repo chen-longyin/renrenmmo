@@ -6,7 +6,7 @@ import type { EffectTextureLoader } from './skillParticles';
 import type { SkillActor } from './skillEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
 
-type SpellVisual = import('@mmo/shared').SkillId | 'star' | 'arrow';
+type SpellVisual = import('@mmo/shared').SkillId | 'star' | 'arrow' | 'bulletRain';
 interface SpellActor extends SkillActor {
   staffTip?(out: THREE.Vector3): boolean;
   staffGuide?(out: THREE.Vector3): boolean;
@@ -34,7 +34,7 @@ export class MageEffects {
     const burst = this.releases.find(b => b.until <= now) ?? this.releases.reduce((a, b) => a.until < b.until ? a : b);
     const pendingTip = staff && (skill === 'star' || skill === 'fireBolt' || skill === 'frostBolt');
     const at = pendingTip ? now + STAFF_RELEASE_MS : now;
-    Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + (skill === 'arrowRain' ? 3100 : skill === 'whirlwind' ? 1500 : skill === 'starfall' ? 900 : skill === 'arcaneBurst' ? 700 : 450) });
+    Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + (skill === 'arrowRain' || skill === 'bulletRain' ? 3100 : skill === 'whirlwind' ? 1500 : skill === 'starfall' ? 900 : skill === 'arcaneBurst' ? 700 : 450) });
     burst.from.set(from.x, 1.2, from.z); burst.to.set(to.x, skill === 'arcaneBurst' ? .12 : 1.1, to.z);
   }
   remove(id: number): void { this.actors.delete(id); for (const b of this.releases) if (b.owner === id) b.until = 0; }
@@ -85,9 +85,9 @@ export class MageEffects {
       if (++count > (low ? 10 : 24)) continue;
       const t = Math.max(0, (now - b.at) / (b.until - b.at));
       const color = b.skill === 'fireBolt' ? 0xff923e : b.skill === 'frostBolt' ? 0x80ddff : b.skill === 'star' ? 0xffe49a : 0xbf96ff;
-      if (b.skill === 'starfall' || b.skill === 'arrowRain') {
+      if (b.skill === 'starfall' || b.skill === 'arrowRain' || b.skill === 'bulletRain') {
         const star = b.skill === 'starfall', radius = star ? 5 : 4;
-        const tint = star ? 0xb3a0ff : 0x75efbd;
+        const tint = star ? 0xb3a0ff : b.skill === 'bulletRain' ? 0xffb95c : 0x75efbd;
         this.point.copy(b.to).setY(.09);
         this.batch.quad('magic_02', this.point, radius * 2, radius * 2, tint, .6 * Math.min(1, (1-t)*6), t * 1.5, true);
         for (let i = 0; i < (low ? 6 : 16); ++i) {

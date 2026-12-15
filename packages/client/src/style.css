@@ -2616,6 +2616,8 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 .hud-firearm[hidden] { display: none; }
 .hud-ammunition { min-width: 140px; min-height: var(--firearm-row-height); display: grid; align-content: center; gap: 2px; }
+.hud-ammo-counters { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hud-spark-label { margin-left: auto; color: #e1b8ff; font-size: 11px; }
 .hud-ammo { font-size: 13px; line-height: 16px; color: #f4d590; font-variant-numeric: tabular-nums; }
 .hud-reload-hint { font-size: 11px; line-height: 14px; color: #c8c1a9; white-space: nowrap; }
 .hud-reload-progress { height: 3px; overflow: hidden; background: #080d08; }

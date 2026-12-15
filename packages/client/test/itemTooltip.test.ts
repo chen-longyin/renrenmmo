@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { itemNote } from '../src/ui';
 import { buildItemTooltip, equipmentPreview, equipmentSlotTooltipRequest } from '../src/itemTooltip';
 
 describe('物品属性提示数据', () => {
@@ -14,16 +15,35 @@ describe('物品属性提示数据', () => {
     expect(mage.comparisons.find(row => row.label === '减伤')?.after).toBe('13%');
   });
 
-  it('同款只看背包详情，人物仍保留已穿戴的强化与符文', () => {
-    const gear = { mainHand: 'blade_5', offHand: 'shield_3' } as const;
-    const enhances = { mainHand: 8, offHand: 7 };
+  it('同款强化和符文都一致时只查看详情，任一不同则按实际格子试穿', () => {
+    const gear = { mainHand: 'mage_staff_7' } as const;
+    const enhances = { mainHand: 8 };
     const affixes = { mainHand: [{ kind: 'critRate', tier: 2 } as const] };
-    const view = equipmentPreview(gear, affixes, enhances, { item: 'blade_5' });
-    expect(view).toEqual({ equipment: gear, affixes, enhances, slot: undefined });
-    expect(equipmentSlotTooltipRequest('mainHand', gear, 'blade_5', affixes, [], enhances, 0))
-      .toEqual({ item: 'blade_5', equipped: true, affixes: affixes.mainHand, enhance: 8 });
-    expect(buildItemTooltip({ item: 'blade_5' }, gear, 20, affixes, enhances))
-      .toMatchObject({ name: '霜星之刃', status: '已装备同款', comparisons: [] });
+    const same = { item: gear.mainHand, enhance: 8, affixes: affixes.mainHand };
+    expect(equipmentPreview(gear, affixes, enhances, same)).toEqual({ equipment: gear, affixes, enhances, slot: undefined });
+    expect(buildItemTooltip(same, gear, 30, affixes, enhances, 'mage'))
+      .toMatchObject({ status: '已装备同款', comparisons: [] });
+    const better = { ...same, enhance: 10 };
+    const model = buildItemTooltip(better, gear, 30, affixes, enhances, 'mage');
+    expect(model.comparisons.find(row => row.label === '法术伤害')?.tone).toBe('good');
+    const plain = equipmentPreview(gear, affixes, enhances, { item: gear.mainHand, enhance: 8 });
+    expect(plain.slot).toBe('mainHand');
+    expect(plain.affixes).toEqual({});
+    expect(equipmentSlotTooltipRequest('mainHand', gear, gear.mainHand, affixes, [], enhances, 0))
+      .toEqual({ item: gear.mainHand, equipped: false });
+    expect(affixes.mainHand).toEqual([{ kind: 'critRate', tier: 2 }]);
+    expect(enhances.mainHand).toBe(8);
+  });
+
+  it('背包、商店的射程说明和悬浮属性在鹰眼解锁前后相同', () => {
+    for (const item of ['pistol_1', 'apprentice_pistol', 'bow_1', 'mage_staff_1'] as const) {
+      for (const level of [19, 20, 30]) {
+        const range = buildItemTooltip({ item }, {}, level, {}, {}, 'archer').stats.find(row => row.label === '射程')!;
+        expect(itemNote(item, 0, level, 'archer')).toContain(`射程 ${range.value}`);
+        expect(range.value.includes('鹰眼')).toBe(level >= 20 && item !== 'mage_staff_1');
+      }
+    }
+    expect(itemNote('mage_pistol_7', 0, 30, 'mage')).not.toContain('鹰眼');
   });
 
   it('试穿只替换对应槽的强化与符文，双手装备清除副手预览，原始装备不变', () => {
@@ -47,10 +67,20 @@ describe('物品属性提示数据', () => {
     expect(affixes.offHand).toHaveLength(1);
   });
 
+  it('鹰眼只计入游侠可用武器的射程，魔铳强化不显示法师加成', () => {
+    const stats = buildItemTooltip({ item: 'mage_pistol_7', enhance: 10 }, {}, 30, {}, {}, 'archer').stats;
+    expect(stats).toContainEqual({ label: '射程', value: '11 米（含鹰眼）' });
+    expect(stats.find(s => s.label === '星火过载')?.value).toContain('+22%');
+    expect(stats.some(s => s.label === '法术伤害' || s.label === '法力回复')).toBe(false);
+    expect(buildItemTooltip({ item: 'bow_1' }, {}, 20, {}, {}, 'archer').stats)
+      .toContainEqual({ label: '射程', value: '13 米（含鹰眼）' });
+    expect(buildItemTooltip({ item: 'mage_staff_1' }, {}, 30, {}, {}, 'archer').stats)
+      .toContainEqual({ label: '射程', value: '12 米' });
+  });
   it('攻击间隔对比可以看出 50 毫秒的变化', () => {
-    const view = buildItemTooltip({ item: 'dragon_pistol' }, { mainHand: 'pistol_7' }, 30);
+    const view = buildItemTooltip({ item: 'pistol_7' }, { mainHand: 'pistol_6' }, 30);
     expect(view.comparisons.find(c => c.label === '攻击间隔')).toMatchObject({
-      before: '0.85秒', after: '0.8秒', delta: '-0.05秒', tone: 'good',
+      before: '0.8秒', after: '0.75秒', delta: '-0.05秒', tone: 'good',
     });
   });
   it('稀有与传奇武器明示附魔，传奇护甲只标品质和真实来源', () => {

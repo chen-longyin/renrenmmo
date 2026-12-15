@@ -37,15 +37,13 @@ export interface MageCast {
   /** 读条开始时的法力消耗与初星状态；客户端忽略，服务器完成时沿用。 */
   cost?: number;
   firstStar?: boolean;
-  /** 读条开始时已经集满星火；完成时消费并触发过载。 */
-  overcharge?: boolean;
 }
 
 export const CLASS_INFO = {
   adventurer: { hp: 1, attack: 1, armor: 1, speed: 1, threat: 1, symbol: '⚔', role: '近战爆发 · 锁甲', style: '双手剑、斧和锤。破甲后以重击和旋风斩制敌。', difficulty: '中等' },
   knight: { hp: 1.3, attack: .8, armor: 1.2, speed: .95, threat: 1.6, symbol: '♜', role: '团队守护 · 板甲', style: '单手剑、锤与盾牌。吸引怪物，保护受伤的队友。', difficulty: '中等' },
-  mage: { hp: .85, attack: 1, armor: .85, speed: 1, threat: 1, symbol: '✦', role: '元素爆发 · 布甲', style: '法杖、手枪和魔铳。组合冰火法术，预判敌人走位。', difficulty: '较高' },
-  archer: { hp: .85, attack: 1, armor: .85, speed: 1.08, threat: .85, symbol: '➶', role: '机动远攻 · 皮甲', style: '弓与箭袋。标记猎物，移动攻击，用后跃拉开距离。', difficulty: '较高' },
+  mage: { hp: .85, attack: 1, armor: .85, speed: 1, threat: 1, symbol: '✦', role: '元素爆发 · 布甲', style: '法杖与元素魔法。站定获得星穹共鸣，组合冰火法术。', difficulty: '较高' },
+  archer: { hp: .85, attack: 1, armor: .85, speed: 1.08, threat: .85, symbol: '➶', role: '机动远攻 · 皮甲', style: '弓、手枪和魔铳。标记猎物，移动射击，用后跃拉开距离。', difficulty: '较高' },
 } as const;
 
 export const PASSIVES = {
@@ -62,8 +60,8 @@ export const PASSIVES = {
     { name: '元素精通', level: 25, text: '法术暴击率提高 5%，法术暴击恢复 5 法力，每次施法最多一次。' },
   ],
   archer: [
-    { name: '鹰眼', level: 20, text: '弓的射程增加 1 米，暴击率提高 5%。' },
-    { name: '游击本能', level: 25, text: '移动时弓的伤害由 90% 提升至 100%。' },
+    { name: '鹰眼', level: 20, text: '弓、手枪和魔铳的射程增加 1 米，暴击率提高 5%。' },
+    { name: '游击本能', level: 25, text: '移动时弓伤害提高至 100%，手枪和魔铳提高至 90%。' },
   ],
 } as const;
 export const MAX_FOCUS = 100;

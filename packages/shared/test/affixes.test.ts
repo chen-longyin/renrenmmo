@@ -105,6 +105,22 @@ describe('词条随装备搬运', () => {
     expect(bag.slots[0]).toEqual({ item: 'blade_4', count: 1, affixes: [affix('critDamage', 3)] });
   });
 
+  it('同款同强化时只交换符文不同的那一格，完全相同则保持原状', () => {
+    const bag: Bag = { gold: 0, slots: [
+      { item: 'mage_staff_1', count: 1, enhance: 4, affixes: [affix('critRate')] },
+      { item: 'mage_staff_1', count: 1, enhance: 4, affixes: [affix('lifesteal')] },
+    ] };
+    const gear: Equipment = { mainHand: 'mage_staff_1' };
+    const affixes: AffixMap = { mainHand: [affix('critRate')] };
+    const enhance = { mainHand: 4 };
+    expect(equipFromBag(bag, gear, affixes, 'mage_staff_1', 0, enhance)).toBe(false);
+    expect(equipFromBag(bag, gear, affixes, 'mage_staff_1', 1, enhance)).toBe(true);
+    expect(affixes.mainHand).toEqual([affix('lifesteal')]);
+    expect(enhance.mainHand).toBe(4);
+    expect(bag.slots[0]).toEqual({ item: 'mage_staff_1', count: 1, enhance: 4, affixes: [affix('critRate')] });
+    expect(bag.slots[1]).toEqual(bag.slots[0]);
+  });
+
   it('手枪与盾互斥时，被替下的词条一起回背包', () => {
     const bag: Bag = { gold: 0, slots: [{ item: 'pistol_5', count: 1, affixes: [affix('critRate')] }, null] };
     const gear: Equipment = { mainHand: 'blade_5', offHand: 'shield_3' };

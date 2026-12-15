@@ -21,8 +21,9 @@ export function wearDrop(gear: Equipment, item: ItemId, route: Route, level: num
   const previous = gear[slot];
   const old = previous && ITEMS[previous];
   if (slot === 'mainHand') {
-    if (!item.startsWith(route + '_') && !(route === 'knight_blade' && item === 'sword')) return;
-    if (old && old.weapon!.damage >= def.weapon!.damage) return;
+    const matches = (id: ItemId) => id.startsWith(route + '_') || (route === 'mage_pistol' && id === 'apprentice_pistol')
+      || (route === 'knight_blade' && id === 'sword');
+    if (!matches(item) || (old && matches(old.id) && old.weapon!.damage >= def.weapon!.damage)) return;
   } else if (old) {
     if (old.armor! > def.armor! || (old.armor === def.armor && (old.set || !def.set))) return;
   }
@@ -55,7 +56,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
       if (!id || owned.has(id) || !canEquip(classId, level, id)) continue;
       const price = prices.get(id), buy = ITEMS[id].buyPrice;
       if (price && merit - spentMerit >= price) spentMerit += price;
-      else if (buy && !equipment[ITEMS[id].slot!]) {
+      else if (buy && (!equipment[ITEMS[id].slot!] || (ITEMS[id].weapon?.kind === 'pistol' && equipment.mainHand === 'bow_1'))) {
         if (gold - spentGold < reserve + buy) { waitingForGold = true; continue; }
         spentGold += buy;
       } else continue;

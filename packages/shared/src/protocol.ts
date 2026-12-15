@@ -73,6 +73,9 @@ export interface SkillHitFx {
   thorns?: true;
   spell?: MageSpell;
   technique?: SkillId;
+  /** 起手由 technique 播放，连射后续命中和多重射击副目标另补弹道。 */
+  pistolShot?: 'primary' | 'extra';
+  overcharge?: true;
   absorbed?: number;
   /** 套装追加伤害或特殊命中，用来选择飘字与音效。 */
   set?: SetFxKind;
@@ -273,7 +276,7 @@ export type ClientMsg =
   | { t: 'attack'; pressed: boolean; direction?: Point }
   /** 快捷药水键可按种类使用，点击背包时携带选中的格子。 */
   | { t: 'use'; item: ItemId; index?: number }
-  | { t: 'equip'; item: ItemId; index: number }
+  | { t: 'equip'; item: ItemId; index: number; requestId?: number }
   | { t: 'unequip'; slot: EquipSlot; item: ItemId }
   | { t: 'sortBag' }
   | { t: 'swapBag'; from: number; to: number }
@@ -292,6 +295,8 @@ export interface ThreatOwn {
   /** 同时满足门槛、排名、换人间隔，且未被嘲讽或位移锁住。 */
   warning: boolean;
 }
+
+export type EquipErrorReason = 'busy' | 'dead' | 'unavailable';
 
 export type ServerMsg =
   | { t: 'duelState'; state: DuelState }
@@ -328,11 +333,11 @@ export type ServerMsg =
   | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; chatVersion?: typeof CHAT_VERSION }
   | ChatMessage | ChatError
   | { t: 'focusState'; focus: number }
-  | { t: 'technique'; id: number; skill: SkillId; target?: number; center: Point; at: number }
+  | { t: 'technique'; id: number; skill: SkillId; target?: number; center: Point; at: number;
+      weapon?: 'bow' | 'pistol'; overcharge?: true }
   | { t: 'manaState'; mana: number; maxMana: number }
   | { t: 'castState'; id: number; castId: number; cast: MageCast | null }
-  | { t: 'spellRelease'; id: number; skill: MageSpell; from: Point; to: Point;
-      overcharge?: true; staff?: true; charge?: number }
+  | { t: 'spellRelease'; id: number; skill: MageSpell; from: Point; to: Point; staff?: true }
   | { t: 'partyState'; state: PartyState | null }
   | { t: 'partyInvite'; invitation: PartyInvitation }
   | { t: 'partyNotice'; text: string }
@@ -376,7 +381,8 @@ export type ServerMsg =
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
       equipmentEnhance?: EnhanceMap; runes?: RunePouch; lostInPvp?: true;
-      discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
+      equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
+  | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
   | { t: 'treasureHint'; x: number; z: number; until: number }
   | { t: 'useError'; item: ItemId; reason: 'noTreasure' }
@@ -579,9 +585,12 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       if (!isItemId(m.item) || !ITEMS[m.item].usable) return null;
       if (m.index === undefined) return { t: 'use', item: m.item };
       return isBagIndex(m.index) ? { t: 'use', item: m.item, index: m.index } : null;
-    case 'equip':
-      return isItemId(m.item) && ITEMS[m.item].slot && isBagIndex(m.index)
-        ? { t: 'equip', item: m.item, index: m.index } : null;
+    case 'equip': {
+      if (!isItemId(m.item) || !ITEMS[m.item].slot || !isBagIndex(m.index)) return null;
+      if (m.requestId === undefined) return { t: 'equip', item: m.item, index: m.index };
+      if (typeof m.requestId !== 'number' || !Number.isSafeInteger(m.requestId) || m.requestId <= 0) return null;
+      return { t: 'equip', item: m.item, index: m.index, requestId: m.requestId };
+    }
     case 'unequip':
       return isEquipSlot(m.slot) && isItemId(m.item) && ITEMS[m.item].slot === m.slot
         ? { t: 'unequip', slot: m.slot, item: m.item } : null;

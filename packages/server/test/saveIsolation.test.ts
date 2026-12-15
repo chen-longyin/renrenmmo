@@ -8,7 +8,7 @@ const state = { x: 60, z: 62, hp: 100, mana: 94.5, items: { gold: 1 }, weapon: n
 const invalid = (code = '22P02') => Object.assign(new Error('数据校验失败'), { code });
 
 describe('存档失败隔离', () => {
-  it.each([['apprentice_pistol', 94.5], ['mage_staff_2', 94.75], ['mage_staff_4', 95.25]] as const)(
+  it.each([['mage_staff_1', 94.5], ['mage_staff_2', 94.75], ['mage_staff_4', 95.25]] as const)(
     '%s 回蓝后拾取写入失败，战士仍能消耗徽记，法师确认后恢复施法', async (mainHand, mana) => {
       const attempts: unknown[][] = [];
       let failing = true;

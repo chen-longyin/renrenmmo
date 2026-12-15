@@ -33,7 +33,7 @@ describe.each(FACTIONS)('%s 村庄内外的权威战斗', faction => {
   });
 
   it('手枪可以射击本村入侵者，敌人出村后停止出手且不继续扣弹', () => {
-    const s = setup(faction), { p, messages } = s.player(faction, 10.5, 'adventurer', { mainHand: 'pistol_1' });
+    const s = setup(faction), { p, messages } = s.player(faction, 10.5, 'archer', { mainHand: 'pistol_1' });
     const b = s.player(s.enemy, 13.5).p;
     expect(s.world.setTarget(p.id, b.id, 1)).toBe(true);
     s.world.tick(0); s.world.tick(2000);
@@ -46,7 +46,7 @@ describe.each(FACTIONS)('%s 村庄内外的权威战斗', faction => {
   });
 
   it('入侵者从村内射击村外玩家不会被旧的禁枪规则拦截', () => {
-    const s = setup(faction), a = s.player(s.enemy, 13.5, 'adventurer', { mainHand: 'pistol_1' }).p;
+    const s = setup(faction), a = s.player(s.enemy, 13.5, 'archer', { mainHand: 'pistol_1' }).p;
     const b = s.player(faction, 15.5).p;
     expect(s.world.setTarget(a.id, b.id, 1)).toBe(true);
     s.world.tick(0); s.world.tick(2000);
@@ -54,7 +54,7 @@ describe.each(FACTIONS)('%s 村庄内外的权威战斗', faction => {
   });
 
   it.each(['fireBolt', 'frostBolt', 'arcaneBurst'] as const)('守方法术 %s 正常消耗法力并命中村内入侵者', (skill: MageSpell) => {
-    const s = setup(faction), { p, messages } = s.player(faction, 10.5, 'mage', { mainHand: 'pistol_1' });
+    const s = setup(faction), { p, messages } = s.player(faction, 10.5, 'mage', { mainHand: 'mage_staff_1' });
     const b = s.player(s.enemy, 12.5).p, mana = p.mana;
     expect(s.world.setTarget(p.id, b.id, 1, false, true)).toBe(true);
     expect(s.world.useSkill(p.id, skill, 0)).toBe(true);
@@ -66,7 +66,7 @@ describe.each(FACTIONS)('%s 村庄内外的权威战斗', faction => {
   });
 
   it('迟到攻击和法术不能伤害本村守方，也不扣盾、法力或弹药', () => {
-    const s = setup(faction), a = s.player(s.enemy, 12.5, 'mage', { mainHand: 'pistol_1' }).p;
+    const s = setup(faction), a = s.player(s.enemy, 12.5, 'mage', { mainHand: 'mage_staff_1' }).p;
     const { p: b, messages } = s.player(faction, 13.5, 'mage');
     b.shieldUntil = 10000; b.shieldAmount = 40;
     a.targetId = b.id; a.firearm.rounds = 8;
@@ -94,7 +94,7 @@ describe.each(FACTIONS)('%s 村庄内外的权威战斗', faction => {
   });
 
   it('守方爆破在原目标离村后仍完成，只命中仍在村内的敌人', () => {
-    const s = setup(faction), a = s.player(faction, 10.5, 'mage', { mainHand: 'pistol_1' }).p;
+    const s = setup(faction), a = s.player(faction, 10.5, 'mage', { mainHand: 'mage_staff_1' }).p;
     const b = s.player(s.enemy, 13.5).p, inside = s.player(s.enemy, 12.5).p;
     const outside = s.player(s.enemy, 14.5).p, ally = s.player(faction, 12.5).p;
     const mana = a.mana;
@@ -109,7 +109,7 @@ describe.each(FACTIONS)('%s 村庄内外的权威战斗', faction => {
   });
 
   it('敌方范围法术不波及村内受保护的玩家', () => {
-    const s = setup(faction), a = s.player(s.enemy, 16.5, 'mage', { mainHand: 'pistol_1' }).p;
+    const s = setup(faction), a = s.player(s.enemy, 16.5, 'mage', { mainHand: 'mage_staff_1' }).p;
     const outside = s.player(faction, 14.5).p, inside = s.player(faction, 13.5).p;
     s.world.setTarget(a.id, outside.id, 1, false, true);
     expect(s.world.useSkill(a.id, 'arcaneBurst', 0)).toBe(true);

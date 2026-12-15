@@ -17,6 +17,18 @@ describe('背包右键操作', () => {
       .map(action => action.id)).toEqual(['detail', 'move', 'discard']);
   });
 
+  it('多件同款法杖的右键穿戴按实际选中格比较强化和符文', () => {
+    const plain = { item: 'mage_staff_7', count: 1, enhance: 5 } as const;
+    const bag = { gold: 0, slots: [plain, { ...plain, enhance: 8 },
+      { ...plain, affixes: [{ kind: 'lifesteal', tier: 1 } as const] }] };
+    const action = (index: number) => itemContextActions({ bag, index, item: plain.item,
+      gear: { mainHand: plain.item }, enhances: { mainHand: 5 }, classId: 'mage', level: 30,
+      alive: true, canUse: false, trading: false })[0];
+    expect(action(0)).toMatchObject({ enabled: false, reason: '已装备同款' });
+    expect(action(1)).toMatchObject({ id: 'equip', enabled: true });
+    expect(action(2)).toMatchObject({ id: 'equip', enabled: true });
+  });
+
   it('商店开启时仅给可出售物品增加单件出售，并保留其他操作', () => {
     const actions = itemContextActions({ bag, gear: {}, item: 'potion', alive: true, canUse: true, trading: true });
     expect(actions.map(action => action.id)).toEqual(['use', 'shortcut', 'sell', 'detail', 'move', 'discard']);

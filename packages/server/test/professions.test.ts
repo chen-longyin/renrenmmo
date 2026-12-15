@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
-  CHARACTER_CLASSES, ITEM_IDS, ITEMS, SKILLS, TICK_MS, canEquipClass, defaultAppearance, emptyMap, totalXpForLevel,
+  BAG_SIZE, CHARACTER_CLASSES, ITEM_IDS, ITEMS, SKILLS, TICK_MS, levelDamage, canEquipClass, defaultAppearance, emptyMap, totalXpForLevel,
 } from '@mmo/shared';
 import type { CharacterClass, Equipment, ServerMsg } from '@mmo/shared';
 import { CharacterStore } from '../src/characters';
@@ -203,5 +203,205 @@ describe('旧角色一次重塑', () => {
       if (accountId) await a.query('DELETE FROM accounts WHERE id=$1', [accountId]);
       await Promise.all([a.end(), b.end()]);
     }
+  });
+});
+describe('游侠持枪战斗', () => {
+  it.each(['powerShot', 'multiShot', 'flurry', 'arrowRain'] as const)('%s 只扣一发和一次专注，整次技能共享星火', skill => {
+    const { world, p, id, m, messages } = setup('archer', { mainHand: 'mage_pistol_7' });
+    Object.assign(p.firearm, { rounds: 1, charge: 3, chargeUntil: 101 });
+    const before = p.focus;
+    expect(world.useSkill(id, skill, 100)).toBe(true);
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'technique', skill, weapon: 'pistol', overcharge: true }));
+    expect(p.firearm).toMatchObject({ rounds: 0, charge: 0, chargeUntil: null });
+    for (const t of [500, 850, 900, 1600, 2350, 3100]) world['tickTechnique'](p, t);
+    expect(p.firearm.rounds).toBe(0);
+    expect(p.focus).toBe(before - SKILLS[skill].focusCost!);
+    const [n, power] = { powerShot: [1, 1.5], multiShot: [1, 1.1], flurry: [3, .75], arrowRain: [4, .55] }[skill];
+    expect(m.maxHp - m.hp).toBe(n! * Math.round(levelDamage(p.stats.damage, p.level) * power! * 1.22));
+    const hits = messages.filter(msg => msg.t === 'hit' && msg.skillFx?.overcharge);
+    expect(hits).toHaveLength(n!);
+    if (skill === 'flurry') expect(hits.map(msg => msg.t === 'hit' && msg.skillFx?.pistolShot)).toEqual(['primary', 'extra', 'extra']);
+  });
+
+  it('同一发多重射击按目标区分 PvP 星火加成，副目标只补弹道', () => {
+    const { world, p, id, m, messages } = setup('archer', { mainHand: 'mage_pistol_7' });
+    const enemy = world.join('对手', { send() {} }, 0, { x: 83.5, z: 80.5 }, undefined, {}, null,
+      { characterId: 2, classId: 'archer', faction: 'tidebound', xp: totalXpForLevel(30), appearance: defaultAppearance('male') });
+    Object.assign(p.firearm, { rounds: 5, charge: 3, chargeUntil: 8000 });
+    expect(world.useSkill(id, 'multiShot', 0)).toBe(true);
+    const base = levelDamage(p.stats.damage, p.level) * 1.1;
+    expect(p.firearm.rounds).toBe(4);
+    expect(m.maxHp - m.hp).toBe(Math.round(base * 1.22));
+    const hit = messages.find(msg => msg.t === 'hit' && msg.to === enemy);
+    expect(hit).toMatchObject({ damage: Math.round(base * .75 * (1 + .22 * .6)), skillFx: { pistolShot: 'extra' } });
+  });
+
+  it('空匣、装填、用药、射程或专注不足均不能收费，也不占用冷却', () => {
+    const { world, id, p, m, messages } = setup('archer', { mainHand: 'mage_pistol_4' });
+    Object.assign(p.firearm, { charge: 3, chargeUntil: 8000 });
+    const reject = (reason: string) => {
+      const firearm = { ...p.firearm }, focus = p.focus;
+      expect(world.useSkill(id, 'powerShot', 100)).toBe(false);
+      expect(messages.at(-1)).toMatchObject({ t: 'skillError', reason });
+      expect(p.firearm).toEqual(firearm);
+      expect(p.focus).toBe(focus);
+      expect(p.skillCooldowns.powerShot).toBeUndefined();
+      expect(p.profession.globalUntil).toBeUndefined();
+    };
+    reject('ammo');
+    p.firearm.reloadUntil = 2000;
+    reject('reloading');
+    p.firearm.reloadUntil = null;
+    p.firearm.rounds = 8;
+    p.firearmBlockedUntil = 800;
+    reject('busy');
+    p.firearmBlockedUntil = 0;
+    m.x += 13;
+    reject('range');
+    m.x -= 13;
+    p.focus = 0;
+    reject('focus');
+  });
+
+  it.each(['flurry', 'arrowRain'] as const)('%s 切换同款主手立即取消余段，不能借用新装备属性或返还消耗', skill => {
+    const { world, id, p, m } = setup('archer', { mainHand: 'mage_pistol_7' });
+    Object.assign(p.firearm, { rounds: 8, charge: 3, chargeUntil: 8000 });
+    p.bag.slots[1] = { item: 'mage_pistol_7', count: 1, enhance: 10 };
+    expect(world.useSkill(id, skill, 0)).toBe(true);
+    const hp = m.hp;
+    // 拒绝的换装不应中断正在施放的技能。
+    expect(world.equip(id, 'mage_pistol_6', 1)).toBe(false);
+    expect(p.profession.sequence?.sparkBonus).toBe(.22);
+    expect(world.equip(id, 'mage_pistol_7', 1)).toBe(true);
+    expect(p.equipmentEnhance.mainHand).toBe(10);
+    expect(p.profession.sequence).toBeUndefined();
+    for (const t of [400, 750, 800, 1500, 2250, 3000]) world['tickTechnique'](p, t);
+    expect(m.hp).toBe(hp);
+    expect(p.focus).toBe(100 - SKILLS[skill].focusCost!);
+    expect(p.firearm).toMatchObject({ rounds: 7, charge: 0 });
+    expect(p.skillCooldowns[skill]).toBe(SKILLS[skill].cooldownMs);
+  });
+
+  it('连射间隙卸下并重新装备原主手，不能复活未结算的段数', () => {
+    const { world, id, p, m } = setup('archer', { mainHand: 'mage_pistol_7' });
+    p.firearm.rounds = 8;
+    expect(world.useSkill(id, 'flurry', 0)).toBe(true);
+    const hp = m.hp;
+    expect(world.unequip(id, 'mainHand', 'mage_pistol_7')).toBe(true);
+    expect(world.equip(id, 'mage_pistol_7')).toBe(true);
+    world['tickTechnique'](p, 400);
+    expect(m.hp).toBe(hp);
+    expect(p.profession.sequence).toBeUndefined();
+  });
+
+  it('满包法师从指定格换上同款法杖，强化与符文跟随原件，重登保持一致', () => {
+    const { world, id, p } = setup('mage', { mainHand: 'mage_staff_7' });
+    p.equipmentEnhance.mainHand = 1;
+    p.equipmentAffixes.mainHand = [{ kind: 'critRate', tier: 1 }];
+    const first = { item: 'mage_staff_7', count: 1, enhance: 1 } as const;
+    p.bag.slots = Array.from({ length: BAG_SIZE }, () => ({ ...first }));
+    const next = { item: 'mage_staff_7', count: 1, enhance: 10, affixes: [{ kind: 'lifesteal', tier: 2 }] } as const;
+    p.bag.slots[27] = next;
+    expect(world.equip(id, next.item, 27)).toBe(true);
+    const saved = world.getSaveState(id)!;
+    expect(saved.slots[27]).toEqual({ ...first, affixes: [{ kind: 'critRate', tier: 1 }] });
+    expect(saved.slots[0]).toEqual(first);
+    expect(saved.equipmentAffixes.mainHand).toEqual(next.affixes);
+    expect(saved.equipmentEnhance.mainHand).toBe(10);
+    const copy = world.join('重读', { send() {} }, 0, undefined, saved.hp, saved.items, null, {
+      ...saved, characterId: 2, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male'),
+    });
+    expect(world.getSaveState(copy)).toMatchObject({ slots: saved.slots, equipment: saved.equipment,
+      equipmentEnhance: saved.equipmentEnhance, equipmentAffixes: saved.equipmentAffixes });
+  });
+
+  it('同款换装只在存档确认后回执一次，重放和迟到请求不会换回旧装备', () => {
+    const messages: ServerMsg[] = [];
+    const commits: (() => void)[] = [];
+    const world = new World(emptyMap(256), () => .99, {
+      save() {},
+      transfer(_characterId, _state, _change, confirm) { commits.push(() => confirm('equip', 1)); },
+    });
+    const item = 'mage_staff_1';
+    const id = world.join('穿戴确认', { send: msg => messages.push(msg) }, 0, undefined, undefined, {}, null, {
+      characterId: 1, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male'),
+      equipment: { mainHand: item }, equipmentEnhance: { mainHand: 1 }, slots: [{ item, count: 1, enhance: 10 }],
+    });
+    messages.length = 0;
+    expect(world.equip(id, item, 0, 2)).toBe(true);
+    expect(world.equip(id, item, 0, 2)).toBe(false);
+    expect(world.equip(id, item, 0, 3)).toBe(false);
+    expect(messages).toEqual([{ t: 'equipError', requestId: 3, reason: 'busy' }]);
+    expect(commits).toHaveLength(1);
+    commits.shift()!();
+    expect(world.equip(id, item, 0, 2)).toBe(false);
+    expect(world.equip(id, item, 0, 1)).toBe(false);
+    expect(world.getSaveState(id)).toMatchObject({ equipmentEnhance: { mainHand: 10 }, slots: [{ item, enhance: 1 }] });
+    world.sortInventory(id);
+    const updates = messages.filter(m => m.t === 'inv');
+    expect(updates.map(m => m.equipRequestId)).toEqual([2, undefined]);
+    expect(updates[0]?.equipmentEnhance?.mainHand).toBe(10);
+    expect(world.equip(id, item, 1, 4)).toBe(false);
+    expect(messages.at(-1)).toEqual({ t: 'equipError', requestId: 4, reason: 'unavailable' });
+
+    // 切换连接时，原连接的存档仍应生效，但不把旧请求号带给新客户端。
+    expect(world.equip(id, item, 0, 5)).toBe(true);
+    const next: ServerMsg[] = [];
+    world.reconnect(id, { send: msg => next.push(msg) }, 1);
+    commits.shift()!();
+    expect(next.filter(m => m.t === 'inv').at(-1)?.equipmentEnhance?.mainHand).toBe(1);
+    expect(next.some(m => m.t === 'inv' && m.equipRequestId !== undefined)).toBe(false);
+    expect(world.equip(id, item, 0, 1)).toBe(true);
+    commits.shift()!();
+    expect(next.filter(m => m.t === 'inv').at(-1)?.equipRequestId).toBe(1);
+  });
+
+  it('标记与后跃不扣弹，不触发过载', () => {
+    const { world, p, id } = setup('archer', { mainHand: 'mage_pistol_3' });
+    Object.assign(p.firearm, { rounds: 0, charge: 3, chargeUntil: 8000 });
+    expect(world.useSkill(id, 'mark', 0)).toBe(true);
+    expect(world.useSkill(id, 'backstep', 500, { x: 1, z: 0 })).toBe(true);
+    expect(p.firearm).toMatchObject({ charge: 3, rounds: 0 });
+  });
+
+  it.each(['pistol_7', 'mage_pistol_7', 'bow_7'] as const)('%s 普攻命中恢复专注，仅魔铳积攒星火', mainHand => {
+    const { world, p, m } = setup('archer', { mainHand });
+    p.focus = 0;
+    p.firearm.rounds = 8;
+    for (const t of [0, 1000, 2000, 3000]) world['playerAttack'](p, t);
+    expect(m.hp).toBeLessThan(m.maxHp);
+    expect(p.focus).toBe(24);
+    expect(p.firearm.rounds).toBe(mainHand === 'bow_7' ? 8 : 4);
+    expect(p.firearm.charge).toBe(mainHand === 'mage_pistol_7' ? 3 : 0);
+    if (mainHand !== 'mage_pistol_7') return;
+    expect(p.firearm.chargeUntil).toBe(11000);
+    expect(world.reload(p.id, 4000)).toBe(true);
+    world['updateFirearm'](p, 5500);
+    expect(p.firearm).toMatchObject({ rounds: 8, charge: 3, reloadUntil: null });
+    world['updateFirearm'](p, 11000);
+    expect(p.firearm).toMatchObject({ charge: 0, chargeUntil: null });
+  });
+
+  it('两个模拟步之间手动命中，8 秒边界从一层重新计算', () => {
+    const { world, id, p } = setup('archer', { mainHand: 'mage_pistol_4' });
+    Object.assign(p.firearm, { rounds: 8, charge: 2, chargeUntil: 8000 });
+    world.attackInput(id, true, 8000);
+    expect(p.firearm).toMatchObject({ charge: 1, chargeUntil: 16000, rounds: 7 });
+  });
+
+  it('过期星火即使未轮到刷新也不能增伤，切换主手与重连都清空', () => {
+    const { world, id, p, messages } = setup('archer', { mainHand: 'apprentice_pistol' });
+    Object.assign(p.firearm, { rounds: 8, charge: 3, chargeUntil: 100 });
+    expect(world.useSkill(id, 'powerShot', 100)).toBe(true);
+    expect(messages.find(msg => msg.t === 'technique')).not.toHaveProperty('overcharge');
+    expect(p.firearm).toMatchObject({ charge: 0, chargeUntil: null });
+    Object.assign(p.firearm, { charge: 3, chargeUntil: 9000 });
+    world.disconnect(id, 2100);
+    expect(p.firearm.charge).toBe(0);
+    world.reconnect(id, { send: msg => messages.push(msg) }, 2200);
+    expect(messages.filter(msg => msg.t === 'firearmState').at(-1)).toMatchObject({ charge: 0, chargeUntil: null });
+    Object.assign(p.firearm, { charge: 2, chargeUntil: 9000 });
+    expect(world.unequip(id, 'mainHand', 'apprentice_pistol')).toBe(true);
+    expect(p.firearm.charge).toBe(0);
   });
 });

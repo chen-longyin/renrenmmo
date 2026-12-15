@@ -2,7 +2,7 @@ import {
   buyProblem, canEquipClass, CHARACTER_CLASSES, CLASS_NAMES, enhanceName, ITEM_IDS, ITEMS,
   maxBuy, MERCHANT_NAME, sellProblem, SHOP_GOODS,
 } from '@mmo/shared';
-import type { BagSlots, BagStack, Inventory, ItemId, TradeProblem } from '@mmo/shared';
+import type { BagSlots, BagStack, CharacterClass, Inventory, ItemId, TradeProblem } from '@mmo/shared';
 import type { ItemTooltip } from './itemTooltip';
 import { itemIcon, itemNote, uiIcon, uiText } from './ui';
 
@@ -29,6 +29,7 @@ interface Row {
   button: HTMLButtonElement;
   count: HTMLElement;
   action: HTMLElement;
+  note?: HTMLElement;
 }
 
 /**
@@ -178,7 +179,16 @@ export class ShopPanel {
       : `点亮之后，点一下买卖 ${BULK_COUNT} 个`;
   }
 
-  /** 背包变了：更新哪些买得起、哪些能卖、各有几个。 */
+  /** 升级或切换角色后，原地刷新受鹰眼影响的射程，保留滚动位置。 */
+  setPlayer(level: number, classId: CharacterClass): void {
+    for (const [id, row] of this.buyRows) {
+      if (!row.note || !ITEMS[id].weapon?.range) continue;
+      const note = [shopEquipHint(id), itemNote(id, 0, level, classId)].filter(Boolean).join(' · ');
+      if (row.note.textContent !== note) row.note.textContent = note;
+    }
+  }
+
+  /** 背包变化时更新可买卖的物品和数量。 */
   setInventory(items: Inventory, slots?: BagSlots): void {
     this.slots = slots;
     this.items = items;
@@ -263,9 +273,10 @@ export class ShopPanel {
     const details = document.createElement('span');
     details.className = 'shop-item';
     details.append(uiText('bag-name', name));
-    details.append(kind === 'buy' ? uiText('bag-note', [hint, itemNote(id)].filter(Boolean).join(' · ')) : count);
+    const note = kind === 'buy' ? uiText('bag-note', [hint, itemNote(id)].filter(Boolean).join(' · ')) : undefined;
+    details.append(note ?? count);
     button.append(itemIcon(id), details, priceBox, actionLabel);
-    return { button, count, action: actionLabel };
+    return { button, count, action: actionLabel, note };
   }
 }
 

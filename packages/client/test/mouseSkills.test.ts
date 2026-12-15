@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { SKILLS, SKILL_IDS, skillForClass } from '@mmo/shared';
 import type { CharacterClass, SkillId } from '@mmo/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { actionIcons } from '../src/actionBar';
+import { ActionBar, actionIcons } from '../src/actionBar';
 import { MouseSkillBar, readMouseAction, readMouseActions } from '../src/mouseSkills';
 
 describe('鼠标技能槽绑定', () => {
@@ -57,6 +57,7 @@ class Control {
   onpointerenter?: () => void;
   onpointerleave?: () => void;
   addEventListener() {}
+  getAttribute(key: string) { return this.attributes[key] ?? null; }
   setAttribute(key: string, value: string) { this.attributes[key] = value; }
   append(...children: Control[]) { this.children.push(...children); }
   replaceChildren(...children: Control[]) { this.children = children; }
@@ -90,6 +91,61 @@ function editor(classId: CharacterClass = 'adventurer', level = 1, saved = new M
 
 describe('鼠标技能设置窗口', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('普通快捷格和鼠标技能格等待服务器换弹确认，印记和后跃不受限制', () => {
+    const s = editor('archer', 30);
+    s.choice('powerShot')!.onclick!();
+    s.panel.close();
+    const bar = new ActionBar();
+    bar.setCharacter('测试A', 'archer');
+    const buttons = (bar.element as unknown as Control).all('action-slot');
+    const mouse = s.dock.all('mouse-slot')[0];
+    const fire = vi.fn();
+    s.bar.onActivate = fire;
+    bar.onActivate = fire;
+    const update = (firearm?: { rounds: number; reloadUntil: number | null }) => {
+      const state = { level: 30, hp: 100, maxHp: 100, mana: 100, items: {}, cooldowns: {}, potionReadyAt: 0, firearm };
+      bar.setPistol(!!firearm);
+      s.bar.setPistol(!!firearm);
+      bar.update(state, 8000);
+      s.bar.update(state, 8000);
+    };
+    for (const state of [{ rounds: 0, reloadUntil: null }, { rounds: 4, reloadUntil: 7000 }]) {
+      update(state);
+      for (const i of [0, 5, 6, 7]) expect(buttons[i].attributes['aria-disabled']).toBe('true');
+      for (const i of [1, 2]) expect(buttons[i].attributes['aria-disabled']).toBe('false');
+      expect(mouse.attributes['aria-disabled']).toBe('true');
+      expect(mouse.attributes['aria-label']).toContain(state.reloadUntil ? '正在换弹' : '弹匣已空');
+      bar.activate(0);
+      mouse.onclick!();
+      expect(fire).not.toHaveBeenCalled();
+    }
+    update({ rounds: 8, reloadUntil: null });
+    bar.activate(0);
+    mouse.onclick!();
+    expect(fire).toHaveBeenCalledTimes(2);
+    update({ rounds: 0, reloadUntil: null });
+    update();
+    expect(mouse.attributes['aria-disabled']).toBe('false');
+    expect(buttons[7].attributes['aria-disabled']).toBe('false');
+    expect(buttons[7].text).toContain('箭雨');
+  });
+
+  it('切换手枪仅变更箭雨说明与名称，编辑窗口和本地绑定不变', () => {
+    const s = editor('archer', 30);
+    s.choice('arrowRain')!.onclick!();
+    const saved = s.saved.get(key);
+    s.bar.setPistol(true);
+    expect(s.panel.open).toBe(true);
+    expect(s.slot(0).text).toContain('弹雨');
+    expect(s.dock.all('mouse-slot')[0].text).toContain('弹雨');
+    expect(s.panel.all('mouse-detail-text')[0].text).toContain('消耗 1 发弹药');
+    expect(s.bar.actionAt(0)).toEqual({ kind: 'skill', id: 'arrowRain' });
+    s.bar.setPistol(false);
+    expect(s.slot(0).text).toContain('箭雨');
+    expect(s.panel.all('mouse-detail-text')[0].text).not.toContain('弹药');
+    expect(s.saved.get(key)).toBe(saved);
+  });
 
   it('高等级重登保留有效绑定，同名低等级角色重进时清理两键并写回，改右键不会带回锁定技能', () => {
     const first = editor('adventurer', 15);

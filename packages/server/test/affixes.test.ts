@@ -270,6 +270,37 @@ describe('铁匠符文', () => {
     expect(player.bag.gold).toBe(100);
   });
 
+  it('背包内强化过的同款法杖在镶嵌与拆卸后各自保留强化等级', () => {
+    const w = runeWorld();
+    const stack = { item: 'mage_staff_7', count: 1, enhance: 10 } as const;
+    const id = w.join('换符文', conn(), 0, { x: 50, z: 52.5 }, undefined, {}, null,
+      profile(1, 0, { slots: [{ ...stack, enhance: 1 }, stack], runes: { critRate_1: 1 } }));
+    const target = { item: stack.item, index: 1 };
+    const rune = { kind: 'critRate', tier: 1 } as const;
+    expect(w.runeSocket(id, target, rune)).toBe(true);
+    expect(w.getSaveState(id)!.slots[1]).toEqual({ ...stack, affixes: [rune] });
+    expect(w.runeUnsocket(id, target, rune)).toBe(true);
+    expect(w.getSaveState(id)!.slots.slice(0, 2)).toEqual([{ ...stack, enhance: 1 }, stack]);
+  });
+
+  it('仅符文顺序变化也会保存整理结果，再次整理不重复写入', () => {
+    const saved: (BagSlots | undefined)[] = [];
+    const w = new World(map, Math.random, {
+      save() {},
+      transfer(_id, state, _change, confirm) { saved.push(state.slots); confirm('sort', 0); },
+    });
+    const staff = { item: 'mage_staff_7', count: 1, enhance: 4 } as const;
+    const slots: BagSlots = [
+      { ...staff, affixes: [{ kind: 'lifesteal', tier: 1 }] },
+      { ...staff, affixes: [{ kind: 'critRate', tier: 1 }] },
+    ];
+    const id = apprentice(w, conn(), slots);
+    w.sortInventory(id);
+    expect(saved).toEqual([[slots[1], slots[0]]]);
+    w.sortInventory(id);
+    expect(saved).toHaveLength(1);
+  });
+
   it('已穿戴的装备同样可以镶嵌和拆卸，镶嵌后战斗属性随之更新', () => {
     const w = runeWorld();
     const c = conn();

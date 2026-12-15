@@ -1,11 +1,19 @@
-import { PASSIVES, skillForClass, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
-import type { Inventory, ItemId, SkillId, CharacterClass } from '@mmo/shared';
+import { PASSIVES, firearmProblem, skillForClass, isRangerShot, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
+import type { FirearmState, Inventory, ItemId, SkillId, CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE, ACTION_SLOT_COUNT, defaultBindings, readBinding, readBindings, swapBindings } from './actionBindings';
 import type { ActionBinding } from './actionBindings';
 import { itemIcon, uiIcon, uiText } from './ui';
 
 const keyFor = (i: number) => String((i + 1) % 10);
-const label = (binding: ActionBinding) => binding.kind === 'skill' ? SKILLS[binding.id].name : ITEMS[binding.id].name;
+export function skillLabel(id: SkillId, pistol: boolean): string {
+  return pistol && id === 'arrowRain' ? '弹雨' : SKILLS[id].name;
+}
+
+export function skillDescription(id: SkillId, pistol: boolean): string {
+  const description = SKILL_DESCRIPTIONS[id];
+  return pistol && isRangerShot(id) ? description.replace('箭雨', '弹雨') + ' 每次施放消耗 1 发弹药。' : description;
+}
+
 export const actionIcons = {
   whirlwind: 'whirlwind',
   shieldBash: 'shieldBash',
@@ -29,7 +37,29 @@ const bindingIcon = (binding: ActionBinding) => binding.kind === 'item' ? itemIc
 export interface ActionAvailability {
   classId?: CharacterClass; mana?: number; maxMana?: number; spellReadyAt?: number; casting?: boolean;
   hp: number; maxHp: number; level: number; items: Inventory;
+  /** 仅在已装备枪械时传入，切回弓后不能沿用空弹匣限制。 */
+  firearm?: FirearmState;
   cooldowns: Partial<Record<SkillId, number>>; potionReadyAt: number;
+}
+
+export function unavailableSkill(id: SkillId, classId: CharacterClass, s: ActionAvailability, now: number): string {
+  const skill = SKILLS[id];
+  if (!skillForClass(classId, id)) return '当前职业不可使用';
+  if ((s.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
+  if (isMageSpell(id)) {
+    if (s.casting) return '正在施法';
+    if ((s.spellReadyAt ?? 0) > now) return '法术公共冷却中';
+    if ((s.mana ?? 0) < (skill.manaCost ?? 0)) return '法力不足';
+    if (id === 'manaFlow' && s.maxMana && s.mana === s.maxMana) return '法力已满';
+  }
+  if (s.level < skill.level) return `${skill.level} 级解锁`;
+  if ((s.cooldowns[id] ?? 0) > now) return '冷却中';
+  if ((s.items.battle_sigil ?? 0) < skill.cost) return '战技徽记不足';
+  if (s.firearm && isRangerShot(id)) {
+    const problem = firearmProblem(s.firearm);
+    if (problem) return problem === 'reloading' ? '正在换弹' : '弹匣已空，请换弹';
+  }
+  return '';
 }
 
 /** 快捷栏只保存意图绑定，物品数量与冷却始终来自已确认的游戏状态。 */
@@ -38,6 +68,16 @@ export class ActionBar {
   readonly edit = document.createElement('button');
   readonly editor = document.createElement('dialog');
   onActivate?: (binding: ActionBinding) => void;
+  private pistol = false;
+  private label(binding: ActionBinding): string {
+    return binding.kind === 'skill' ? skillLabel(binding.id, this.pistol) : ITEMS[binding.id].name;
+  }
+  setPistol(pistol: boolean): void {
+    if (this.pistol === pistol) return;
+    this.pistol = pistol;
+    this.render();
+    if (this.editor.open) this.renderEditor();
+  }
   private bindings = defaultBindings();
   private storageKey = '';
   private classId: CharacterClass = 'adventurer';
@@ -105,7 +145,7 @@ export class ActionBar {
       const binding = this.bindings[i];
       button.draggable = !!binding;
       button.replaceChildren(binding ? bindingIcon(binding) : uiText('empty-slot', '+'),
-        uiText('hud-key', keyFor(i)), count, seconds, uiText('hud-action-label', binding ? label(binding) : '设置'));
+        uiText('hud-key', keyFor(i)), count, seconds, uiText('hud-action-label', binding ? this.label(binding) : '设置'));
       button.setAttribute('aria-keyshortcuts', keyFor(i));
     });
     this.update(this.state, performance.now());
@@ -123,18 +163,7 @@ export class ActionBar {
     const s = this.state;
     if (s.hp <= 0) return '倒地时不能使用';
     if (binding.kind === 'skill') {
-      const skill = SKILLS[binding.id];
-      if (!skillForClass(this.classId, binding.id)) return '当前职业不可使用';
-      if ((s.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
-      if (isMageSpell(binding.id)) {
-        if (s.casting) return '正在施法';
-        if ((s.spellReadyAt ?? 0) > now) return '法术公共冷却中';
-        if ((s.mana ?? 0) < (skill.manaCost ?? 0)) return '法力不足';
-        if (binding.id === 'manaFlow' && s.maxMana && s.mana === s.maxMana) return '法力已满';
-      }
-      if (s.level < skill.level) return `${skill.level} 级解锁`;
-      if ((s.cooldowns[binding.id] ?? 0) > now) return '冷却中';
-      if ((s.items.battle_sigil ?? 0) < skill.cost) return '战技徽记不足';
+      return unavailableSkill(binding.id, this.classId, s, now);
     } else {
       if (ITEMS[binding.id].manaRestore && (this.classId !== 'mage' || (s.mana ?? 0) >= (s.maxMana ?? 0))) return this.classId !== 'mage' ? '仅法师使用' : '法力已满';
       if (!(s.items[binding.id] ?? 0)) return '背包中已用完';
@@ -157,8 +186,8 @@ export class ActionBar {
       const countdown = left ? String(Math.ceil(left / 1000)) : '';
       if (count.textContent !== quantity) count.textContent = quantity;
       if (seconds.textContent !== countdown) seconds.textContent = countdown;
-      const description = binding?.kind === 'skill' ? SKILL_DESCRIPTIONS[binding.id] + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : '不消耗物品。'}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
-      const title = binding ? `${keyFor(i)} · ${label(binding)} ${description} ${reason}` : `${keyFor(i)} · 空快捷格，点击设置`;
+      const description = binding?.kind === 'skill' ? skillDescription(binding.id, this.pistol) + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : '不消耗物品。'}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
+      const title = binding ? `${keyFor(i)} · ${this.label(binding)} ${description} ${reason}` : `${keyFor(i)} · 空快捷格，点击设置`;
       if (button.title !== title) { button.title = title; button.setAttribute('aria-label', title); }
       if (button.getAttribute('aria-disabled') !== String(!!reason)) button.setAttribute('aria-disabled', String(!!reason));
     });
@@ -171,14 +200,14 @@ export class ActionBar {
   }
   private renderEditor(): void {
     const body = document.createElement('div'); body.className = 'action-editor-body';
-    const title = uiText('panel-title', this.pending ? `将${label(this.pending)}放到哪个快捷格？` : '设置快捷栏');
+    const title = uiText('panel-title', this.pending ? `将${this.label(this.pending)}放到哪个快捷格？` : '设置快捷栏');
     const close = document.createElement('button'); close.type = 'button'; close.textContent = '完成'; close.onclick = () => this.editor.close();
     const header = document.createElement('div'); header.className = 'action-editor-header'; header.append(title, close);
     const slots = document.createElement('div'); slots.className = 'action-editor-slots';
     this.bindings.forEach((binding, i) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'action-editor-slot';
       b.append(binding ? bindingIcon(binding) : uiText('action-editor-empty-icon', '+'),
-        uiText('action-editor-slot-label', `${keyFor(i)} · ${binding ? label(binding) : '空'}`));
+        uiText('action-editor-slot-label', `${keyFor(i)} · ${binding ? this.label(binding) : '空'}`));
       b.setAttribute('aria-pressed', String(i === this.selected));
       b.onclick = () => {
         if (this.pending) { this.bindings[i] = this.pending; this.save(); this.render(); this.editor.close(); }
@@ -192,7 +221,7 @@ export class ActionBar {
       for (const option of options) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'action-editor-choice';
         const text = uiText('action-editor-choice-text', '');
-        text.append(uiText('action-editor-choice-name', option ? label(option) : '清空此格'));
+        text.append(uiText('action-editor-choice-name', option ? this.label(option) : '清空此格'));
         if (option?.kind === 'skill') text.append(uiText('action-choice-level', `${SKILLS[option.id].level} 级 · ${SKILLS[option.id].cooldownMs / 1000} 秒冷却`));
         b.append(option ? bindingIcon(option) : uiText('action-editor-empty-icon', '×'), text);
         b.onclick = () => { this.bindings[this.selected] = option; this.save(); this.render(); this.renderEditor(); };
@@ -200,7 +229,7 @@ export class ActionBar {
       }
     }
     const current = this.bindings[this.selected];
-    const description = current?.kind === 'skill' ? `${SKILLS[current.id].name}：${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${SKILL_DESCRIPTIONS[current.id]}${SKILLS[current.id].focusCost ? ` 消耗 ${SKILLS[current.id].focusCost} 专注。` : ''} ${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : '不消耗物品。'}`
+    const description = current?.kind === 'skill' ? `${this.label(current)}：${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${skillDescription(current.id, this.pistol)}${SKILLS[current.id].focusCost ? ` 消耗 ${SKILLS[current.id].focusCost} 专注。` : ''} ${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : '不消耗物品。'}`
       : current ? `${ITEMS[current.id].name}：${ITEMS[current.id].heal ? `恢复 ${ITEMS[current.id].heal} 生命。` : ITEMS[current.id].description ?? ''}${current.id === 'bandage' ? '需要脱战并站定。' : ''}用完后保留快捷格，补充物品即可继续使用。` : '空快捷格，选择下方的技能或补给用品。';
     body.append(header, uiText('action-editor-help', this.pending ? '只添加使用入口，物品仍在背包中。' : `选中快捷格，再选择技能或补给用品。当前设置第 ${this.selected + 1} 格。电脑可直接拖动换位。`), slots);
     if (!this.pending) body.append(uiText('action-binding-description', description));

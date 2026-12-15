@@ -10,7 +10,7 @@ import {
 } from '../src';
 import type { EnhanceMap, Equipment } from '../src';
 
-describe('法师七阶武器', () => {
+describe('法杖与游侠魔铳', () => {
   it('七阶魔铳统一沿用 8 发弹匣', () => {
     for (const item of ['apprentice_pistol', 'mage_pistol_2', 'mage_pistol_3', 'mage_pistol_4',
       'mage_pistol_5', 'mage_pistol_6', 'mage_pistol_7'] as const) {
@@ -32,6 +32,10 @@ describe('法师七阶武器', () => {
     expect(high.manaRegen).toBeGreaterThan(low.manaRegen);
     expect(high.stillSpellPower).toBeGreaterThan(low.stillSpellPower);
     expect(high.spellRange).toBe(2);
+    for (const staff of [ITEMS.mage_staff_1, ITEMS.mage_staff_7]) {
+      expect(staff.description).toContain(`装备后法术射程增加 ${staff.staffWeapon!.spellRange} 米`);
+      expect(staff.description).toContain('站定 1.5 秒获得星穹共鸣，额外提高法术伤害');
+    }
   });
 
   it('强化只加武器伤害、护甲和法伤，不改变攻击间隔', () => {
@@ -51,11 +55,12 @@ describe('法师七阶武器', () => {
     expect(enhanced.mage.spellPower).toBeLessThanOrEqual(1);
   });
 
-  it('掉落只按怪物等级选阶，Ⅰ 只出法杖，Ⅱ 以后五五开，巨龙只出 Ⅶ 法杖', () => {
+  it('法师额外掉落只出法杖，无需第二次随机，巨龙只出 Ⅶ 法杖', () => {
     expect(rollMageWeaponDrop(1, () => 0)).toBe('mage_staff_1');
-    expect(rollMageWeaponDrop(5, () => 0)).toBe('mage_pistol_2');
+    expect(rollMageWeaponDrop(5, () => 0)).toBe('mage_staff_2');
     let second = 0;
     expect(rollMageWeaponDrop(5, () => second++ === 0 ? 0 : .9)).toBe('mage_staff_2');
+    expect(second).toBe(1);
     expect(rollMageWeaponDrop(30, () => .999)).toBeNull();
     expect(rollMageWeaponDrop(30, () => 0, false, true)).toBe('mage_staff_7');
     expect(rollMageWeaponDrop(30, () => .5, false, true)).toBeNull();

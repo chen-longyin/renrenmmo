@@ -606,7 +606,7 @@ async function main(): Promise<void> {
           if (client.player) world.useItem(client.player.playerId, msg.item, now, msg.index);
           break;
         case 'equip':
-          if (client.player) world.equip(client.player.playerId, msg.item, msg.index);
+          if (client.player) world.equip(client.player.playerId, msg.item, msg.index, msg.requestId);
           break;
         case 'unequip':
           if (client.player) world.unequip(client.player.playerId, msg.slot, msg.item);

@@ -24,7 +24,7 @@ function setup(equipment: Equipment, level = 30, setRandom: () => number = () =>
   const id = world.join('法师套装试炼', { send: message => messages.push(message) }, 0, { x: 50, z: 50 },
     undefined, {}, null, {
       characterId: 900, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male'),
-      xp: totalXpForLevel(level), equipment: { mainHand: 'pistol_1', ...equipment },
+      xp: totalXpForLevel(level), equipment: { mainHand: 'mage_staff_1', ...equipment },
     });
   const targetId = world.spawnMonster(54, 50, 'demon', 30);
   const internals = world as unknown as Internals;
@@ -43,7 +43,7 @@ describe('法师套装的服务端结算', () => {
     const mage = setup({
       head: 'firststar_head', chest: 'firststar_chest', hands: 'firefly_hands', legs: 'firefly_legs',
     });
-    expect(mage.player.stats.mage.manaRegen).toBe(2);
+    expect(mage.player.stats.mage.manaRegen).toBe(2.5);
     expect(mage.player.stats.mage.spellCritRate).toBeCloseTo(.1);
   });
 

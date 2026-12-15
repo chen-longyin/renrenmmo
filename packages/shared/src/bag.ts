@@ -1,6 +1,6 @@
 import { BAG_SIZE, EQUIP_SLOTS, ITEM_IDS, ITEMS, equipmentAffixesWithItem, equipmentWithItem, isItemId, readAffixes, sanitizeEnhance, sanitizeInventory } from './items';
 import type { AffixMap, EnhanceMap, Equipment, EquipSlot, Inventory, ItemId } from './items';
-import type { Affix } from './affixes';
+import { sameAffixes, type Affix } from './affixes';
 
 export interface BagStack {
   item: ItemId;
@@ -124,6 +124,15 @@ export function readBag(items: unknown, slots?: unknown, capacity = BAG_SIZE): B
   }
   return bag;
 }
+/** 只有物品、强化和已镶嵌的符文全部相同才无需换装。试穿、菜单与服务端共用。 */
+export function matchesEquipped(gear: Equipment, affixes: AffixMap, enhance: EnhanceMap,
+  candidate: Pick<BagStack, 'item' | 'affixes' | 'enhance'>): boolean {
+  const slot = ITEMS[candidate.item].slot;
+  return !!slot && gear[slot] === candidate.item &&
+    sanitizeEnhance(enhance[slot]) === sanitizeEnhance(candidate.enhance) &&
+    sameAffixes(affixes[slot], candidate.affixes);
+}
+
 /** 先在副本里归还冲突装备，容量不足时原背包和装备都不变。词条与强化等级随装备位和格子一起搬运。 */
 export function prepareEquipFromBag(
   bag: Bag,
@@ -135,7 +144,7 @@ export function prepareEquipFromBag(
 ): { bag: Bag; equipment: Equipment; affixes: AffixMap; enhance: EnhanceMap } | null {
   const slot = ITEMS[item].slot;
   const stack = bag.slots[index];
-  if (!slot || stack?.item !== item || gear[slot] === item) return null;
+  if (!slot || stack?.item !== item || stack.count !== 1 || matchesEquipped(gear, affixes, enhance, stack)) return null;
   const next: Bag = { gold: bag.gold, slots: cloneSlots(bag.slots) };
   const equipment = equipmentWithItem(gear, item);
   const nextAffixes = equipmentAffixesWithItem(gear, affixes, item, stack.affixes ?? []);

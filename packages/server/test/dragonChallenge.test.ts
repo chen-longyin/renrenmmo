@@ -111,7 +111,7 @@ describe('南三桥巨龙挑战', () => {
     const battle = dragon.finish(now, () => .5, () => true, wall);
     expect(battle.candidates).toEqual([{ characterId: 51, damage: 700, score: 700 }]);
     expect(battle.rewards).toEqual([]);
-    expect(battle.equipment).toBe('pistol_5');
+    expect(battle.equipment).toBe('mage_staff_5');
   });
 
   it.each([1, 779, 780])('前一位输出者已超时，末击造成 %i 点伤害时按达标情况结算猎首', damage => {
@@ -149,7 +149,7 @@ describe('南三桥巨龙挑战', () => {
   it('逐级检查完整装备池及每个等宽抽奖区间', () => {
     for (let level = 20; level <= 30; level++) {
       const chance = [0, 0, 0, 0, 0, .10, .15, .20, .25, .30, 1][level - 20]!;
-      const rare = ['blade', 'axe', 'hammer', 'pistol', 'knight_blade', 'knight_hammer', 'bow']
+      const rare = ['blade', 'axe', 'hammer', 'mage_staff', 'knight_blade', 'knight_hammer', 'bow']
         .map(type => type + (level < 25 ? '_5' : '_6'));
       const check = (roll: number, item: string, quality: string) => {
         const dragon = new DragonChallenge('test');

@@ -10,12 +10,12 @@ import {
 import type { CharacterClass, EnhanceMap, Equipment, ItemId, SkillId } from '@mmo/shared';
 import { World } from '../src/world';
 
-export type Route = 'blade' | 'bow' | 'knight_blade' | 'mage_pistol' | 'mage_staff';
+export type Route = 'blade' | 'bow' | 'pistol' | 'knight_blade' | 'mage_pistol' | 'mage_staff';
 const tierAt = (level: number) => Math.min(7, Math.floor(level / 5) + 1);
 const stage = (level: number) => level < 10 ? 0 : level < 20 ? 1 : 2;
 
 export function routeClass(route: Route): CharacterClass {
-  return route === 'blade' ? 'adventurer' : route === 'bow' ? 'archer' : route === 'knight_blade' ? 'knight' : 'mage';
+  return route === 'blade' ? 'adventurer' : route === 'bow' || route === 'pistol' || route === 'mage_pistol' ? 'archer' : route === 'knight_blade' ? 'knight' : 'mage';
 }
 
 export function desiredHands(route: Route, level: number): Equipment {
@@ -56,7 +56,7 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
       xp: totalXpForLevel(level), equipment, equipmentEnhance,
     });
   // 持续练级时会在赶路期间完成首轮自动装填。另测刚进场的空弹匣。
-  const approach = coldStart ? 0 : 2000;
+  const approach = coldStart ? 0 : 2000 + TICK_MS;
   if (approach) {
     world.tick(TICK_MS);
     world.tick(approach);

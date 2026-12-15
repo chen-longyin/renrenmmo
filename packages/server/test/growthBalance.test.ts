@@ -33,7 +33,7 @@ describe('成长节奏与战斗', () => {
     expect(Math.round(expectedCost('dragon_blade', 10))).toBe(15400);
   });
 
-  it.each(['blade', 'knight_blade', 'bow', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算内能按计划成长', route => {
+  it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算内能按计划成长', route => {
     const economy = routeEconomy(route, 1);
     expect(economy.run.milestones[30]).toBeGreaterThan(95);
     expect(economy.run.milestones[30]).toBeLessThan(115);
@@ -53,13 +53,13 @@ describe('成长节奏与战斗', () => {
     wearDrop(gear, 'pioneer_head', 'blade', 25);
     wearDrop(gear, 'mage_staff_6', 'blade', 25);
     expect(gear).toEqual({ head: 'dragonspawn_head', chest: 'oathkeeper_chest', mainHand: 'blade_5' });
-    const mage: Equipment = { mainHand: 'apprentice_pistol' };
+    const mage: Equipment = { mainHand: 'mage_staff_1' };
     wearDrop(mage, 'shield_3', 'mage_staff', 10);
     wearDrop(mage, 'mage_staff_3', 'mage_staff', 10);
     expect(mage).toEqual({ mainHand: 'mage_staff_3' });
   });
 
-  it.each(['blade', 'knight_blade', 'bow', 'mage_pistol', 'mage_staff'] as const)('%s 在实际掉落、混搭和分期支出下完成三段成长', route => {
+  it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在实际掉落、混搭和分期支出下完成三段成长', route => {
     const run = fieldGrowth(route, 20261213);
     expect(run.reached).toBe(true);
     expect(run.highKills).toBeGreaterThan(0);
@@ -92,12 +92,23 @@ describe('成长节奏与战斗', () => {
     }
   });
 
+  it.each([0, 5, 8, 10])('同级游侠强化 +%i 时弓、手枪、魔铳单怪击杀耗时差不超过 15%%', enhance => {
+    for (let level = 1; level <= MAX_LEVEL; level++) {
+      const times = (['bow', 'pistol', 'mage_pistol'] as const).map(route => {
+        const result = encounter(route, level, enhance);
+        expect(result.won, route + ' 等级 ' + level).toBe(true);
+        return result.seconds;
+      });
+      expect(Math.max(...times) / Math.min(...times), '等级 ' + level).toBeLessThanOrEqual(1.15);
+    }
+  });
+
   it('30 级持续普攻经过两次真实换弹，龙息手铳超过裂隙重铳 +5，测算与服务器一致', () => {
     const measure = (mainHand: ItemId, enhance: number) => {
       const noProc = () => .999;
       const w = new World(emptyMap(256), noProc, undefined, undefined, noProc, noProc, noProc);
       const id = w.join('测算', conn, 0, pos, undefined, {}, null, {
-        ...profile(30), equipment: { mainHand }, equipmentEnhance: { mainHand: enhance },
+        ...profile(30, 1, 'archer'), equipment: { mainHand }, equipmentEnhance: { mainHand: enhance },
       });
       const target = w.spawnMonster(pos.x + 1, pos.z);
       const dummy = w['monstersById'].get(target)!;
@@ -118,16 +129,16 @@ describe('成长节奏与战斗', () => {
     expect(measure('dragon_pistol', 0)).toBeGreaterThan(measure('pistol_7', 5));
   });
 
-  it.each(['blade', 'knight_blade', 'bow', 'mage_pistol', 'mage_staff'] as const)('%s 能用实际技能和同级装备击败精锐', route => {
+  it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 能用实际技能和同级装备击败精锐', route => {
     const fight = encounter(route, 28);
     expect(fight.won).toBe(true);
     expect(fight.seconds).toBeGreaterThan(1);
-    if (!route.startsWith('mage_')) expect(fight.sigils).toBe(0);
+    if (route !== 'mage_staff') expect(fight.sigils).toBe(0);
     else {
       expect(fight.spells).toBeGreaterThan(0);
       expect(fight.manaSpent).toBeGreaterThan(0);
     }
-    if (route === 'mage_pistol') expect(fight.reloads).toBeGreaterThan(0);
+    if (route === 'mage_pistol' || route === 'pistol') expect(fight.reloads).toBeGreaterThan(0);
   });
 });
 

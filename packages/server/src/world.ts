@@ -1,8 +1,8 @@
-import { TECHNIQUES, arrowMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
+import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
-import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, isMageFocus, staffSpec, mageWeaponSpec,
-  MAGE_OVERCHARGE_SHOTS, MAGE_CHARGE_EXTINGUISH_MS, MAGE_OVERCHARGE_PVP_MULTIPLIER, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
+import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
+  SPARK_MAX_STACKS, SPARK_LIFETIME_MS, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
 import { LOOT_RESERVE_MS, lootOwnerParty, pickBlendOwner, pickRandomOwner } from '@mmo/shared';
 import type { LootMode, ScoredLootCandidate } from '@mmo/shared';
 import { RELIC, newVillageAssets, copyBag, honorTitle, warehouseTransfer, exchangeMerit } from '@mmo/shared';
@@ -28,7 +28,7 @@ import {
   decodeSnapshot, encodeSnapshot, MAX_VISIBLE_PLAYERS, SNAPSHOT_KEYFRAME_MS,
   AOI_CELL_SIZE,
   ATTACK_RANGE,
-  attackProfile, isPistol, isTwoHandedMelee, GAME_PROTOCOL_VERSION, PISTOL_MAGAZINE_SIZE, PISTOL_RELOAD_MS,
+  attackProfile, firearmProblem, isPistol, isTwoHandedMelee, GAME_PROTOCOL_VERSION, PISTOL_MAGAZINE_SIZE, PISTOL_RELOAD_MS,
   MANUAL_ATTACK_TIMEOUT_MS,
   armoredDamage, bagRoom, bagTotals, cloneSlots, combatStats, contractBoardPosition,
   lifestealHeal, thornsDamage, THORNS_ARMOR_BREAK_MS,
@@ -59,7 +59,6 @@ import {
   MONSTER_QUEST_CREDIT_RATIO,
   MONSTER_RESPAWN_PLAYER_MARGIN, MONSTER_SPAWN_SPACING, STARTER_HIGH_LEVEL_MARGIN,
   MONSTER_STOP_DISTANCE,
-  MOVING_PISTOL_DAMAGE_MULTIPLIER,
   monsterDamage,
   monsterMaxHp,
   monsterXpMilli, XP_SCALE, storyXp, canEquip, duplicateSetChance,
@@ -384,6 +383,7 @@ export class World {
   private readonly drops = new Map<number, Drop>();
   private readonly persistentDrops = new Set<Drop>();
   private readonly discardRequests = new WeakMap<Connection, { session: string; sequence: number }>();
+  private readonly equipRequests = new WeakMap<Connection, { last: number; confirmed?: number }>();
   private readonly dropGrid: DropGrid;
   readonly storySites: readonly StorySite[];
   private readonly ai: MonsterAi;
@@ -1070,7 +1070,8 @@ export class World {
       return {
         affixes: stack.affixes ?? [],
         apply: (affixes) => {
-          p.bag.slots[target.index] = { item: target.item, count: 1, ...(affixes.length ? { affixes } : {}) };
+          if (affixes.length) stack.affixes = affixes;
+          else delete stack.affixes;
         },
       };
     }
@@ -1122,6 +1123,21 @@ export class World {
     p.conn.send({ t: 'firearmState', ...p.firearm });
   }
 
+  private expireSpark(p: Player, now: number): boolean {
+    if (!p.firearm.charge || (p.firearm.chargeUntil ?? 0) > now) return false;
+    p.firearm.charge = 0;
+    p.firearm.chargeUntil = null;
+    return true;
+  }
+
+  private spendRound(p: Player, now: number): void {
+    // 手动攻击可能在两个模拟步之间立刻命中，不得续上刚过期的星火。
+    this.expireSpark(p, now);
+    p.firearm.rounds--;
+    this.stats.pistolShots++;
+    this.sendFirearmState(p);
+  }
+
   private cancelReload(p: Player): void {
     if (p.firearm.reloadUntil === null) return;
     p.firearm.reloadUntil = null;
@@ -1130,7 +1146,7 @@ export class World {
   }
 
   private canHandleFirearm(p: Player, now: number): boolean {
-    return !p.dead && p.disconnectedUntil === null && isPistol(p.publishedEquipment)
+    return p.classId === 'archer' && !p.dead && p.disconnectedUntil === null && isPistol(p.publishedEquipment)
       && !p.motion && !p.mageCast && !p.restAt
       && !this.interactions.busy(p.id) && now >= p.firearmBlockedUntil;
   }
@@ -1149,6 +1165,7 @@ export class World {
   }
 
   private updateFirearm(p: Player, now: number): void {
+    if (this.expireSpark(p, now)) this.sendFirearmState(p);
     if (!this.canHandleFirearm(p, now)) { this.cancelReload(p); return; }
     if (p.lootWrites) return;
     if (p.firearm.reloadUntil !== null) {
@@ -1574,6 +1591,15 @@ export class World {
     if (issue) return reject(issue);
     if ((state.globalUntil ?? 0) > now) return reject('cooldown');
     if (state.sequence && skill !== 'backstep') return this.skillBusy(p, skill, 'motion');
+    const hand = p.publishedEquipment.mainHand;
+    const pistol = isPistol(p.publishedEquipment);
+    const shoot = pistol && isRangerShot(skill);
+    if (shoot) {
+      if (now < p.firearmBlockedUntil) return this.skillBusy(p, skill, 'item');
+      if (!this.canHandleFirearm(p, now)) return this.skillBusy(p, skill, 'interaction');
+      const problem = firearmProblem(p.firearm);
+      if (problem) return reject(problem);
+    }
     let center: Point = { x: p.x, z: p.z }, target: Character | undefined;
     let enemies: Character[] = [];
     if (skill === 'backstep') {
@@ -1597,6 +1623,16 @@ export class World {
     this.interactions.cancel(p);
     this.relics.cancel(p);
     p.skillCooldowns[skill] = now + def.cooldownMs - (skill === 'backstep' && this.setActive(p,'scout',5) ? 3000 : 0);
+    // 所有校验结束后再扣费，多段、群攻只结算一次。过期与否按出手时刻判定。
+    let sparkBonus = 0;
+    if (shoot) {
+      if (hand && (p.firearm.charge ?? 0) >= SPARK_MAX_STACKS && (p.firearm.chargeUntil ?? 0) > now) {
+        sparkBonus = ITEMS[hand].sparkBonus ?? 0;
+        p.firearm.charge = 0;
+        p.firearm.chargeUntil = null;
+      }
+      this.spendRound(p, now);
+    }
     if (def.focusCost) setFocus(p, p.focus - def.focusCost);
     state.globalUntil = now + 400;
     if (skill === 'backstep') {
@@ -1632,11 +1668,13 @@ export class World {
     } else if (Object.hasOwn(TECHNIQUES, skill)) {
       const id = skill as Technique;
       state.sequence = { skill: id, center, target: target?.id ?? 0, next: now + (id === 'arrowRain' ? 750 : 0),
-        remaining: TECHNIQUES[id].count, budget: Math.floor(p.maxHp * .04), weapon: p.publishedEquipment.mainHand };
+        remaining: TECHNIQUES[id].count, sparkBonus, budget: Math.floor(p.maxHp * .04), weapon: p.publishedEquipment.mainHand };
       if (skill === 'whirlwind') state.spin = now + def.durationMs;
       p.nextAttackAt = Math.max(p.nextAttackAt, now + Math.max(p.stats.interval, skill === 'arrowRain' ? 0 : def.durationMs));
     }
-    this.broadcastNear(p.id, { t: 'technique', id: p.id, skill, target: target?.id, center, at: now });
+    this.broadcastNear(p.id, { t: 'technique', id: p.id, skill, target: target?.id, center, at: now,
+      ...(pistol ? { weapon: 'pistol' as const } : isBow(p.publishedEquipment) ? { weapon: 'bow' as const } : {}),
+      ...(sparkBonus ? { overcharge: true as const } : {}) });
     this.sendSkillState(p, now);
     this.broadcastEffects(p, now);
     if (this.creditWeekly(p, 'skill')) { this.sendQuests(p); this.checkpoint(p); }
@@ -1645,7 +1683,7 @@ export class World {
     return true;
   }
 
-  /** 断线滞留期间不推进技能，必须在换连接时清掉余段，避免重连后逐帧补打。 */
+  /** 更换主手或连接时清掉余段，避免换回同款或重连后继续结算。保留已付消耗和冷却。 */
   private cancelTechnique(p: Player, now: number): void {
     const state = p.profession;
     state.sequence = undefined;
@@ -1674,14 +1712,17 @@ export class World {
       targets = [primary, ...targets.filter(t => t !== primary)];
     }
     const limit = def.targets + (skill === 'multiShot' && this.setActive(p, 'gale', 5) ? 1 : 0);
+    const pistol = (skill === 'flurry' || skill === 'multiShot') && isPistol(p.publishedEquipment);
     p.spellLifestealBudget = seq.budget;
     try {
       for (const t of targets.slice(0, limit)) {
         if (p.dead || !this.mageTarget(p, t.id, now)) continue;
         const crit = this.critRandom() < p.stats.critRate;
-        const damage = techniqueDamage(p, t, skill, now, this.countsFor(p));
+        const damage = techniqueDamage(p, t, skill, now, this.countsFor(p), seq.sparkBonus);
         const landed = this.dealDamage(p, t, Math.round(damage * (crit ? p.stats.critDamage : 1)), now, undefined,
-          { technique: skill, ...(crit ? { crit: true } : {}) }, skill === 'arrowRain' ? 'ground' : ranged ? 'ranged' : 'melee');
+          { technique: skill, ...(crit ? { crit: true } : {}),
+            ...(pistol ? { pistolShot: seq.remaining === def.count && t.id === seq.target ? 'primary' : 'extra' } : {}),
+            ...(seq.sparkBonus ? { overcharge: true } : {}) }, skill === 'arrowRain' ? 'ground' : ranged ? 'ranged' : 'melee');
         if (landed && !t.dead && skill === 'shieldBash' && t.kind === 'monster' && !t.elite && t !== this.boss && !t.relicGuard) {
           t.stunnedUntil = now + 1000;
           t.moving = false;
@@ -1767,7 +1808,7 @@ export class World {
       return true;
     }
     if (skill !== 'arcaneShield') {
-      if (!isMageFocus(p.publishedEquipment)) return reject('weapon');
+      if (!isStaff(p.publishedEquipment)) return reject('weapon');
       target = this.mageTarget(p, p.targetId, now);
       if (!target || Math.hypot(target.x - p.x, target.z - p.z) > MAGE.range + staffBonusRange + (target.kind === 'monster' ? target.combatRadius : 0) ||
         !this.pathfinder.lineOfSight(p.x, p.z, target.x, target.z)) return reject('target');
@@ -1778,42 +1819,31 @@ export class World {
     if (p.mana < cost) return reject('mana');
     const firstStar = skill !== 'arcaneShield' && this.mageSetActive(p, 'firststar', 5) &&
       now >= p.setRuntime.firstStarReadyAt && now - p.lastCombatAt >= SET_FIRST_STAR_OUT_OF_COMBAT_MS;
-    const overcharge = skill !== 'arcaneShield' && (p.firearm.charge ?? 0) >= MAGE_OVERCHARGE_SHOTS &&
-      Boolean(mageWeaponSpec(p.publishedEquipment));
     this.interactions.cancel(p); this.relics.cancel(p); this.cancelReload(p);
     this.stats.spellsStarted++;
     if (skill === 'arcaneBurst' || skill === 'starfall') {
-      p.mageCast = { id: this.nextMageCastId++, skill, start: now, until: now + def.castMs!, center: { x: target!.x, z: target!.z }, cost, firstStar, overcharge };
+      p.mageCast = { id: this.nextMageCastId++, skill, start: now, until: now + def.castMs!, center: { x: target!.x, z: target!.z }, cost, firstStar };
       p.spellReadyAt = now + MAGE.globalCooldownMs;
       this.broadcastNear(p.id, { t: 'castState', id: p.id, castId: p.mageCast.id, cast: p.mageCast });
       this.sendSkillState(p, now);
-    } else this.releaseMageSpell(p, skill, now, target ? { x: target.x, z: target.z } : p, target ? [target] : [], cost, firstStar, overcharge);
+    } else this.releaseMageSpell(p, skill, now, target ? { x: target.x, z: target.z } : p, target ? [target] : [], cost, firstStar);
     return true;
   }
 
   private releaseMageSpell(p: Player, skill: MageSpell, now: number, center: Point, targets: Character[],
-    manaCost = SKILLS[skill].manaCost!, firstStar = false, overcharge = false): void {
+    manaCost = SKILLS[skill].manaCost!, firstStar = false): void {
     p.mana -= manaCost;
     p.skillCooldowns[skill] = now + SKILLS[skill].cooldownMs;
     p.spellReadyAt = now + MAGE.globalCooldownMs;
     p.nextAttackAt = Math.max(p.nextAttackAt, now + p.stats.interval);
     p.firearmBlockedUntil = Math.max(p.firearmBlockedUntil, p.spellReadyAt);
-    const gun = mageWeaponSpec(p.publishedEquipment);
-    const staffWeapon = isStaff(p.publishedEquipment);
-    if (overcharge) {
-      p.firearm.charge = 0;
-      p.firearm.chargeUntil = null;
-      this.sendFirearmState(p);
-    }
     this.stats.spellsCompleted++;
     this.broadcastNear(p.id, { t: 'spellRelease', id: p.id, skill, from: { x: p.x, z: p.z }, to: { x: center.x, z: center.z },
-      ...(overcharge ? { overcharge: true as const } : {}), ...(staffWeapon ? { staff: true as const } : {}),
-      ...(p.firearm.charge ? { charge: p.firearm.charge } : {}) });
+      ...(isStaff(p.publishedEquipment) ? { staff: true as const } : {}) });
     if (skill === 'arcaneShield') {
       const shieldBonus = this.mageSetActive(p, 'moonveil', 4) ? SET_MOON_SHIELD_BONUS : 0;
       const durationBonus = this.mageSetActive(p, 'moonveil', 4) ? SET_MOON_SHIELD_DURATION_MS : 0;
-      const gunShield = gun?.shieldSpellPower ?? 0;
-      p.shieldAmount = Math.round(p.maxHp * (MAGE.shieldFraction + shieldBonus + gunShield));
+      p.shieldAmount = Math.round(p.maxHp * (MAGE.shieldFraction + shieldBonus));
       p.shieldUntil = now + SKILLS.arcaneShield.durationMs + durationBonus;
       this.broadcastEffects(p, now);
     } else {
@@ -1823,10 +1853,6 @@ export class World {
       const landedHits: { target: Character; amount: number; pvp: boolean }[] = [];
       let firstStarLanded = false;
       let echoDone = false, critRefund = false;
-      const overchargeSpec = overcharge && gun?.overcharge ? gun.overcharge : undefined;
-      const overchargePower = overchargeSpec
-        ? overchargeSpec.damage * (overchargeSpec.lowHpDouble && p.hp <= p.maxHp * .3 ? 2 : 1)
-        : 0;
       try {
         for (const target of targets) {
           // 前一个目标可能结束了切磋，必须逐个重新检查敌对关系。
@@ -1837,12 +1863,10 @@ export class World {
           let amount = levelDamage(p.stats.damage, p.level) * multiplier * (pvp ? skill === 'starfall' ? .75 : MAGE.pvpDamage : 1);
           const frost = p.profession.frostHit;
           if (skill === 'fireBolt' && frost?.target === target.id && frost.until > now) amount *= 1.2;
-          if (skill !== 'arcaneBurst' && p.moving) amount *= MOVING_PISTOL_DAMAGE_MULTIPLIER;
+          if (skill !== 'arcaneBurst' && p.moving) amount *= MOVING_STAFF_DAMAGE_MULTIPLIER;
           amount *= 1 + this.spellPower(p, skill, now, pvp, Boolean(duel));
           if (firstStar) amount *= 1 + SET_FIRST_STAR_DAMAGE_MULTIPLIER;
-          if (overchargePower) amount *= 1 + overchargePower * (pvp ? MAGE_OVERCHARGE_PVP_MULTIPLIER : 1);
-          const critRate = overchargeSpec?.critRate ?? 0;
-          const critical = this.critRandom() < this.spellCritChance(p, now, pvp, Boolean(duel)) + critRate;
+          const critical = this.critRandom() < this.spellCritChance(p, now, pvp, Boolean(duel));
           if (critical) amount *= this.spellCritDamage(p);
           const rounded = Math.max(1, Math.round(amount));
           const landed = this.dealDamage(p, target, rounded, now, undefined,
@@ -1855,8 +1879,7 @@ export class World {
           landedHits.push({ target, amount: rounded, pvp });
           if (!target.dead && skill === 'frostBolt' && !(target.kind === 'monster' && target.monsterKind === 'ancientDragon') &&
             (!duel || this.duels.pair(p.id, target.id, now))) {
-            const bonus = (this.mageSetActive(p, 'frostwhisper', 4) ? SET_FROST_SLOW_BONUS_MS : 0) +
-              (overchargeSpec?.frostMs ?? 0);
+            const bonus = this.mageSetActive(p, 'frostwhisper', 4) ? SET_FROST_SLOW_BONUS_MS : 0;
             target.frostUntil = now + (pvp ? MAGE.frostPlayerMs : MAGE.frostMonsterMs) + bonus;
             if (this.mageSetActive(p, 'frostwhisper', 4)) this.gainMana(p, SET_FROST_MANA);
             this.broadcastEffects(target, now);
@@ -1879,8 +1902,6 @@ export class World {
         this.gainMana(p, SET_FIRST_STAR_MANA);
         this.setFx(p, 'firststar', 'firstStar');
       }
-      if (overchargeSpec?.mana) this.gainMana(p, overchargeSpec.mana);
-      if (overchargeSpec?.killMana && landedHits.some(hit => hit.target.dead)) this.gainMana(p, overchargeSpec.killMana);
       // 裂界回响只在一次爆破命中至少两个目标时结算，每个目标追加主伤害的一定比例。
       if (skill === 'arcaneBurst' && this.mageSetActive(p, 'riftweaver', 5) && landedHits.length >= SET_RIFT_ECHO_MIN_TARGETS) {
         for (const hit of landedHits) {
@@ -1929,19 +1950,11 @@ export class World {
         (now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen);
       if (p.mana !== old) this.sendMana(p);
     }
-    // 星火每次命中刷新 8 秒；到点整组熄灭，客户端从 firearmState 同步。
-    if ((p.firearm.charge ?? 0) > 0 && (p.firearm.chargeUntil ?? 0) <= now) {
-      p.firearm.charge = 0;
-      p.firearm.chargeUntil = null;
-      this.sendFirearmState(p);
-    }
     const cast = p.mageCast;
     if (!cast || now < cast.until) return;
-    if (p.lootWrites || p.motion || p.moving || p.path || !isMageFocus(p.publishedEquipment) ||
+    if (p.lootWrites || p.motion || p.moving || p.path || !isStaff(p.publishedEquipment) ||
       !this.pathfinder.lineOfSight(p.x, p.z, cast.center.x, cast.center.z)) { this.cancelCast(p.id, now); return; }
-    const overchargeSpec = cast.overcharge ? mageWeaponSpec(p.publishedEquipment)?.overcharge : undefined;
-    const radius = cast.skill === 'starfall' ? 5 : MAGE.burstRadius + (this.mageSetActive(p, 'riftweaver', 4) ? SET_RIFT_RADIUS_BONUS : 0) +
-      (overchargeSpec?.burstRadius ?? 0);
+    const radius = cast.skill === 'starfall' ? 5 : MAGE.burstRadius + (this.mageSetActive(p, 'riftweaver', 4) ? SET_RIFT_RADIUS_BONUS : 0);
     const targets: Character[] = [];
     for (const cell of this.aoi.neighbors(this.aoi.cellAt(cast.center.x, cast.center.z))) for (const id of this.aoi.idsIn(cell)) {
       const target = this.mageTarget(p, id, now);
@@ -1957,7 +1970,7 @@ export class World {
     if (p.mana < cost) { this.cancelCast(p.id, now); return; }
     p.mageCast = undefined;
     this.broadcastNear(p.id, { t: 'castState', id: p.id, castId: cast.id, cast: null });
-    this.releaseMageSpell(p, cast.skill, now, cast.center, selected, cost, cast.firstStar, cast.overcharge);
+    this.releaseMageSpell(p, cast.skill, now, cast.center, selected, cost, cast.firstStar);
   }
 
   private skillDestination(e: Character, direction: Point, distance: number, repel: boolean): Point {
@@ -2116,19 +2129,30 @@ export class World {
     return true;
   }
 
-  equip(id: number, item: ItemId, index?: number): boolean {
+  equip(id: number, item: ItemId, index?: number, requestId?: number): boolean {
     const p = this.players.get(id);
-    const mainBefore = p?.equipment.mainHand;
-    if (!p || p.dead || p.lootWrites || !canEquip(p.classId, p.level, item) ||
-      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance)) return false;
+    if (!p) return false;
+    // 同款互换后原格物品编号不变，重放会换回旧装备。回执只发给原连接。
+    const requests = this.equipRequests.get(p.conn) ?? { last: 0 };
+    if (requestId !== undefined) {
+      if (requestId <= requests.last) return false;
+      requests.last = requestId;
+      this.equipRequests.set(p.conn, requests);
+    }
+    const mainBefore = p.equipment.mainHand;
+    if (p.dead || p.lootWrites || !canEquip(p.classId, p.level, item) ||
+      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance)) {
+      if (requestId !== undefined) p.conn.send({ t: 'equipError', requestId,
+        reason: p.dead ? 'dead' : p.lootWrites ? 'busy' : 'unavailable' });
+      return false;
+    }
     this.cancelCast(p.id);
     this.cancelReload(p);
-    if (p.equipment.mainHand !== mainBefore) {
-      p.firearm.charge = 0;
-      p.firearm.chargeUntil = null;
-      p.staffStillSince = this.clock;
-    }
-    this.commitInventory(p, () => this.sendFirearmState(p));
+    if (ITEMS[item].slot === 'mainHand' || p.equipment.mainHand !== mainBefore) this.mainHandChanged(p);
+    this.commitInventory(p, () => {
+      if (requestId !== undefined) requests.confirmed = requestId;
+      this.sendFirearmState(p);
+    });
     return true;
   }
 
@@ -2139,13 +2163,17 @@ export class World {
       !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance)) return false;
     this.cancelCast(p.id);
     this.cancelReload(p);
-    if (p.equipment.mainHand !== mainBefore) {
-      p.firearm.charge = 0;
-      p.firearm.chargeUntil = null;
-      p.staffStillSince = this.clock;
-    }
+    if (p.equipment.mainHand !== mainBefore) this.mainHandChanged(p);
     this.commitInventory(p, () => this.sendFirearmState(p));
     return true;
+  }
+
+  /** 换装成功时立即打断余段，不能等到下一段再比较物品编号，同款也可能是另一件。 */
+  private mainHandChanged(p: Player): void {
+    this.cancelTechnique(p, this.clock);
+    p.firearm.charge = 0;
+    p.firearm.chargeUntil = null;
+    p.staffStillSince = this.clock;
   }
 
   sortInventory(id: number): void {
@@ -2155,7 +2183,7 @@ export class World {
     sortBag(p.bag);
     if (before.length === p.bag.slots.length && p.bag.slots.every((slot, i) =>
       before[i]?.item === slot?.item && before[i]?.count === slot?.count &&
-      (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0))) {
+      (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) && sameAffixes(before[i]?.affixes, slot?.affixes))) {
       this.sendInventory(p);
     } else this.commitInventory(p);
   }
@@ -3277,10 +3305,8 @@ export class World {
     if ((target.brokenArmorUntil ?? 0) > now && this.setActive(p, 'breaker', 2)) {
       damage = Math.max(1, Math.round(damage * 1.08));
     }
-    if ((pistol || staff) && p.moving) {
-      damage = Math.max(1, Math.round(damage * (pistol ? MOVING_PISTOL_DAMAGE_MULTIPLIER : MOVING_STAFF_DAMAGE_MULTIPLIER)));
-    }
-    if (bow) damage = Math.round(damage * arrowMultiplier(p, target, now, this.countsFor(p)));
+    if (staff && p.moving) damage = Math.max(1, Math.round(damage * MOVING_STAFF_DAMAGE_MULTIPLIER));
+    if (bow || pistol) damage = Math.max(1, Math.round(damage * rangerMultiplier(p, target, now, this.countsFor(p))));
     // 暴击在所有加成之后结算，所以蓄力重击、战意爆发和破甲都能被暴击放大。
     const crit = this.critRandom() < p.stats.critRate;
     if (crit) {
@@ -3295,23 +3321,13 @@ export class World {
       ambush = true;
       skillFx.set = 'ambush';
     }
-    if (pistol) {
-      p.firearm.rounds--;
-      this.stats.pistolShots++;
-      this.sendFirearmState(p);
-    }
+    if (pistol) this.spendRound(p, now);
     const hpBefore = target.hp;
     const landed = this.dealDamage(p, target, damage, now, (pistol || staff || bow) ? {
       origin: { x: p.x, z: p.z }, target: { x: target.x, z: target.z }, interval: p.nextAttackAt - now,
       ...(bow ? { bow: true as const } : staff ? { staff: true as const } : {}),
     } : undefined, skillFx, (pistol || staff || bow) ? 'ranged' : 'melee');
     if (!landed) return;
-    if (bow && target.hp < hpBefore) setFocus(p, p.focus + (this.setActive(p,'dragonfang',4) ? 8 : 6));
-    if (!staff && mageWeaponSpec(p.publishedEquipment) && target.hp < hpBefore) {
-      p.firearm.charge = Math.min(MAGE_OVERCHARGE_SHOTS, (p.firearm.charge ?? 0) + 1);
-      p.firearm.chargeUntil = now + MAGE_CHARGE_EXTINGUISH_MS;
-      this.sendFirearmState(p);
-    }
     if (ambush) this.setFx(p, 'pioneer', 'ambush', damage, true);
     if (target.hp < hpBefore) this.spreadBreakerArmor(p, target, now);
     if (crit && !pistol && !staff && !target.dead && this.setActive(p, 'windstalker', 5) &&
@@ -3325,6 +3341,16 @@ export class World {
         }
       }
     }
+  }
+
+  /** 只在远程普攻实际扣血时调用。切磋制胜一击也要在恢复双方血量前结算。 */
+  private rewardRangerHit(p: Player, now: number): void {
+    setFocus(p, p.focus + (this.setActive(p, 'dragonfang', 4) ? 8 : 6));
+    const hand = p.publishedEquipment.mainHand;
+    if (!hand || !ITEMS[hand].sparkBonus) return;
+    p.firearm.charge = Math.min(SPARK_MAX_STACKS, (p.firearm.charge ?? 0) + 1);
+    p.firearm.chargeUntil = now + SPARK_LIFETIME_MS;
+    this.sendFirearmState(p);
   }
 
   /** 空挥与命中共用冷却，手枪空射同样消耗弹药，但没有伤害或命中消息。 */
@@ -3341,11 +3367,7 @@ export class World {
       (this.setActive(p, 'windstalker', 4) && p.setRuntime.windHasteUntil > now ? 0.9 : 1) *
       (this.dragonBloodActive(p, now) ? SET_DRAGON_BLOOD_INTERVAL_MULTIPLIER : 1);
     p.nextAttackAt = now + interval;
-    if (pistol && !dry) {
-      p.firearm.rounds--;
-      this.stats.pistolShots++;
-      this.sendFirearmState(p);
-    }
+    if (pistol && !dry) this.spendRound(p, now);
     this.broadcastNear(p.id, { t: 'attackMiss', id: p.id, direction: { ...p.attackDirection },
       ...(pistol || staff || bow ? { shot: { interval, ...(bow ? { bow: true as const } : staff ? { staff: true as const } : {}), ...(dry ? { dry: true as const } : {}) } } : {}) });
   }
@@ -3586,6 +3608,9 @@ export class World {
     const defeated = duel && amount >= target.hp - 1;
     amount = Math.min(duel ? Math.max(0, target.hp - 1) : target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
+    if (amount > 0 && shot && attacker.kind === 'player' && attacker.classId === 'archer') {
+      this.rewardRangerHit(attacker, now);
+    }
     if (target.kind === 'player' && amount > 0 && !duel) this.updateSundrake(target, now);
     this.stats.hits++;
     if (attacker.kind === 'player') attacker.lastCombatAt = now;
@@ -4453,12 +4478,15 @@ export class World {
 
   private sendInventory(p: Player): void {
     if (p.lootWrites > 0) return;
+    const equip = this.equipRequests.get(p.conn);
     p.conn.send({ t: 'inv', gold: p.bag.gold, slots: cloneSlots(p.bag.slots), equipment: { ...p.equipment },
+      ...(equip?.confirmed !== undefined ? { equipRequestId: equip.confirmed } : {}),
       ...(Object.keys(p.equipmentAffixes).length ? { equipmentAffixes: { ...p.equipmentAffixes } } : {}),
       ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}),
       ...(Object.keys(p.runes).length ? { runes: { ...p.runes } } : {}),
       ...(p.diedInPvp ? { lostInPvp: true } : {}), ...(p.discarded ? { discarded: p.discarded } : {}),
       ...(p.warehouseChange ? { warehouseChange: p.warehouseChange } : {}) });
+    if (equip) equip.confirmed = undefined;
     p.discarded = undefined;
     p.warehouseChange = undefined;
     this.sendMana(p);

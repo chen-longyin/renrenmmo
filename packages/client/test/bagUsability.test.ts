@@ -6,6 +6,67 @@ import { equipmentPreview } from '../src/itemTooltip';
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('穿戴请求确认', () => {
+  it('等待回执时保留详情高度，恢复操作后交回布局计算', () => {
+    const panel = setup().hud['bag'];
+    const detail = panel['detail'];
+    Object.defineProperty(detail, 'offsetHeight', { value: 165 });
+    panel['pendingEquip'] = 1;
+    panel['render']();
+    expect(detail.style.minHeight).toBe('165px');
+    panel.finishEquip(1);
+    panel['render']();
+    expect(detail.style.minHeight).toBe('');
+  });
+
+  function equipPanel() {
+    const bag: BagPanel = Object.create(BagPanel.prototype);
+    const send = vi.fn(() => true);
+    const slots = readBag({}, [{ item: 'mage_staff_1', count: 1, enhance: 10 }]);
+    Object.assign(bag, {
+      alive: true, nextEquipId: 1, onEquip: send, bag: slots, element: { hidden: true },
+      tooltip: { setEquipment: vi.fn(), hide: vi.fn() }, notice: { textContent: '' },
+      discardDialog: { pending: false, inventory: vi.fn(), close: vi.fn(), reset: vi.fn() },
+      preview: { hide: vi.fn() },
+    });
+    const equip = () => bag['requestEquip']('mage_staff_1', 0);
+    return { bag, slots, send, equip };
+  }
+
+  it('重复点击、关面板、无关背包刷新与过期回执都不会再次穿戴', () => {
+    const { bag, slots, send, equip } = equipPanel();
+    equip();
+    equip();
+    bag.hide();
+    bag.setInventory({ ...slots, gold: 100 }, { mainHand: 'mage_staff_1' });
+    bag.finishEquip(2, 'busy');
+    equip();
+    expect(send.mock.calls).toEqual([['mage_staff_1', 0, 1]]);
+    bag.finishEquip(1);
+    expect(bag['busy']).toBe(false);
+    equip();
+    bag.finishEquip(1);
+    expect(bag['busy']).toBe(true);
+    expect(send).toHaveBeenLastCalledWith('mage_staff_1', 0, 2);
+  });
+
+  it('发送失败、服务器拒绝和断线均解除等待，断线后不重放', () => {
+    const { bag, send, equip } = equipPanel();
+    send.mockReturnValueOnce(false);
+    equip();
+    expect(bag['busy']).toBe(false);
+    expect(bag['notice'].textContent).toContain('未发送');
+    equip();
+    bag.finishEquip(2, 'busy');
+    expect(bag['busy']).toBe(false);
+    expect(bag['notice'].textContent).toContain('正在保存');
+    equip();
+    bag.resetBagRequests();
+    expect(bag['busy']).toBe(false);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+});
+
 function setup() {
   // 仅替代 DOM 容器；HUD 法力更新、背包可用性与详情按钮均执行实际代码。
   class Element {

@@ -1,5 +1,5 @@
-import { canEquip, canEquipClass, bagRoom, bagTotals, ITEMS, prepareEquipFromBag, sellProblem } from '@mmo/shared';
-import type { CharacterClass, AffixMap, Bag, Equipment, EquipSlot, ItemId } from '@mmo/shared';
+import { canEquip, canEquipClass, bagRoom, bagTotals, ITEMS, matchesEquipped, prepareEquipFromBag, sellProblem } from '@mmo/shared';
+import type { CharacterClass, AffixMap, Bag, EnhanceMap, Equipment, EquipSlot, ItemId } from '@mmo/shared';
 
 export type BagActionId = 'detail' | 'equip' | 'use' | 'sell' | 'move' | 'unequip' | 'discard' | 'shortcut';
 export interface BagAction {
@@ -19,6 +19,8 @@ export function itemContextActions(options: {
   bag: Bag;
   gear: Equipment;
   item: ItemId;
+  index?: number;
+  enhances?: EnhanceMap;
   alive: boolean;
   canUse: boolean;
   canUseReason?: string;
@@ -32,8 +34,11 @@ export function itemContextActions(options: {
   if (def.slot) {
     const classId = options.classId ?? 'adventurer';
     const allowed = canEquip(classId, options.level ?? 1, item);
-    const same = gear[def.slot] === item;
-    const room = !!prepareEquipFromBag(bag, gear, affixes, item);
+    const index = options.index ?? bag.slots.findIndex(stack => stack?.item === item);
+    const candidate = bag.slots[index];
+    const enhances = options.enhances ?? {};
+    const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate);
+    const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances);
     actions.push(action('equip', '穿戴', alive && allowed && !same && room,
       !canEquipClass(classId, item) ? '当前职业不可穿戴' : !allowed ? `需要 ${def.requiredLevel} 级` :
       !alive ? '倒地时不能换装' : same ? '已装备同款' : '背包空间不足，无法收回互斥装备'));

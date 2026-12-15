@@ -1,7 +1,7 @@
-import { CLASS_NAMES, isMageSpell, SKILLS, SKILL_DESCRIPTIONS, SKILL_IDS, skillForClass } from '@mmo/shared';
+import { CLASS_NAMES, isMageSpell, SKILLS, SKILL_IDS, skillForClass } from '@mmo/shared';
 import type { CharacterClass, SkillId } from '@mmo/shared';
 import type { ActionAvailability } from './actionBar';
-import { actionIcons } from './actionBar';
+import { actionIcons, skillDescription, skillLabel, unavailableSkill } from './actionBar';
 import { uiIcon, uiText } from './ui';
 
 export type MouseSlot = 0 | 1;
@@ -35,7 +35,6 @@ export function readMouseActions(value: unknown, classId: CharacterClass, level:
   return [first, second];
 }
 
-const label = (action: MouseAction) => action.kind === 'attack' ? '普通攻击' : SKILLS[action.id].name;
 const icon = (action: MouseAction) => uiIcon(actionIcons[action.kind === 'attack' ? 'attack' : action.id]);
 const sameAction = (a: MouseAction, b: MouseAction) =>
   a.kind === 'attack' ? b.kind === 'attack' : b.kind === 'skill' && a.id === b.id;
@@ -50,9 +49,9 @@ function actionStats(action: MouseAction, detail = false): string {
   return `${cooldown} · ${cost}`;
 }
 
-function actionDescription(action: MouseAction): string {
+function actionDescription(action: MouseAction, pistol: boolean): string {
   if (action.kind === 'attack') return '按当前武器的冷却时间出手，手枪射击消耗子弹。点中商人、掉落物或场景交互点时优先交互。';
-  return SKILL_DESCRIPTIONS[action.id];
+  return skillDescription(action.id, pistol);
 }
 
 /** 模式二的两个鼠标技能槽。绑定和快捷键一样只保存意图，实际释放仍由 Game 处理。 */
@@ -60,6 +59,16 @@ export class MouseSkillBar {
   readonly element = document.createElement('div');
   readonly editor = document.createElement('dialog');
   onActivate?: (slot: MouseSlot, action: MouseAction) => void;
+  private pistol = false;
+  private label(action: MouseAction): string {
+    return action.kind === 'attack' ? '普通攻击' : skillLabel(action.id, this.pistol);
+  }
+  setPistol(pistol: boolean): void {
+    if (this.pistol === pistol) return;
+    this.pistol = pistol;
+    this.render();
+    if (this.editor.open) this.refreshUnlocks?.(true);
+  }
   private readonly buttons: { button: HTMLButtonElement; seconds: HTMLElement }[] = [];
   private readonly edit = document.createElement('button');
   private actions: [MouseAction, MouseAction] = [...DEFAULT_MOUSE_ACTIONS];
@@ -154,7 +163,7 @@ export class MouseSkillBar {
       button.style.setProperty('--cooldown', duration ? `${Math.min(100, left / duration * 100)}%` : '0%');
       const countdown = left ? String(Math.ceil(left / 1000)) : '';
       if (seconds.textContent !== countdown) seconds.textContent = countdown;
-      const title = `${slotNames[index]} · ${label(action)}${reason ? ` ${reason}` : ''}`;
+      const title = `${slotNames[index]} · ${this.label(action)}${reason ? ` ${reason}` : ''}`;
       if (button.title !== title) { button.title = title; button.setAttribute('aria-label', title); }
       button.setAttribute('aria-disabled', String(!!reason));
     });
@@ -163,21 +172,7 @@ export class MouseSkillBar {
   private unavailable(action: MouseAction, now: number): string {
     const state = this.state;
     if (state.hp <= 0) return '倒地时不能使用';
-    if (action.kind === 'skill') {
-      const skill = SKILLS[action.id];
-      if (!skillForClass(this.classId, action.id)) return '当前职业不可使用';
-      if ((state.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
-      if (isMageSpell(action.id)) {
-        if (state.casting) return '正在施法';
-        if ((state.spellReadyAt ?? 0) > now) return '法术公共冷却中';
-        if ((state.mana ?? 0) < (skill.manaCost ?? 0)) return '法力不足';
-        if (action.id === 'manaFlow' && state.maxMana && state.mana === state.maxMana) return '法力已满';
-      }
-      if (state.level < skill.level) return `${skill.level} 级解锁`;
-      if ((state.cooldowns[action.id] ?? 0) > now) return '冷却中';
-      if ((state.items.battle_sigil ?? 0) < skill.cost) return '战技徽记不足';
-    }
-    return '';
+    return action.kind === 'skill' ? unavailableSkill(action.id, this.classId, state, now) : '';
   }
 
   private activate(slot: MouseSlot): void {
@@ -195,7 +190,7 @@ export class MouseSkillBar {
     this.buttons.forEach(({ button, seconds }, index) => {
       const action = this.actions[index as MouseSlot];
       button.replaceChildren(icon(action), uiText('hud-key', slotNames[index]), seconds,
-        uiText('hud-action-label', label(action)));
+        uiText('hud-action-label', this.label(action)));
       button.setAttribute('aria-keyshortcuts', index === 0 ? 'MouseLeft' : 'MouseRight');
     });
   }
@@ -225,8 +220,8 @@ export class MouseSkillBar {
 
     const description = document.createElement('div'); description.className = 'action-binding-description';
     const describe = (action: MouseAction) => {
-      description.replaceChildren(uiText('mouse-detail-name', label(action)), uiText('mouse-detail-stats', actionStats(action, true)),
-        uiText('mouse-detail-text', actionDescription(action)));
+      description.replaceChildren(uiText('mouse-detail-name', this.label(action)), uiText('mouse-detail-stats', actionStats(action, true)),
+        uiText('mouse-detail-text', actionDescription(action, this.pistol)));
     };
     const choices = document.createElement('div'); choices.className = 'action-editor-choices';
     const options: MouseAction[] = [
@@ -238,7 +233,7 @@ export class MouseSkillBar {
     const entries = options.map(action => {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'action-editor-choice';
       const text = uiText('action-editor-choice-text', '');
-      const name = uiText('action-editor-choice-name', label(action));
+      const name = uiText('action-editor-choice-name', this.label(action));
       const bound = uiText('mouse-bound', '');
       const status = uiText('action-choice-level', '');
       text.append(name, bound, status);
@@ -251,16 +246,17 @@ export class MouseSkillBar {
         this.save(); this.render(); refreshBindings();
       };
       choices.append(button);
-      return { action, button, bound, status };
+      return { action, button, bound, status, name };
     });
 
     const refreshBindings = () => {
       slotButtons.forEach((button, i) => {
         const action = this.actions[i];
         button.setAttribute('aria-pressed', String(i === selected));
-        button.replaceChildren(icon(action), uiText('action-editor-slot-label', `${slotNames[i]} · ${label(action)}`));
+        button.replaceChildren(icon(action), uiText('action-editor-slot-label', `${slotNames[i]} · ${this.label(action)}`));
       });
-      for (const { action, bound } of entries) {
+      for (const { action, bound, name } of entries) {
+        name.textContent = this.label(action);
         bound.textContent = slotNames.filter((_, i) => sameAction(this.actions[i], action)).join(' · ');
       }
       describe(this.actions[selected]);

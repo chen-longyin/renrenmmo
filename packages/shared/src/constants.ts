@@ -1,9 +1,9 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本；README 中的版本号必须同步。 */
-export const GAME_VERSION = '1.0.0';
+export const GAME_VERSION = '1.1.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 40;
+export const GAME_PROTOCOL_VERSION = 41;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;
@@ -22,9 +22,11 @@ export const CLIENT_STAFF_HOLD_RANGE = 11.8;
 export const CLIENT_STAFF_SPELL_MARGIN = .5;
 export const STAFF_STILL_MS = 1500;
 export const MOVING_STAFF_DAMAGE_MULTIPLIER = .8;
-export const MAGE_OVERCHARGE_SHOTS = 3;
-export const MAGE_CHARGE_EXTINGUISH_MS = 8000;
-export const MAGE_OVERCHARGE_PVP_MULTIPLIER = .6;
+
+// ---- 游侠魔铳 ----
+export const SPARK_MAX_STACKS = 3;
+export const SPARK_LIFETIME_MS = 8000;
+export const SPARK_PVP_MULTIPLIER = .6;
 
 /** 单挑仅放开同意的双方；所有时限使用服务器时钟。 */
 export const DUEL_INVITE_RANGE = 12;

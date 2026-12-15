@@ -1,6 +1,6 @@
 import type { ThreatMeter } from './threatMeter';
 import type { CharacterClass, CharacterInfo, MageCast } from '@mmo/shared';
-import { isMageSpell } from '@mmo/shared';
+import { isMageSpell, isPistol, SPARK_MAX_STACKS } from '@mmo/shared';
 import { ActionBar } from './actionBar';
 import { MouseSkillBar } from './mouseSkills';
 import type { MouseAction, MouseSlot } from './mouseSkills';
@@ -31,7 +31,7 @@ import { Minimap } from './minimap';
 import { WorldMapPanel } from './worldMap';
 import type { QuestMarker } from './minimap';
 import { QuestTrackerLayout } from './questLayout';
-import type { Affix, DiscardRequest, DiscardReceipt, DiscardErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
+import type { Affix, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import { ShopPanel } from './shop';
 import { SetStatusPanel } from './setStatus';
 import type { SetStateView } from './setStatus';
@@ -141,7 +141,7 @@ export class Hud {
   onSkill: ((skill: SkillId) => void) | null = null;
   onMouseAttack: ((slot: MouseSlot) => void) | null = null;
   onReload: (() => void) | null = null;
-  onEquip: ((item: ItemId, index: number) => void) | null = null;
+  onEquip: ((item: ItemId, index: number, requestId: number) => boolean) | null = null;
   onSort: (() => void) | null = null;
   onSwap: ((from: number, to: number) => void) | null = null;
   onDiscard: ((request: DiscardRequest) => boolean) | null = null;
@@ -186,7 +186,9 @@ export class Hud {
   private readonly weaponName = uiText('hud-weapon-name', '');
   private readonly weaponPower = uiText('hud-weapon-power', '');
   private readonly weaponState = uiText('hud-weapon-state', '');
+  private readonly sparkLabel = uiText('hud-spark-label', '星火');
   private readonly chargePips = document.createElement('span');
+  private firearm: FirearmState = { rounds: 0, reloadUntil: null };
   private readonly firearmPanel = document.createElement('div');
   private readonly ammo = uiText('hud-ammo', '');
   private readonly reloadHint = uiText('hud-reload-hint', '');
@@ -290,8 +292,8 @@ export class Hud {
     weaponInfo.className = 'hud-weapon-info';
     this.chargePips.className = 'hud-charge-pips';
     this.chargePips.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 3; i++) this.chargePips.append(document.createElement('span'));
-    weaponInfo.append(this.weaponName, this.weaponPower, this.weaponState, this.chargePips);
+    for (let i = 0; i < SPARK_MAX_STACKS; i++) this.chargePips.append(document.createElement('span'));
+    weaponInfo.append(this.weaponName, this.weaponPower, this.weaponState);
     weapon.append(this.weaponIcon, weaponInfo);
     this.itemTooltip.bind(weapon, () => this.currentWeapon
       ? { item: this.currentWeapon, equipped: true, ...(this.currentEnhances.mainHand ? { enhance: this.currentEnhances.mainHand } : {}) }
@@ -368,7 +370,10 @@ export class Hud {
     const progress = document.createElement('div');
     progress.className = 'hud-reload-progress';
     progress.append(this.reloadFill);
-    ammunition.append(this.ammo, this.reloadHint, progress);
+    const counters = document.createElement('div');
+    counters.className = 'hud-ammo-counters';
+    counters.append(this.ammo, this.sparkLabel, this.chargePips);
+    ammunition.append(counters, this.reloadHint, progress);
     this.reloadButton.type = 'button';
     this.reloadButton.className = 'hud-reload-button';
     this.reloadButton.setAttribute('aria-keyshortcuts', 'R');
@@ -389,7 +394,7 @@ export class Hud {
 
     this.bag.onShortcut = item => this.actionBar.assignItem({ kind: 'item', id: item });
     this.bag.onUse = (item, index) => this.onUsePotion?.(item, index);
-    this.bag.onEquip = (item, index) => this.onEquip?.(item, index);
+    this.bag.onEquip = (item, index, requestId) => this.onEquip?.(item, index, requestId) ?? false;
     this.bag.onUnequip = (slot, item) => this.onUnequip?.(slot, item);
     this.bag.onSocket = (target, rune) => this.onRuneSocket?.(target, rune);
     this.bag.onUnsocket = (target, rune) => this.onRuneUnsocket?.(target, rune);
@@ -551,6 +556,7 @@ export class Hud {
     const changed = this.level !== level;
     this.level = level;
     this.itemTooltip.setPlayer(level, this.classId);
+    this.shop.setPlayer(level, this.classId);
     // 背包和等级可能先于本人入场到达，同等级换角色也需要按职业重算。
     this.updateWeaponPower();
     if (changed) {
@@ -644,11 +650,16 @@ export class Hud {
 
   runeError(reason: RuneErrorReason): void { this.bag.runeError(reason); }
 
-  resetDiscard(): void { this.bag.resetDiscard(); }
+  finishEquip(requestId: number, reason?: EquipErrorReason): void { this.bag.finishEquip(requestId, reason); }
+
+  resetBagRequests(): void { this.bag.resetBagRequests(); }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}): void {
     const items = bagTotals(bag), weapon = gear.mainHand ?? null;
     this.currentWeapon = weapon;
+    const pistol = isPistol(gear);
+    this.actionBar.setPistol(pistol);
+    this.mouseSkills.setPistol(pistol);
     this.currentEnhances = enhances;
     this.goldCount = items.gold ?? 0;
     this.gold.textContent = String(this.goldCount);
@@ -816,16 +827,24 @@ export class Hud {
     const def = weapon ? ITEMS[weapon] : undefined;
     let text = '';
     if (def?.staffWeapon) text = moving ? '星穹共鸣已中断' : `星穹共鸣 · 站定 ${(def.staffWeapon.stillMs / 1000).toFixed(1)} 秒`;
-    else if (def?.mageWeapon) text = `星火 ${Math.min(3, charge)} / 3${charge >= 3 ? ' · 下一发法术过载' : ''}`;
     if (this.weaponState.textContent !== text) this.weaponState.textContent = text;
     this.weaponState.hidden = !text;
-    this.chargePips.hidden = !def?.mageWeapon;
-    if (def?.mageWeapon) for (let index = 0; index < 3; index++)
+    this.sparkLabel.hidden = this.chargePips.hidden = !def?.sparkBonus;
+    if (!def?.sparkBonus) return;
+    const label = charge >= SPARK_MAX_STACKS ? '过载' : '星火';
+    if (this.sparkLabel.textContent !== label) this.sparkLabel.textContent = label;
+    const aria = `${label} ${charge} / ${SPARK_MAX_STACKS}`;
+    if (this.sparkLabel.getAttribute('aria-label') !== aria) this.sparkLabel.setAttribute('aria-label', aria);
+    for (let index = 0; index < SPARK_MAX_STACKS; index++)
       this.chargePips.children[index]?.classList.toggle('active', index < charge);
   }
 
   setFirearm(state: FirearmState, now: number, moving: boolean): void {
     const pistol = this.currentWeapon !== null && ITEMS[this.currentWeapon].weapon?.kind === 'pistol';
+    if (this.firearm !== state) {
+      this.firearm = state;
+      if (pistol) this.updateCooldown(performance.now());
+    }
     this.setWeaponState(this.currentWeapon, state.charge ?? 0, moving);
     this.firearmPanel.hidden = !pistol;
     if (!pistol) return;
@@ -837,7 +856,7 @@ export class Hud {
     const text = `${state.rounds} / ${magazineSize} · 备用 ∞`;
     if (this.ammo.textContent !== text) this.ammo.textContent = text;
     const hint = this.currentHp <= 0 ? '倒地后需要重新装填'
-      : reloading ? `换弹中 ${(left / 1000).toFixed(1)} 秒` : state.rounds === 0 ? '等待自动换弹' : '移动可射击与换弹 · 跑射伤害 -20%';
+      : reloading ? `换弹中 ${(left / 1000).toFixed(1)} 秒` : state.rounds === 0 ? '等待自动换弹' : `移动可射击与换弹 · 跑射伤害 -${this.level >= 25 ? 10 : 20}%`;
     if (this.reloadHint.textContent !== hint) this.reloadHint.textContent = hint;
     this.reloadFill.style.width = reloading ? `${Math.round((1 - left / reloadMs) * 100)}%` : '0%';
     this.reloadButton.disabled = this.currentHp <= 0 || reloading || state.rounds >= magazineSize;
@@ -850,10 +869,14 @@ export class Hud {
     const reason = this.currentHp >= this.maxHp ? '生命已满' : now < this.potionReadyAt ? '补给仍在冷却' : '当前无法使用';
     this.bag.setUsability(alive, canHeal, reason, now >= this.potionReadyAt,
       this.classId === 'mage' && this.mana < this.maxMana);
-    this.actionBar.update({ classId: this.classId, mana: this.mana, maxMana: this.maxMana, spellReadyAt: this.spellReadyAt, casting: !!this.mageCast, hp: this.currentHp, maxHp: this.maxHp, level: this.level, items: this.currentItems,
-      cooldowns: this.skillCooldowns, potionReadyAt: this.potionReadyAt }, now);
-    this.mouseSkills?.update({ classId: this.classId, mana: this.mana, maxMana: this.maxMana, spellReadyAt: this.spellReadyAt, casting: !!this.mageCast, hp: this.currentHp, maxHp: this.maxHp, level: this.level, items: this.currentItems,
-      cooldowns: this.skillCooldowns, potionReadyAt: this.potionReadyAt }, now);
+    const state = {
+      classId: this.classId, mana: this.mana, maxMana: this.maxMana, spellReadyAt: this.spellReadyAt,
+      casting: !!this.mageCast, hp: this.currentHp, maxHp: this.maxHp, level: this.level, items: this.currentItems,
+      cooldowns: this.skillCooldowns, potionReadyAt: this.potionReadyAt,
+      firearm: this.currentWeapon && ITEMS[this.currentWeapon].weapon?.kind === 'pistol' ? this.firearm : undefined,
+    };
+    this.actionBar.update(state, now);
+    this.mouseSkills?.update(state, now);
   }
 
   activateSlot(index: number): void { this.actionBar.activate(index); }

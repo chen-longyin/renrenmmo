@@ -201,6 +201,10 @@ describe('40 格行囊', () => {
     const decode = (msg: unknown) => decodeClientMsg(JSON.stringify(msg));
     for (const index of [-1, 40, 1.5, '1', null, undefined])
       expect(decode({ t: 'equip', item: 'axe_2', index })).toBeNull();
+    const equip = { t: 'equip', item: 'mage_staff_1', index: 0, requestId: 1 };
+    expect(decode(equip)).toEqual(equip);
+    for (const requestId of [0, -1, 1.5, '1', false, null, Number.MAX_SAFE_INTEGER + 1])
+      expect(decode({ ...equip, requestId })).toBeNull();
     expect(decode({ t: 'equip', item: 'potion', index: 0 })).toBeNull();
     expect(decode({ t: 'use', item: 'potion', index: 40 })).toBeNull();
     expect(decode({ t: 'unequip', slot: 'head', item: 'axe_2' })).toBeNull();

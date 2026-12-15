@@ -1,7 +1,7 @@
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
-import { professionSpeed, frostSpeedFactor, MAGE_OVERCHARGE_SHOTS } from '@mmo/shared';
+import { professionSpeed, frostSpeedFactor, firearmProblem, isRangerShot, SPARK_MAX_STACKS } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
 import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE } from '@mmo/shared';
 import { RelicView } from './relicView';
@@ -485,9 +485,8 @@ export class Game {
       if (open) { this.input.cancelRotation(); this.cancelKeyboard(); }
       if (this.hud.menuOpen) { this.headingToShop = null; this.headingToWarehouse = null; }
     };
-    this.hud.onEquip = (item, index) => {
-      if (!this.selfDead) this.net.send({ t: 'equip', item, index });
-    };
+    this.hud.onEquip = (item, index, requestId) =>
+      !this.selfDead && this.net.send({ t: 'equip', item, index, requestId });
     this.hud.onUnequip = (slot, item) => {
       if (!this.selfDead) this.net.send({ t: 'unequip', slot, item });
     };
@@ -731,9 +730,10 @@ export class Game {
         this.onAttackMiss(msg.id, msg.direction, msg.shot);
         break;
       case 'firearmState':
-        if (msg.charge === MAGE_OVERCHARGE_SHOTS && this.firearm.charge === MAGE_OVERCHARGE_SHOTS - 1) this.sound.play('charge');
+        if (msg.charge === SPARK_MAX_STACKS && this.firearm.charge === SPARK_MAX_STACKS - 1) this.sound.play('charge');
         this.firearm = { rounds: msg.rounds, reloadUntil: msg.reloadUntil,
           charge: msg.charge ?? 0, chargeUntil: msg.chargeUntil ?? null };
+        this.hud.setFirearm(this.firearm, this.net.serverNow(), this.local.moving);
         this.selfView?.setReload(msg.reloadUntil, this.net.serverNow());
         break;
       case 'reloadPose': {
@@ -748,7 +748,11 @@ export class Game {
       case 'heal':
         this.onHeal(msg.id, msg.amount, msg.source);
         break;
+      case 'equipError':
+        this.hud.finishEquip(msg.requestId, msg.reason);
+        break;
       case 'inv': {
+        if (msg.equipRequestId !== undefined) this.hud.finishEquip(msg.equipRequestId);
         this.relics.panel.inventory({ gold: msg.gold, slots: msg.slots });
         this.interactions.runes(msg.runes ?? {});
         const forged = this.interactions.inventory({gold:msg.gold,slots:msg.slots}, msg.lostInPvp, msg.equipment, msg.equipmentEnhance ?? {});
@@ -799,10 +803,16 @@ export class Game {
         if (!actor?.alive) break;
         const origin = actor.root.position;
         const center = msg.skill === 'pledge' && msg.target ? this.viewOf(msg.target)?.root.position ?? msg.center : msg.center;
-        actor.performTechnique(msg.skill, center.x, center.z);
+        if (msg.weapon === 'pistol' && isRangerShot(msg.skill)) {
+          this.rangerShot(msg.id, actor, center, msg.target ? this.viewOf(msg.target)?.height : undefined, msg.skill, msg.overcharge);
+          if (msg.skill === 'arrowRain') this.mageEffects.release(msg.id, 'bulletRain', origin, center, msg.at);
+          break;
+        }
+        // 持枪的印记与后跃保留原持枪／装填动画，不能套用弓或盾的手臂姿势。
+        if (msg.weapon !== 'pistol') actor.performTechnique(msg.skill, center.x, center.z);
         this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at);
         if (msg.skill !== 'taunt' && msg.skill !== 'backstep') {
-          const cue = actor.weaponKind === 'bow' ? msg.skill === 'mark' ? 'charge' : 'bowString' :
+          const cue = msg.skill === 'mark' ? 'charge' : msg.weapon === 'bow' ? 'bowString' :
             msg.skill === 'whirlwind' ? 'slash' : msg.skill === 'shieldBash' ? 'block' : 'shield';
           this.playAt(cue, origin.x, origin.z, msg.id === this.selfId);
         }
@@ -942,7 +952,7 @@ export class Game {
     this.hud.onSort = null;
     this.hud.onSwap = null;
     this.hud.onDiscard = null;
-    this.hud.resetDiscard();
+    this.hud.resetBagRequests();
     this.hud.onUsePotion = null;
     this.hud.onSkill = null;
     this.hud.onEquip = null;
@@ -1230,6 +1240,19 @@ export class Game {
     this.playAt(cue, x, z, own, 'fall-' + id, Math.max(impact, contact));
   }
 
+  private rangerShot(from: number, actor: EntityView, center: { x: number; z: number }, height: number | undefined,
+    skill: SkillId, overcharge?: true, traceOnly = false): void {
+    const y = (height ?? 1.8) * .6;
+    if (!traceOnly) {
+      actor.shoot(center.x, center.z, y, skill === 'flurry' ? 400 : 800);
+      this.playAt('gunshot', actor.root.position.x, actor.root.position.z, from === this.selfId);
+    }
+    if (actor.inForeground && actor.muzzlePosition(this.muzzle)) {
+      this.shotTarget.set(center.x, y, center.z);
+      this.firearmEffects.shoot(this.muzzle, this.shotTarget, { overcharge });
+    }
+  }
+
   private onHit(from: number, to: number, damage: number, shot?: Extract<ServerMsg, { t: 'hit' }>['shot'], skillFx?: SkillHitFx): void {
     if (to === this.selfId) { this.attackerId = from; this.attackerUntil = performance.now() + 6000; }
     const attacker = this.viewOf(from);
@@ -1280,8 +1303,13 @@ export class Game {
     const remote = this.remotes?.get(from === this.selfId ? to : from);
     if (own) this.soundtrack?.hit(performance.now(),remote?.kind === 'player',remote?.monsterKind === 'ancientDragon');
     const melee = !shot && !skillFx?.spell && !skillFx?.technique;
-    if (attacker && (skillFx?.technique === 'flurry' || skillFx?.technique === 'multiShot'))
-      this.mageEffects.release(from, 'arrow', attacker.root.position, target.root.position, this.net.serverNow());
+    if (attacker && (skillFx?.technique === 'flurry' || skillFx?.technique === 'multiShot')) {
+      if (skillFx.pistolShot === 'extra') {
+        this.rangerShot(from, attacker, target.root.position, target.height, skillFx.technique, skillFx.overcharge, skillFx.technique === 'multiShot');
+      } else if (!skillFx.pistolShot) {
+        this.mageEffects.release(from, 'arrow', attacker.root.position, target.root.position, this.net.serverNow());
+      }
+    }
     const swing = melee && !skillFx?.repel && (attacker?.attack(x, z, skillFx) ?? false);
     if (melee) {
       // 原版挥击本身包含破风和接触。随 hit 响一次，接触回调只处理画面。
@@ -1376,7 +1404,7 @@ export class Game {
       motion: '位移中无法释放', casting: '正在施法中', item: '正在使用物品', interaction: '请先完成当前交互',
     }[busyReason];
     const text = {
-      class: '当前职业无法使用', mana: '法力不足', manaFull: '法力已满', focus: '专注不足', moving: '请站定后施法', busy: busy ?? '请先结束当前动作', target: '需要近处可攻击的目标', weapon: '需要装备适合此技能的武器', blocked: '前方空间不足',
+      class: '当前职业无法使用', mana: '法力不足', manaFull: '法力已满', focus: '专注不足', ammo: '弹匣已空，请换弹', reloading: '正在换弹', moving: '请站定后施法', busy: busy ?? '请先结束当前动作', target: '需要近处可攻击的目标', weapon: '需要装备适合此技能的武器', blocked: '前方空间不足',
       range: '目标距离过远', obstructed: '目标被障碍物挡住',
       locked: '技能尚未解锁', cooldown: '技能还在冷却', missingItem: '战斗徽记不足', dead: '倒地时无法施放',
     }[reason];
@@ -1765,6 +1793,11 @@ export class Game {
 
   private useSkill(skill: SkillId): void {
     if (this.selfDead || this.selfName === null || !this.selfView || this.local.inCombatMotion) return;
+    // 场景里的鼠标绑定可以绕过动作栏，选敌和交互完成后再拦截不可释放的射击。
+    if (isRangerShot(skill) && isPistol(this.equipment)) {
+      const problem = firearmProblem(this.firearm);
+      if (problem) { this.showSkillError(problem); return; }
+    }
     const now = performance.now();
     if (skill === 'jump' || skill === 'dodge') {
       if (this.local.display.awaitingMotion) return;

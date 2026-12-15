@@ -1,4 +1,4 @@
-import { professionSpeed, MAX_FOCUS, SKILLS, attackProfile, isBow, isTwoHandedMelee, ITEMS, levelDamage } from '@mmo/shared';
+import { professionSpeed, MAX_FOCUS, SKILLS, attackProfile, isRangerWeapon, isPistol, MOVING_PISTOL_DAMAGE_MULTIPLIER, SPARK_PVP_MULTIPLIER, isTwoHandedMelee, ITEMS, levelDamage } from '@mmo/shared';
 import type { Point, SkillErrorReason, SkillId, SetCounts } from '@mmo/shared';
 import type { Character, Player } from './entity';
 
@@ -10,6 +10,8 @@ export interface Sequence {
   next: number;
   remaining: number;
   budget: number;
+  /** 接受技能时锁定，后续各段共享这次加成。 */
+  sparkBonus: number;
   weapon: Player['equipment']['mainHand'];
 }
 export interface Protection {
@@ -45,7 +47,7 @@ export const TECHNIQUES = {
 export function checkGear(p: Player, skill: SkillId): SkillErrorReason | undefined {
   const gear = p.publishedEquipment;
   if ((skill === 'shieldBash' || skill === 'holyGuard') && !gear.offHand) return 'weapon';
-  if (p.classId === 'archer' && skill !== 'backstep' && !isBow(gear)) return 'weapon';
+  if (p.classId === 'archer' && skill !== 'backstep' && !isRangerWeapon(gear)) return 'weapon';
   if (skill === 'whirlwind' && !(gear.mainHand && isTwoHandedMelee(ITEMS[gear.mainHand]))) return 'weapon';
   if ((SKILLS[skill].focusCost ?? 0) > p.focus) return 'focus';
 }
@@ -57,17 +59,19 @@ export function setFocus(p: Player, focus: number): void {
   p.conn.send({ t: 'focusState', focus: value });
 }
 
-export function arrowMultiplier(p: Player, target: Character, now: number, sets: SetCounts): number {
+export function rangerMultiplier(p: Player, target: Character, now: number, sets: SetCounts): number {
   const mark = p.profession.marked;
   const marked = mark && mark.target === target.id && mark.until > now;
-  const moving = p.moving ? (p.level >= 25 ? 1 : .9) * (sets.scout >= 4 ? 1.05 : 1) : 1;
+  const base = isPistol(p.publishedEquipment) ? MOVING_PISTOL_DAMAGE_MULTIPLIER : .9;
+  const moving = p.moving ? (base + (p.level >= 25 ? .1 : 0)) * (sets.scout >= 4 ? 1.05 : 1) : 1;
   return moving * (marked ? sets.falcon >= 5 ? 1.2 : 1.15 : 1);
 }
 
-export function techniqueDamage(p: Player, target: Character, skill: Technique, now: number, sets: SetCounts): number {
+export function techniqueDamage(p: Player, target: Character, skill: Technique, now: number, sets: SetCounts, sparkBonus: number): number {
   const def = TECHNIQUES[skill];
   let multiplier: number = def.power;
-  if (p.classId === 'archer') multiplier *= arrowMultiplier(p, target, now, sets);
+  if (p.classId === 'archer') multiplier *= rangerMultiplier(p, target, now, sets);
+  if (sparkBonus) multiplier *= 1 + sparkBonus * (target.kind === 'player' ? SPARK_PVP_MULTIPLIER : 1);
   if (skill === 'shieldBash' && sets.dragonvow >= 5) multiplier *= 1.25;
   if (skill === 'holyShock' && sets.templar >= 5) multiplier *= 1.2;
   if (skill === 'powerShot' && sets.woodland >= 5) multiplier *= 1.1;

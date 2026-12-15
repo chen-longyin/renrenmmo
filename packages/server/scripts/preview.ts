@@ -229,7 +229,7 @@ wss.on('connection', (ws) => {
         // 每个号自带测试用的战技徽记、药水、一把稀有武器和刻符文材料。
         client.playerId = world.join('预览玩家' + joins, client.conn, now, { x: home.x + 1.5, z: home.z + 1.5 }, undefined,
           { gold: 500, battle_sigil: 6, potion: 6, blade_5: 1, whetstone: 12, chain: 8,
-            ...(options.classId === 'mage' ? { apprentice_pistol: 1 } : {}) }, null, {
+            ...(options.classId === 'mage' ? { mage_staff_1: 1 } : options.classId === 'archer' ? { pistol_1: 1, apprentice_pistol: 1 } : {}) }, null, {
             characterId: 900000 + joins, faction: options.faction, appearance: defaultAppearance('male'),
             classId: role, equipment: { ...EQUIPMENT_SETS[CLASS_SETS[role][0]].items, mainHand, offHand }, xp: totalXpForLevel(options.level), quests,
           });
@@ -244,7 +244,7 @@ wss.on('connection', (ws) => {
       case 'cancelCast': if (id !== null) world.cancelCast(id, now, msg.castId); break;
       case 'reload': if (id !== null) world.reload(id, now); break;
       case 'use': if (id !== null) world.useItem(id, msg.item, now, msg.index); break;
-      case 'equip': if (id !== null) world.equip(id, msg.item, msg.index); break;
+      case 'equip': if (id !== null) world.equip(id, msg.item, msg.index, msg.requestId); break;
       case 'unequip': if (id !== null) world.unequip(id, msg.slot, msg.item); break;
       case 'sortBag': if (id !== null) world.sortInventory(id); break;
       case 'swapBag': if (id !== null) world.swapInventory(id, msg.from, msg.to); break;

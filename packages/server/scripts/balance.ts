@@ -29,7 +29,7 @@ console.table([
 ]);
 console.log('标准路线实际计入经验', Object.fromEntries(Object.entries(base.xp).map(([k, v]) => [k, v / XP_SCALE])));
 
-const routes: Route[] = ['blade', 'knight_blade', 'mage_pistol', 'mage_staff', 'bow'];
+const routes: Route[] = ['blade', 'knight_blade', 'pistol', 'mage_pistol', 'mage_staff', 'bow'];
 console.log('整套对照，假定达到等级即换齐，脱战恢复与赶路并行。');
 const costs = (route: Route, budget?: number) => {
   const r = routeEconomy(route, budget);

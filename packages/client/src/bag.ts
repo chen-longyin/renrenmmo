@@ -7,6 +7,7 @@ import {
   combatStats,
   levelDamage,
   enhanceName,
+  matchesEquipped,
   prepareEquipFromBag,
   EQUIPMENT_SETS,
   EQUIP_SLOTS,
@@ -28,7 +29,7 @@ import {
   socketProblem,
   VILLAGE_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, Appearance, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
+import type { Affix, AffixMap, Appearance, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
 import type { CharacterAssets } from './entities';
@@ -62,7 +63,7 @@ export class BagPanel {
   readonly element = block('bag game-panel armory');
   onShortcut?: (item: ItemId) => void;
   onUse?: (item: ItemId, index: number) => void;
-  onEquip?: (item: ItemId, index: number) => void;
+  onEquip?: (item: ItemId, index: number, requestId: number) => boolean;
   onUnequip?: (slot: EquipSlot, item: ItemId) => void;
   onSell?: (item: ItemId, index: number) => void;
   onSwap?: (from: number, to: number) => void;
@@ -114,6 +115,8 @@ export class BagPanel {
   private moveMode = false;
   private moveFrom?: number;
   private pendingSwap = false;
+  private nextEquipId = 1;
+  private pendingEquip?: number;
   private draggingFrom?: number;
   private contextMenu?: { element: HTMLElement; source: HTMLElement };
 
@@ -210,7 +213,32 @@ export class BagPanel {
     return !this.element.hidden;
   }
 
-  private get busy(): boolean { return this.pendingSwap || this.discardDialog.pending; }
+  private get busy(): boolean {
+    return this.pendingEquip !== undefined || this.pendingSwap || this.discardDialog.pending;
+  }
+
+  private requestEquip(item: ItemId, index: number): void {
+    if (this.busy || !this.alive || this.bag.slots[index]?.item !== item) return;
+    const requestId = this.nextEquipId++;
+    this.pendingEquip = requestId;
+    this.notice.textContent = '';
+    this.closeContextMenu();
+    if (!this.onEquip?.(item, index, requestId)) {
+      this.pendingEquip = undefined;
+      this.notice.textContent = '连接已断开，未发送穿戴请求。';
+    }
+    if (this.open) this.render();
+  }
+
+  /** 成功时紧随其后的 setInventory 会重绘。拾取、旧回执和关闭面板均不能结束等待。 */
+  finishEquip(requestId: number, reason?: EquipErrorReason): void {
+    if (requestId !== this.pendingEquip) return;
+    this.pendingEquip = undefined;
+    if (!reason) return;
+    this.notice.textContent = reason === 'busy' ? '背包正在保存，请稍后再试。'
+      : reason === 'dead' ? '倒地时无法穿戴装备。' : '无法穿戴，请检查装备和背包。';
+    if (this.open) this.render();
+  }
 
   discardError(requestId: string, reason: DiscardErrorReason): void { this.discardDialog.error(requestId, reason); }
 
@@ -221,7 +249,13 @@ export class BagPanel {
     if (this.open) this.render();
   }
 
-  resetDiscard(): void { this.discardDialog.reset(); this.notice.textContent = ''; }
+  resetBagRequests(): void {
+    this.pendingEquip = undefined;
+    this.pendingSwap = false;
+    this.runePending = false;
+    this.discardDialog.reset();
+    this.notice.textContent = '';
+  }
 
   private readonly honor = uiText('armory-honor', '');
   setHonor(text: string): void { this.honor.textContent = text; this.honor.hidden = !text; }
@@ -276,6 +310,10 @@ export class BagPanel {
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}): void {
     this.closeContextMenu();
+    // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
+    const selected = this.previewCandidate;
+    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected) &&
+      matchesEquipped(gear, affixes, enhances, selected)) this.choice = undefined;
     this.bag = bag;
     this.gear = gear;
     this.affixes = affixes;
@@ -356,6 +394,7 @@ export class BagPanel {
     this.sortButton.disabled = !this.alive || this.moveMode || this.busy;
     for (const [slot, socket] of this.sockets) {
       const id = preview[slot];
+      socket.disabled = this.pendingEquip !== undefined;
       socket.dataset.quality = id ? ITEMS[id].quality : 'empty';
       socket.ariaPressed = String(slot === this.slot || slot === view.slot);
       socket.classList.toggle('trying', slot === view.slot);
@@ -500,6 +539,7 @@ export class BagPanel {
       const { item, count, enhance = 0 } = stack;
       const def = ITEMS[item];
       const cell = button('pack-cell', '', () => this.selectItem(item, index));
+      cell.disabled = this.pendingEquip !== undefined;
       cell.dataset.index = String(index);
       cell.dataset.quality = def.quality;
       const setId = setForItem(item);
@@ -539,7 +579,7 @@ export class BagPanel {
       classId: this.classId, level: this.level,
       bag: this.bag,
       gear: this.gear,
-      item,
+      item, index, enhances: this.enhances,
       alive: this.alive,
       canUse: ITEMS[item].manaRestore ? this.canRestoreMana && this.canUseOther : ITEMS[item].heal || ITEMS[item].useEffect === 'rations' ? this.canHeal : this.canUseOther,
       canUseReason: ITEMS[item].manaRestore ? this.canRestoreMana ? '补给仍在冷却' : '仅法师在法力未满时使用' : ITEMS[item].heal || ITEMS[item].useEffect === 'rations' ? this.canHealReason : '补给仍在冷却',
@@ -550,7 +590,7 @@ export class BagPanel {
     this.openContextMenu(ev, source, actions, id => {
       switch (id) {
         case 'detail': this.selectItem(item, index); break;
-        case 'equip': this.onEquip?.(item, index); break;
+        case 'equip': this.requestEquip(item, index); break;
         case 'use': this.onUse?.(item, index); break;
         case 'shortcut': this.onShortcut?.(item); break;
         case 'sell': this.onSell?.(item, index); break;
@@ -708,11 +748,15 @@ export class BagPanel {
   }
 
   private renderDetail(view: ReturnType<typeof equipmentPreview>): void {
+    // 等待回执时保留详情区高度，避免确认按钮下的背包格或快捷栏接到第二次点击。
+    this.detail.style.minHeight = this.pendingEquip !== undefined ? `${this.detail.offsetHeight}px` : '';
     if (this.moveMode || this.busy) {
       const title = block('item-detail-name');
       const source = this.moveFrom === undefined ? null : this.bag.slots[this.moveFrom];
+      const waiting = this.pendingEquip !== undefined ? '正在确认穿戴…'
+        : this.discardDialog.pending ? '正在确认丢弃…' : this.pendingSwap ? '正在确认位置…' : undefined;
       title.append(
-        uiText('detail-title', this.discardDialog.pending ? '正在确认丢弃…' : this.pendingSwap ? '正在确认位置…' : source ? `移动 · ${ITEMS[source.item].name}` : '调整物品位置'),
+        uiText('detail-title', waiting ?? (source ? `移动 · ${ITEMS[source.item].name}` : '调整物品位置')),
         uiText('detail-note', this.busy
           ? '服务器确认后会更新背包，请勿重复操作。'
           : source ? '再选择一个格子进行交换；选择原格可取消。' : '先选择一个有物品的格子，再选择目标格。'),
@@ -746,7 +790,7 @@ export class BagPanel {
       uiText(
         'detail-note',
         [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.usable ? '补给' : '战利品',
-          itemNote(id, enhance)].join(' · '),
+          itemNote(id, enhance, this.level, this.classId)].join(' · '),
       ),
     );
     if (def.requiredLevel && choice) title.firstElementChild?.append(
@@ -766,7 +810,7 @@ export class BagPanel {
         'armory-action primary',
         def.slot ? (trying ? '确认装备' : '已装备同款') : '使用',
         () => {
-          if (def.slot) this.onEquip?.(id, choice.index);
+          if (def.slot) this.requestEquip(id, choice.index);
           else this.onUse?.(id, choice.index);
         },
       );

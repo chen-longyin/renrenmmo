@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   attackProfile, BAG_SIZE, carriedItems, bagTotals, decodeClientMsg, equipFromBag, equipmentWithItem,
+  combatStats, EQUIPMENT_DROP_POOLS, exchangeMerit, SHOP_GOODS,
   FIELD_LOOT, GAME_PROTOCOL_VERSION, MAP_LAYOUT_VERSION, ITEMS, prepareEquipFromBag,
 } from '../src/index';
 import type { AffixMap, Bag, Equipment } from '../src/index';
@@ -16,7 +17,32 @@ describe('手枪规则与互斥换装', () => {
       expect(ITEMS[item].weapon?.magazineSize, item).toBe(8);
     expect(ITEMS.pistol_1.buyPrice).toBe(120);
     expect(FIELD_LOOT).not.toContain('pistol_1');
-    expect(ITEMS.mage_pistol_2.classOnly).toBe('mage');
+    expect(ITEMS.mage_pistol_2.classOnly).toBe('archer');
+    for (const mainHand of ['pistol_1', 'apprentice_pistol', 'bow_1'] as const) {
+      const range = mainHand === 'bow_1' ? 12 : 10;
+      expect(attackProfile({ mainHand }, 19).range).toBe(range);
+      const profile = attackProfile({ mainHand }, 20);
+      expect(profile.range).toBe(range + 1);
+      expect(profile.holdRange).toBeLessThan(profile.range);
+    }
+  });
+
+  it('两把入门枪出现在商店，后续各阶可掉落，功勋兑换按职业校验', () => {
+    for (const id of ['pistol_1', 'apprentice_pistol'] as const) {
+      expect(SHOP_GOODS).toContain(id);
+      expect(ITEMS[id]).toMatchObject({ buyPrice: 120, sellPrice: 30 });
+      expect(EQUIPMENT_DROP_POOLS[1]).not.toContain(id);
+    }
+    for (const tier of [2, 3, 4, 5, 6, 7] as const) {
+      expect(EQUIPMENT_DROP_POOLS[tier]).toEqual(expect.arrayContaining([
+        `pistol_${tier}`, `mage_pistol_${tier}`, `mage_staff_${tier}`,
+      ]));
+    }
+    const bag: Bag = { gold: 0, slots: Array(BAG_SIZE).fill(null) };
+    expect(exchangeMerit(bag, 75, 'mage_pistol_7', 'archer', 30)?.merit).toBe(0);
+    expect(exchangeMerit(bag, 75, 'mage_pistol_7', 'mage', 30)).toBeNull();
+    expect(exchangeMerit(bag, 75, 'mage_staff_7', 'mage', 30)?.merit).toBe(0);
+    expect(combatStats({ mainHand: 'mage_pistol_7' }, {}, { mainHand: 10 }, 'archer', 30).mage.spellPower).toBe(0);
   });
 
   it('刀盾换手枪保留所有物品并与试穿预览一致', () => {

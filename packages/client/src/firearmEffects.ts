@@ -39,10 +39,11 @@ export class FirearmEffects {
     }
     shot.age = 0;
     shot.flash.position.copy(from);
-    shot.strength = skillFx?.chargedStrike ? 1.8 : skillFx?.battleFury ? 1.4 : 1;
+    const charged = skillFx?.chargedStrike || skillFx?.overcharge;
+    shot.strength = charged ? 1.8 : skillFx?.battleFury ? 1.4 : 1;
     shot.flash.scale.setScalar(.32 * shot.strength);
-    shot.flash.material.color.setHex(skillFx?.chargedStrike ? 0xffdc6b : skillFx?.battleFury ? 0xff682c : 0xffc875);
-    shot.trace.material.color.setHex(skillFx?.chargedStrike ? 0xffe69a : skillFx?.battleFury ? 0xff9545 : 0xffda9a);
+    shot.flash.material.color.setHex(charged ? 0xffdc6b : skillFx?.battleFury ? 0xff682c : 0xffc875);
+    shot.trace.material.color.setHex(charged ? 0xffe69a : skillFx?.battleFury ? 0xff9545 : 0xffda9a);
     shot.flash.material.rotation = (this.cursor % 7) * .91;
     const positions = shot.trace.geometry.getAttribute('position');
     positions.setXYZ(0, from.x, from.y, from.z);

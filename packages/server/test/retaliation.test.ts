@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultAppearance, emptyMap, generateMap, PISTOL_RELOAD_MS, villagePosition } from '@mmo/shared';
+import { defaultAppearance, emptyMap, isPistol, generateMap, PISTOL_RELOAD_MS, villagePosition } from '@mmo/shared';
 import type { Equipment, GameMap, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 import type { WorldCompute } from '../src/compute';
@@ -9,7 +9,7 @@ function setup(hp = 100, equipment: Equipment = {}, compute?: WorldCompute, map:
   const messages: ServerMsg[] = [], observerMessages: ServerMsg[] = [];
   const conn = { send: (msg: ServerMsg) => messages.push(msg) };
   const id = world.join('被攻击者', conn, 0, { x: 80.5, z: 80.5 }, hp, undefined, null,
-    { characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'), equipment });
+    { characterId: 1, faction: 'stonewatch', classId: isPistol(equipment) ? 'archer' : 'adventurer', appearance: defaultAppearance('male'), equipment });
   world.join('旁观者', { send: msg => observerMessages.push(msg) }, 0, { x: 75.5, z: 80.5 });
   const monster = world.spawnMonster(81.5, 80.5);
   messages.length = observerMessages.length = 0;

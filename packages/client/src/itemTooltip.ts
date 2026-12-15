@@ -1,6 +1,6 @@
 import {
   affixValue,
-  CLASS_NAMES, attackDamage,
+  CLASS_NAMES, attackDamage, matchesEquipped, SPARK_MAX_STACKS, SPARK_LIFETIME_MS,
   canEquipClass,
   combatStats,
   enhanceBonuses,
@@ -17,7 +17,7 @@ import {
   SLOT_NAMES,
 } from '@mmo/shared';
 import type { Affix, AffixMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, ItemId, Quality } from '@mmo/shared';
-import { itemIcon, uiText } from './ui';
+import { itemIcon, uiText, weaponRangeLabel } from './ui';
 import { weaponEnchantment } from './enchantments';
 
 const HOVER_DELAY_MS = 120;
@@ -77,11 +77,11 @@ export interface ItemTooltipRequest {
 
 const AFFIX_LABELS = { critRate: '暴击率', critDamage: '暴击伤害', lifesteal: '吸血', thorns: '反甲', threat: '仇恨' } as const;
 
-/** 同款无法直接换装。物品详情仍显示所选格子，人物、属性和槽位只预览可替换的部位。 */
+/** 试穿按所选格的强化和符文预览，即使同款也可能改变战斗属性。 */
 export function equipmentPreview(equipment: Equipment, affixes: AffixMap, enhances: EnhanceMap,
   candidate?: ItemTooltipRequest) {
   const slot = candidate && ITEMS[candidate.item].slot;
-  if (!candidate || !slot || candidate.equipped || equipment[slot] === candidate.item)
+  if (!candidate || !slot || candidate.equipped || matchesEquipped(equipment, affixes, enhances, candidate))
     return { equipment, affixes, enhances, slot: undefined };
   const next = equipmentWithItem(equipment, candidate.item);
   const levels = { ...enhances };
@@ -170,7 +170,8 @@ export function buildItemTooltip(
   if (def.weapon) {
     stats.push({ label: '攻击力', value: `+${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}` });
     stats.push({ label: '攻击间隔', value: `${number(def.weapon.interval / 1000, 2)} 秒` });
-    if (def.weapon.range) stats.push({ label: '射程', value: `${def.weapon.range} 米` });
+    const range = weaponRangeLabel(item, level, classId);
+    if (range) stats.push({ label: '射程', value: range });
     if (def.weapon.magazineSize) stats.push({ label: '弹匣', value: `${def.weapon.magazineSize} 发 · 无限备用弹药` });
     if (def.weapon.reloadMs) stats.push({ label: '换弹时间', value: `${def.weapon.reloadMs / 1000} 秒` });
     if (isTwoHanded(def)) {
@@ -182,11 +183,8 @@ export function buildItemTooltip(
   }
   if (def.armor) stats.push({ label: '护甲', value: `+${Math.round(def.armor * (1 + bonus.armor))}` });
   if (def.regen) stats.push({ label: '脱战回复', value: `+${number(def.regen)}/秒` });
-  if (def.mageWeapon) {
-    stats.push({ label: '法术伤害', value: `+${number((def.mageWeapon.spellPower + bonus.spellPower) * 100)}%` });
-    stats.push({ label: '法力回复', value: `+${number(def.mageWeapon.manaRegen)}/秒` });
-    stats.push({ label: '星火过载', value: `满 3 层强化下一发伤害法术 +${Math.round(def.mageWeapon.overcharge.damage * 100)}%` });
-    if (def.mageWeapon.shieldSpellPower) stats.push({ label: '护盾强化', value: `奥术护盾 +${Math.round(def.mageWeapon.shieldSpellPower * 100)}% 最大生命` });
+  if (def.sparkBonus) {
+    stats.push({ label: '星火过载', value: `普攻造成伤害积 1 层，持续 ${SPARK_LIFETIME_MS / 1000} 秒。满 ${SPARK_MAX_STACKS} 层后下一次射击技能伤害 +${Math.round(def.sparkBonus * 100)}%` });
   }
   if (def.staffWeapon) {
     stats.push({ label: '法术伤害', value: `+${number((def.staffWeapon.spellPower + bonus.spellPower) * 100)}%` });

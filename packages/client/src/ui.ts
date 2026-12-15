@@ -1,5 +1,5 @@
-import { CLASS_NAMES, ITEMS, ITEM_IDS, isTwoHanded, attackDamage, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
-import type { Faction, ItemId } from '@mmo/shared';
+import { CLASS_NAMES, ITEMS, ITEM_IDS, isTwoHanded, attackDamage, attackProfile, canEquipClass, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
+import type { CharacterClass, Faction, ItemId } from '@mmo/shared';
 import { equipmentArt } from './equipmentModels';
 import { weaponEnchantment } from './enchantments';
 import stonewatch from './assets/stonewatch.svg';
@@ -132,18 +132,27 @@ export function itemIcon(item: ItemId): HTMLElement {
   return icon;
 }
 
-export function itemNote(item: ItemId, enhance = 0): string {
+export function weaponRangeLabel(item: ItemId, level: number, classId?: CharacterClass): string | undefined {
+  const base = ITEMS[item].weapon?.range;
+  if (!base) return;
+  const range = classId === 'archer' && canEquipClass(classId, item)
+    ? attackProfile({ mainHand: item }, level).range : base;
+  return `${range} 米${range > base ? '（含鹰眼）' : ''}`;
+}
+
+export function itemNote(item: ItemId, enhance = 0, level = 1, classId?: CharacterClass): string {
   const bonus = enhanceBonuses(enhance);
   const def = ITEMS[item];
-  const focus = def.staffWeapon ?? def.mageWeapon;
+  const focus = def.staffWeapon;
   const enchantment = weaponEnchantment(item);
   return [
     def.classOnly && CLASS_NAMES[def.classOnly],
     isTwoHanded(def) ? '双手 · 不能搭配盾牌' : def.weapon ? '单手' : '',
     def.weapon && `攻击力 +${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}`,
+    def.sparkBonus && `星火过载 +${Math.round(def.sparkBonus * 100)}%`,
     focus && `法伤 +${Number(((focus.spellPower + bonus.spellPower) * 100).toFixed(1))}%`,
     enchantment && `附魔 · ${enchantment.name}`,
-    def.weapon?.range && `射程 ${def.weapon.range} 米`,
+    def.weapon?.range && `射程 ${weaponRangeLabel(item, level, classId)}`,
     def.weapon?.magazineSize && `弹匣 ${def.weapon.magazineSize} 发`,
     def.weapon?.reloadMs && `换弹 ${def.weapon.reloadMs / 1000} 秒`,
     def.manaRestore && `恢复 ${def.manaRestore} 点法力 · 仅法师`,

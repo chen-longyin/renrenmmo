@@ -127,10 +127,10 @@ export function straightMotionDestination(
 }
 
 export const SKILL_DESCRIPTIONS: Record<SkillId, string> = {
-  fireBolt: '10 米内造成 160% 射击伤害，消耗 15 法力，不消耗子弹。',
-  frostBolt: '造成 110% 射击伤害并短暂减速，巨龙免疫减速。消耗 20 法力。',
+  fireBolt: '使用法杖造成 160% 法术伤害，消耗 15 法力。',
+  frostBolt: '造成 110% 法术伤害并短暂减速，巨龙免疫减速。消耗 20 法力。',
   arcaneShield: '吸收相当于最大生命 30% 的伤害，持续 5 秒。消耗 25 法力。',
-  arcaneBurst: '站定读条 1.2 秒，在目标原位置爆破，对 3 米内最多 5 个敌人造成 180% 射击伤害。消耗 35 法力。',
+  arcaneBurst: '站定读条 1.2 秒，在目标原位置爆破，对 3 米内最多 5 个敌人造成 180% 法术伤害。消耗 35 法力。',
   chargedStrike: '5 秒内的下一击伤害提高 60%。', guard: '5 秒内受到的伤害降低 35%。',
   battleFury: '6 秒内伤害提高 25%，攻击间隔缩短 20%。',
   dodge: '向面朝方向翻滚最多 3 米，前 0.25 秒免疫伤害。',
@@ -162,7 +162,11 @@ export const REPEL_RANGE = 2.8;
 export const REPEL_DISTANCE = 3;
 export const REPEL_DAMAGE_MULTIPLIER = 0.8;
 export type SkillEffectId = SkillId | 'pursuit' | 'stunned' | 'armorBroken' | 'frostSlow';
-export type SkillErrorReason = 'locked' | 'cooldown' | 'missingItem' | 'dead' | 'busy' | 'target' | 'weapon' | 'blocked' | 'range' | 'obstructed' | 'class' | 'focus' | 'mana' | 'manaFull' | 'moving';
+export function isRangerShot(skill: SkillId): boolean {
+  return skill === 'powerShot' || skill === 'multiShot' || skill === 'flurry' || skill === 'arrowRain';
+}
+
+export type SkillErrorReason = 'ammo' | 'reloading' | 'locked' | 'cooldown' | 'missingItem' | 'dead' | 'busy' | 'target' | 'weapon' | 'blocked' | 'range' | 'obstructed' | 'class' | 'focus' | 'mana' | 'manaFull' | 'moving';
 export type SkillBusyReason = 'saving' | 'delayed' | 'motion' | 'casting' | 'item' | 'interaction';
 
 export interface CombatMotion {

@@ -1,6 +1,6 @@
 import {
   CLASS_SETS, EQUIPMENT_SETS, EQUIP_SLOTS, ITEMS, ITEM_IDS, addRune, runeId, parseRuneId, bagTotals, canEquipClass,
-  cloneSlots, levelForXp, maxMana, putInBag, readBag, readEquipment, playerMaxHp, isItemId, sanitizeEnhance,
+  cloneSlots, levelForXp, maxMana, putInBag, readAffixes, readBag, readEquipment, playerMaxHp, isItemId, sanitizeEnhance,
 } from '@mmo/shared';
 import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, ItemId, ReshapeLine } from '@mmo/shared';
 import type { Queryable, SavedCharacter } from './characters';
@@ -110,7 +110,7 @@ export async function claimParcel(db: Queryable, id: number, saved: SavedCharact
       return false;
     }
     return !isItemId(s.item) || !ITEMS[s.item].slot || s.count !== 1 ||
-      !putInBag(bag, s.item, 1, undefined, sanitizeEnhance(s.enhance));
+      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance));
   });
   if (rest.length === parcel.items.length) return;
   const result = await db.query(`UPDATE characters SET bag_slots=$3::jsonb, items=$4::jsonb, profession_parcel=$5::jsonb, runes=$6::jsonb

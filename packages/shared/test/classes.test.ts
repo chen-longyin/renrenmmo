@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canEquipClass, decodeClientMsg, defaultAppearance, FIELD_LOOT, ITEMS, maxMana, MAGE_SPELLS, readMana,
+import { canEquipClass, decodeClientMsg, defaultAppearance, FIELD_LOOT, ITEMS, ITEM_IDS, STARTING_ITEMS, maxMana, MAGE_SPELLS, readMana,
   readQuestState, skillForClass, SKILL_IDS, TREASURE_LOOT } from '../src';
 import { defaultBindings, readBindings } from '../../client/src/actionBindings';
 
@@ -23,14 +23,25 @@ describe('职业、法力与快捷栏规则', () => {
     const old = defaultBindings(); expect(readBindings(old)).toEqual(old);
     expect(defaultBindings('mage').map(b => b?.id ?? null)).toEqual(['fireBolt', 'frostBolt', 'arcaneShield', 'potion', 'dodge', 'manaFlow', 'arcaneBurst', 'starfall', 'jump', 'mana_potion']);
   });
-  it('布甲与手枪可穿，装备按职业拆分，练习枪没有交易和随机掉落入口', () => {
-    for (const item of ['apprentice_pistol', 'pistol_7', 'dragon_pistol', 'cloth_chest_4'] as const) expect(canEquipClass('mage', item)).toBe(true);
+  it('十五把手枪全归游侠，法杖全归法师，导师发放对应职业的入门武器', () => {
+    const pistols = ITEM_IDS.filter(item => ITEMS[item].weapon?.kind === 'pistol');
+    const staffs = ITEM_IDS.filter(item => ITEMS[item].weapon?.kind === 'staff');
+    expect(pistols).toHaveLength(15);
+    expect(staffs).toHaveLength(9);
+    for (const item of [...pistols, ...staffs]) {
+      const allowed = (['adventurer', 'mage', 'archer', 'knight'] as const).filter(id => canEquipClass(id, item));
+      expect(allowed, item).toEqual([pistols.includes(item) ? 'archer' : 'mage']);
+    }
+    expect(STARTING_ITEMS.mage).toEqual(['mage_staff_1']);
+    expect(STARTING_ITEMS.archer).toEqual(['bow_1']);
+    expect(canEquipClass('mage', 'cloth_chest_4')).toBe(true);
     for (const item of ['sword', 'shield_3', 'plate_chest_4', 'leather_hands_1'] as const) {
       expect(canEquipClass('mage', item)).toBe(false); expect(canEquipClass('adventurer', item)).toBe(false);
       expect(canEquipClass(item === 'leather_hands_1' ? 'archer' : 'knight', item)).toBe(true);
     }
     expect(canEquipClass('adventurer', 'apprentice_pistol')).toBe(false);
-    expect(ITEMS.apprentice_pistol.sellPrice).toBeUndefined(); expect(ITEMS.apprentice_pistol.discardable).toBe(false);
+    for (const item of ['apprentice_pistol', 'pistol_1'] as const)
+      expect(ITEMS[item]).toMatchObject({ buyPrice: 120, sellPrice: 30 });
     for (const item of ['apprentice_pistol', 'mana_potion', 'greater_mana_potion']) expect([...FIELD_LOOT, ...TREASURE_LOOT]).not.toContain(item);
     expect(readQuestState({ mageInitiationClaimed: true }, 1).mageInitiationClaimed).toBe(true);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultAppearance, emptyMap, Pathfinder, PISTOL_RELOAD_MS, PLAYER_RESPAWN_MS, POTION_COOLDOWN_MS,
+  defaultAppearance, emptyMap, isPistol, Pathfinder, PISTOL_RELOAD_MS, PLAYER_RESPAWN_MS, POTION_COOLDOWN_MS,
 } from '@mmo/shared';
 import type { Equipment, FirearmState, Inventory, Point, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
@@ -8,7 +8,7 @@ import type { WorldPersistence } from '../src/world';
 import type { PathJob, WorldCompute } from '../src/compute';
 
 function player(world: World, gear: Equipment = { mainHand: 'pistol_1' }, at: Point = { x: 80.5, z: 80.5 },
-  faction: 'stonewatch' | 'tidebound' = 'stonewatch', items: Inventory = {}, hp = 100, classId: 'adventurer' | 'mage' = 'adventurer') {
+  faction: 'stonewatch' | 'tidebound' = 'stonewatch', items: Inventory = {}, hp = 100, classId: 'adventurer' | 'archer' = isPistol(gear) ? 'archer' : 'adventurer') {
   const messages: ServerMsg[] = [];
   const conn = { send: (message: ServerMsg) => messages.push(message) };
   const id = world.join(faction, conn, 0, at, hp, items, null,
@@ -95,10 +95,10 @@ describe('权威手枪战斗', () => {
     world.tick(1999);
     expect(hits(gunner.messages, gunner.id)).toHaveLength(0);
     world.tick(2000);
-    expect(world.getPlayer(target.id)?.hp).toBe(79);
+    expect(world.getPlayer(target.id)?.hp).toBe(77);
     expect(ammunition(gunner.messages)).toEqual({ rounds: 7, reloadUntil: null });
     expect(hits(gunner.messages, gunner.id)).toEqual([
-      { t: 'hit', from: gunner.id, to: target.id, damage: 21,
+      { t: 'hit', from: gunner.id, to: target.id, damage: 23,
         shot: { origin: { x: 80.5, z: 80.5 }, target: { x: 90.5, z: 80.5 }, interval: 800 } },
     ]);
     expect(target.messages.filter(m => m.t === 'firearmState')).toHaveLength(1);
@@ -152,7 +152,7 @@ describe('权威手枪战斗', () => {
     expect(ammunition(gunner.messages)).toEqual({ rounds: 0, reloadUntil: 2000 });
     expect(world.reload(gunner.id, 1000)).toBe(false);
     world.tick(2000);
-    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 17 }]);
+    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 18 }]);
     expect(ammunition(gunner.messages)).toEqual({ rounds: 7, reloadUntil: null });
   });
 
@@ -164,7 +164,7 @@ describe('权威手枪战斗', () => {
     expect(world.moveTo(gunner.id, 80.5, 90.5, 2100)).toBe(true);
     world.tick(2800);
     expect(requests).toHaveLength(1);
-    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 21 }, { damage: 21 }]);
+    expect(hits(gunner.messages, gunner.id)).toMatchObject([{ damage: 23 }, { damage: 23 }]);
     expect(world.reload(gunner.id, 2800)).toBe(false);
     requests[0].finish();
     expect(world.reload(gunner.id, 3000)).toBe(false);
@@ -297,19 +297,19 @@ describe('权威手枪战斗', () => {
     expect(ammunition(gunner.messages)).toEqual({ rounds: 8, reloadUntil: null });
   });
 
-  it('确认后的换枪和换杖不赠送弹量，未提交的换装不能开火', () => {
+  it('确认后的换枪和换弓不赠送弹量，未提交的换装不能开火', () => {
     let confirm: (() => void) | undefined;
     const persistence: WorldPersistence = { save() {}, transfer(_id, _state, _change, done) { confirm = () => done('gear', 3000); } };
     const world = new World(emptyMap(256), () => .9, persistence);
-    const gunner = player(world, { mainHand: 'pistol_1' }, undefined, undefined, { mage_staff_1: 1 }, 100, 'mage');
+    const gunner = player(world, { mainHand: 'pistol_1' }, undefined, undefined, { bow_1: 1 }, 100, 'archer');
     const target = player(world, {}, { x: 89.5, z: 80.5 }, 'tidebound');
     world.setTarget(gunner.id, target.id); world.tick(0); world.tick(2000);
-    expect(world.equip(gunner.id, 'mage_staff_1', 0)).toBe(true);
+    expect(world.equip(gunner.id, 'bow_1', 0)).toBe(true);
     world.tick(2800);
     expect(hits(gunner.messages, gunner.id)).toHaveLength(1);
     expect(gunner.messages.filter(m => m.t === 'equipment')).toHaveLength(0);
     confirm!();
-    expect(world.getPlayer(gunner.id)?.equipment).toEqual({ mainHand: 'mage_staff_1' });
+    expect(world.getPlayer(gunner.id)?.equipment).toEqual({ mainHand: 'bow_1' });
     expect(world.equip(gunner.id, 'pistol_1', 0)).toBe(true);
     world.tick(3000);
     expect(hits(gunner.messages, gunner.id)).toHaveLength(1);

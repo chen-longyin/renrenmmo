@@ -109,8 +109,9 @@ async function stage(count: number, seconds: number, scenario: string): Promise<
   let baseline: Stats | undefined, finish: Stats | undefined, sampleTimer: NodeJS.Timeout | undefined;
   let ready = 0, peakBytes = 0, peakRss = 0, backlogWindows = 0, congested = false, sampling = false;
   const results: Result[] = [];
-  const mageWeapons = ['apprentice_pistol', 'mage_staff_2', 'mage_staff_4'] as const;
-  let mageIndex = 0;
+  const mageWeapons = ['mage_staff_1', 'mage_staff_2', 'mage_staff_4'] as const;
+  let mageIndex = 0, archerIndex = 0;
+  const rangerWeapons = ['bow_7', 'pistol_7', 'mage_pistol_7'] as const;
   for (let offset = 0; offset < count; offset += 125) {
     children.push(fork(new URL('./bots.ts', import.meta.url), [
       '--url', values.url, '--prefix', prefix, '--offset', String(offset), '--count', String(Math.min(125, count - offset)),
@@ -132,7 +133,8 @@ async function stage(count: number, seconds: number, scenario: string): Promise<
           try {
             if (values.professions) {
               if (!isCharacterClass(m.role)) throw Error('测试职业无效');
-              const mainHand = { adventurer: 'blade_7', mage: 'mage_staff_7', archer: 'bow_7', knight: 'knight_blade_7' }[m.role];
+              const mainHand = m.role === 'archer' ? rangerWeapons[archerIndex++ % rangerWeapons.length]!
+                : { adventurer: 'blade_7', mage: 'mage_staff_7', knight: 'knight_blade_7' }[m.role];
               const gear = { ...EQUIPMENT_SETS[CLASS_SETS[m.role][5]].items, mainHand,
                 ...(m.role === 'knight' && { offHand: 'shield_5' }) };
               await db!.query(

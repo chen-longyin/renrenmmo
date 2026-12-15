@@ -4,7 +4,7 @@ import type { BagSlots, ItemId, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 import type { WorldPersistence } from '../src/world';
 
-function setup(level = 15, persistence?: WorldPersistence, mainHand: ItemId = 'pistol_1') {
+function setup(level = 15, persistence?: WorldPersistence, mainHand: ItemId = 'mage_staff_1') {
   const map = emptyMap(256), messages: ServerMsg[] = [];
   const world = new World(map, () => .9, persistence, undefined, () => .9, () => .5, () => 1);
   const id = world.join('法师测试', { send: m => messages.push(m) }, 0, { x: 80.5, z: 80.5 }, undefined,
@@ -40,7 +40,7 @@ describe('法师的权威战斗与资源', () => {
     expect(a.messages.at(-1)).toMatchObject({ reason: 'cooldown' });
   });
 
-  it.each(['apprentice_pistol', 'mage_staff_1'] as const)('%s 用药后 800 毫秒可施法，补给仍共用 5 秒冷却', mainHand => {
+  it.each(['dawn_staff', 'mage_staff_1'] as const)('%s 用药后 800 毫秒可施法，补给仍共用 5 秒冷却', mainHand => {
     const s = setup(15, undefined, mainHand);
     s.p.mana = 0;
     const usedAt = 5000;
@@ -52,41 +52,33 @@ describe('法师的权威战斗与资源', () => {
     expect(s.world.useItem(s.id, 'greater_mana_potion', usedAt + 5000)).toBe(true);
   });
 
-  it('魔铳装填保留星火，重连与切换主手清空星火', () => {
-    const s = setup();
-    s.p.firearm.rounds = 0;
-    s.p.firearm.reloadUntil = 2000;
-    s.p.firearm.charge = 3;
-    s.p.firearm.chargeUntil = 9000;
-    s.world['updateFirearm'](s.p, 2000);
-    expect(s.p.firearm).toMatchObject({ rounds: 8, reloadUntil: null, charge: 3, chargeUntil: 9000 });
-    expect(s.messages).toContainEqual(expect.objectContaining({ t: 'firearmState', rounds: 8, charge: 3 }));
-    s.world.disconnect(s.id, 2100);
-    expect(s.p.firearm.charge).toBe(0);
-    s.world.reconnect(s.id, { send: m => s.messages.push(m) }, 2200);
-    expect(s.messages.filter(m => m.t === 'firearmState').at(-1)).toMatchObject({ charge: 0, chargeUntil: null });
-    s.p.firearm.charge = 2;
-    s.p.firearm.chargeUntil = 9000;
-    expect(s.world.unequip(s.id, 'mainHand', 'pistol_1')).toBe(true);
-    expect(s.p.firearm.charge).toBe(0);
-    expect(s.messages.filter(m => m.t === 'firearmState').at(-1)).toMatchObject({ charge: 0, chargeUntil: null });
+  it('即使读到未转换的旧主手，法师也不能以枪施法、射击或换弹', () => {
+    const s = setup(30, undefined, 'mage_pistol_7');
+    expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(false);
+    expect(s.messages.at(-1)).toMatchObject({ reason: 'weapon' });
+    s.world.tick(50);
+    expect(s.p.firearm.reloadUntil).toBeNull();
+    s.p.firearm.rounds = 1;
+    s.world.attackInput(s.id, true, 100);
+    expect(s.p.firearm.rounds).toBe(1);
+    expect(s.m.hp).toBe(s.m.maxHp);
   });
-  it('空弹匣也可立即施法，扣法力不扣子弹，并延后普通攻击', () => {
+  it('持法杖可立即施法，扣法力不扣子弹，并延后普通攻击', () => {
     const s = setup(15), before = s.p.mana;
     s.p.nextAttackAt = 1500;
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(true);
     expect(s.p.mana).toBe(before - 15); expect(s.p.firearm.rounds).toBe(0);
     expect(s.p.nextAttackAt).toBe(1500);
-    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(levelDamage(s.p.stats.damage, 15) * 1.6) });
+    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6) });
     expect(s.world.useSkill(s.id, 'frostBolt', 799)).toBe(false);
     expect(s.world.useSkill(s.id, 'frostBolt', 800)).toBe(true);
   });
-  it('移动单体法术降低伤害，不改变法力与冷却，换弹被已接受法术取消', () => {
+  it('移动单体法术降低伤害，不改变法力与冷却', () => {
     const s = setup();
-    s.p.moving = true; s.p.firearm.reloadUntil = 2000;
+    s.p.moving = true;
     expect(s.world.useSkill(s.id, 'fireBolt', 0)).toBe(true);
     expect(s.p.firearm.reloadUntil).toBeNull();
-    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(levelDamage(s.p.stats.damage, 15) * 1.6 * .8) });
+    expect(hit(s.messages, 'fireBolt')).toMatchObject({ damage: Math.round(levelDamage(s.p.stats.damage, 15) * 1.04 * 1.6 * .8) });
     expect(s.p.skillCooldowns.fireBolt).toBe(6000);
   });
   it('职业、等级、法力、武器和安全区均由服务端校验', () => {
@@ -101,7 +93,7 @@ describe('法师的权威战斗与资源', () => {
     const adv = a.world.join('旧冒险者', { send() {} }, 0);
     expect(a.world.useSkill(adv, 'fireBolt', 0)).toBe(false);
     a.world['stopPlayer'](a.p); Object.assign(a.p, mentorPosition(256, 'stonewatch'));
-    a.p.publishedEquipment = { mainHand: 'pistol_1' };
+    a.p.publishedEquipment = { mainHand: 'mage_staff_1' };
     expect(a.world.useSkill(a.id, 'fireBolt', 1000)).toBe(false);
   });
   it('护盾按护甲后的伤害吸收，吸满不扣血仍施加寒霜；不触发虚假吸血', () => {
@@ -143,14 +135,9 @@ describe('法师的权威战斗与资源', () => {
     expect(s.p.mana).toBe(before - 35);
     expect(s.p.hp).toBe(1 + Math.floor(s.p.maxHp * .04));
   });
-  it('过载爆破同时命中玩家和怪物时，只对玩家套用 PvP 系数', () => {
+  it('爆破同时命中玩家和怪物时，只对玩家套用 PvP 系数', () => {
     const monsterDamage = (withPlayer: boolean): number => {
       const s = setup(30);
-      s.p.equipment.mainHand = 'mage_pistol_7';
-      s.p.publishedEquipment.mainHand = 'mage_pistol_7';
-      s.p.stats = combatStats(s.p.equipment);
-      s.p.firearm.charge = 3;
-      s.p.firearm.chargeUntil = 9000;
       if (withPlayer) s.world.join('爆破对手', { send() {} }, 0, { x: 85.5, z: 81 }, undefined, {}, null,
         { characterId: 2, faction: 'tidebound', appearance: defaultAppearance('male') });
       expect(s.world.useSkill(s.id, 'arcaneBurst', 0)).toBe(true);
@@ -224,7 +211,7 @@ describe('法师的权威战斗与资源', () => {
     if (action === 'target') s.world.setTarget(s.id, 0);
     if (action === 'jump') s.world.useSkill(s.id, 'jump', 100, { x: 1, z: 0 });
     if (action === 'equip') s.world.equip(s.id, 'cloth_chest_1');
-    if (action === 'unequip') s.world.unequip(s.id, 'mainHand', 'pistol_1');
+    if (action === 'unequip') s.world.unequip(s.id, 'mainHand', 'mage_staff_1');
     if (action === 'disconnect') s.world.disconnect(s.id, 100);
     if (action === 'cancel') s.world.cancelCast(s.id, 100, castId);
     expect(s.p.mageCast).toBeUndefined(); expect(s.p.mana).toBe(before);
@@ -272,7 +259,7 @@ describe('法师的权威战斗与资源', () => {
     expect([...world['drops'].values()].some(drop => drop.item.startsWith('mage_staff_') ||
       drop.item.startsWith('mage_pistol_'))).toBe(false);
   });
-  it('只允许手枪、法杖与布甲，战士不能穿戴骑士单手剑', () => {
+  it('只允许法杖与布甲，战士不能穿戴骑士单手剑', () => {
     const s = setup(); expect(s.world.equip(s.id, 'sword')).toBe(false);
     expect(s.world.equip(s.id, 'cloth_chest_1')).toBe(true);
     const a = s.world.join('原角色', { send() {} }, 0, undefined, undefined, { sword: 1 });
@@ -335,7 +322,7 @@ describe('法师的权威战斗与资源', () => {
     expect(p.hp).toBe(p.maxHp);
     p.motion = { ...p.motion, start: 1900, until: 2600 };
     expect(s.world.useSkill(s.id, 'frostBolt', 2100)).toBe(true);
-    expect(p.maxHp - p.hp).toBe(Math.round(levelDamage(s.p.stats.damage, 15) * 1.1 * .8));
+    expect(p.maxHp - p.hp).toBe(Math.round(levelDamage(s.p.stats.damage, 15) * 1.07 * 1.1 * .8));
     expect(p.frostUntil).toBe(4100);
   });
   it('切磋结束移除本场寒霜但不回满法力，同阵营不能继续受法术伤害', () => {
@@ -362,19 +349,19 @@ describe('法师的权威战斗与资源', () => {
   });
   it('法力恢复、药水共用冷却、重连不补满，离线不恢复，复活才补满', () => {
     const s = setup(); s.p.mana = 0; s.p.lastCombatAt = -10000;
-    s.world['tickMage'](s.p, 1000); expect(s.p.mana).toBe(8);
-    s.p.lastCombatAt = 1500; s.world['tickMage'](s.p, 2000); expect(s.p.mana).toBe(10);
-    expect(s.world.useItem(s.id, 'mana_potion', 6000)).toBe(true); expect(s.p.mana).toBe(50);
+    s.world['tickMage'](s.p, 1000); expect(s.p.mana).toBe(8.5);
+    s.p.lastCombatAt = 1500; s.world['tickMage'](s.p, 2000); expect(s.p.mana).toBe(11);
+    expect(s.world.useItem(s.id, 'mana_potion', 6000)).toBe(true); expect(s.p.mana).toBe(51);
     expect(s.world.useItem(s.id, 'greater_mana_potion', 6001)).toBe(false);
-    s.world.disconnect(s.id, 6100); s.world['tickMage'](s.p, 20000); expect(s.p.mana).toBe(50);
-    s.world.reconnect(s.id, { send() {} }, 20000); s.world['tickMage'](s.p, 20000); expect(s.p.mana).toBe(50);
-    expect(s.world.getSaveState(s.id)?.mana).toBe(50);
+    s.world.disconnect(s.id, 6100); s.world['tickMage'](s.p, 20000); expect(s.p.mana).toBe(51);
+    s.world.reconnect(s.id, { send() {} }, 20000); s.world['tickMage'](s.p, 20000); expect(s.p.mana).toBe(51);
+    expect(s.world.getSaveState(s.id)?.mana).toBe(51);
     s.world['respawn'](s.p, 21000); expect(s.p.mana).toBe(maxMana('mage', 15));
   });
 });
 
 describe('法师背包确认顺序', () => {
-  it('法力药水与导师发枪在存档确认前不发布背包、法力和任务', () => {
+  it('法力药水与导师发杖在存档确认前不发布背包、法力和任务', () => {
     let confirm: ((id: string, now: number) => void) | undefined;
     let saved: unknown;
     const persistence = { transfer(_id, state, _change, done) { saved = state; confirm = done; } } as WorldPersistence;
@@ -387,7 +374,7 @@ describe('法师背包确认顺序', () => {
     expect(s.messages).toContainEqual({ t: 'manaState', mana: 40, maxMana: 142 });
     Object.assign(s.p, mentorPosition(256, 'stonewatch')); s.messages.length = 0;
     expect(s.world.acceptStory(s.id, 0)).toBe(true);
-    expect(saved).toMatchObject({ items: { apprentice_pistol: 1 }, quests: { mageInitiationClaimed: true, storyAccepted: true } });
+    expect(saved).toMatchObject({ items: { mage_staff_1: 1 }, quests: { mageInitiationClaimed: true, storyAccepted: true } });
     expect(s.messages.some(m => m.t === 'inv' || m.t === 'quests')).toBe(false);
     expect(s.world.acceptStory(s.id, 0)).toBe(false);
     confirm!('mentor', 9000);
@@ -397,13 +384,13 @@ describe('法师背包确认顺序', () => {
 });
 
 describe('法师导师引导', () => {
-  it('第一次接令一次性原子授予手枪，重接不会复制，满包不接令', () => {
+  it('第一次接令一次性原子授予法杖，重接不会复制，满包不接令', () => {
     const map = emptyMap(256), world = new World(map, () => .9);
     const create = (n: number, slots?: BagSlots) => world.join(`法师${n}`, { send() {} }, 0, mentorPosition(256, 'stonewatch'), undefined, {}, null,
       { characterId: n, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male'), slots });
     const id = create(1);
     expect(world.acceptStory(id, 0)).toBe(true);
-    expect(world.getPlayer(id)?.items.apprentice_pistol).toBe(1);
+    expect(world.getPlayer(id)?.items.mage_staff_1).toBe(1);
     expect(world.getPlayer(id)?.quests.mageInitiationClaimed).toBe(true);
     expect(world.acceptStory(id, 0)).toBe(false);
     const full = create(2, Array.from({ length: 40 }, () => ({ item: 'sword', count: 1 })));

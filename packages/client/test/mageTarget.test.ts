@@ -68,3 +68,45 @@ describe('远程普攻表现', () => {
     } else expect(release).not.toHaveBeenCalled();
   });
 });
+
+describe('游侠按出招时的武器播放动作和音效', () => {
+  it('弹雨走射击表现，印记不套用弓或盾的姿势，换弓后恢复箭雨', () => {
+    const game: Game = Object.create(Game.prototype);
+    const origin = { x: 10, z: 10 }, center = { x: 14, z: 12 };
+    const actor = { alive: true, root: { position: origin }, shoot: vi.fn(), performTechnique: vi.fn(), inForeground: false };
+    const release = vi.fn(), playAt = vi.fn();
+    Object.assign(game, { selfId: 1, viewOf: () => actor, mageEffects: { release }, playAt });
+    const msg = { t: 'technique', id: 1, skill: 'arrowRain', center, at: 1200, weapon: 'pistol' } as const;
+    game.handleMessage({ ...msg, overcharge: true });
+    expect(actor.shoot).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledWith(1, 'bulletRain', origin, center, 1200);
+    expect(playAt).toHaveBeenLastCalledWith('gunshot', 10, 10, true);
+    game.handleMessage({ ...msg, skill: 'mark' });
+    expect(actor.performTechnique).not.toHaveBeenCalled();
+    expect(playAt).toHaveBeenLastCalledWith('charge', 10, 10, true);
+    game.handleMessage({ ...msg, weapon: 'bow' });
+    expect(actor.performTechnique).toHaveBeenCalledWith('arrowRain', 14, 12);
+    expect(release).toHaveBeenLastCalledWith(1, 'arrowRain', origin, center, 1200);
+    expect(playAt).toHaveBeenLastCalledWith('bowString', 10, 10, true);
+    expect(actor.shoot).toHaveBeenCalledOnce();
+  });
+});
+
+it('场景鼠标技能在空匣和装填时不提交射击请求，装填期间仍可上印记', () => {
+  const game: Game = Object.create(Game.prototype);
+  const send = vi.fn(), showSkillError = vi.fn();
+  const firearm: { rounds: number; reloadUntil: number | null } = { rounds: 0, reloadUntil: null };
+  Object.assign(game, { selfView: { root: { rotation: { y: 0 } } }, selfName: '游侠',
+    equipment: { mainHand: 'pistol_1' }, local: {}, net: { send }, showSkillError, firearm });
+  game['useSkill']('powerShot');
+  expect(showSkillError).toHaveBeenCalledWith('ammo');
+  firearm.reloadUntil = 1000;
+  game['useSkill']('flurry');
+  expect(showSkillError).toHaveBeenLastCalledWith('reloading');
+  expect(send).not.toHaveBeenCalled();
+  game['useSkill']('mark');
+  expect(send).toHaveBeenCalledWith({ t: 'skill', skill: 'mark' });
+  Object.assign(firearm, { rounds: 8, reloadUntil: null });
+  game['useSkill']('powerShot');
+  expect(send).toHaveBeenLastCalledWith({ t: 'skill', skill: 'powerShot' });
+});
