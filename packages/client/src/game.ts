@@ -22,6 +22,7 @@ import {
   ITEMS,
   MERCHANT_NAME,
   merchantPosition,
+  MOVE_SPEED,
   WAREHOUSE_NPC_NAME,
   warehousePosition,
   MONSTERS,
@@ -92,7 +93,7 @@ import type { MouseSlot } from './mouseSkills';
 import { WorldScene } from './scene';
 import { distanceVolume, inventoryFeedbackDelta, inventorySound } from './sound';
 import type { SoundPlayer } from './sound';
-import { ValleyAudio, meleeCues, stepCue, impactCue, SPELL_CUES, region } from './valleyAudio';
+import { ValleyAudio, meleeCue, stepCue, rangedImpactCue, SPELL_CUES, region } from './valleyAudio';
 import type { Cue } from './valleyAudio';
 import { Targeting } from './targeting';
 import { AutoAttack } from './autoAttack';
@@ -313,6 +314,7 @@ export class Game {
   private readonly castVersions = new Map<number, number>();
   /** 再过多久响下一声脚步。 */
   private stepIn = FIRST_STEP;
+  private footfall?: { cue: Cue; landing: boolean };
   private lastFrameAt = performance.now();
 
   constructor(
@@ -347,9 +349,8 @@ export class Game {
     this.renderer = createGameRenderer(false);
     this.world = new WorldScene(map, landscape, this.renderer, nature, terrainData);
     this.soundtrack = new ValleyAudio(map,this.villages,this.dragonPoint);
-    this.world.footprints.onStep = (x,z,boots,landing) => {
-      this.sound.play(stepCue(map,x,z,boots));
-      if (landing) this.sound.play('land');
+    this.world.footprints.onStep = (x, z, boots, landing) => {
+      this.footfall = { cue: stepCue(map, x, z, boots), landing };
     };
     this.portraits = new CharacterPortraits(this.renderer, assets, this.world.reflections);
     this.world.scene.add(this.marker.mesh, this.ring.mesh);
@@ -1236,14 +1237,14 @@ export class Game {
     const own = from === this.selfId || to === this.selfId;
     const remote = this.remotes?.get(from === this.selfId ? to : from);
     if (own) this.soundtrack?.hit(performance.now(),remote?.kind === 'player',remote?.monsterKind === 'ancientDragon');
-    const monster = this.remotes?.get(from)?.monsterKind;
-    const [wind, contact] = meleeCues(attacker?.weaponKind,attacker?.twoHandedMelee ?? false);
-    const melee = !shot && !skillFx?.repel && !skillFx?.spell;
-    // attack 返回是否有持械挥击动画，徒手和怪物也有起手音。
-    const swing = melee && (attacker?.attack(x, z, skillFx) ?? false);
-    if (melee && attacker) {
-      const pos = attacker.root.position;
-      this.playAt(monster ? `${monster}Attack` : wind, pos.x, pos.z, own);
+    const melee = !shot && !skillFx?.spell;
+    const swing = melee && !skillFx?.repel && (attacker?.attack(x, z, skillFx) ?? false);
+    if (melee) {
+      // 原版挥击本身包含破风和接触。随 hit 响一次，接触回调只处理画面。
+      const playerAttack = from === this.selfId || this.remotes.get(from)?.kind === 'player' ||
+        this.remotes.get(to)?.kind === 'monster';
+      const cue = to === this.selfId ? 'hurt' : !playerAttack ? 'claw' : meleeCue(!skillFx?.repel && !!attacker?.armed);
+      this.playAt(cue, x, z, own);
     }
     const staffBolt = shot?.staff || (attacker?.weaponKind === 'staff' &&
       (skillFx?.spell === 'fireBolt' || skillFx?.spell === 'frostBolt'));
@@ -1252,12 +1253,14 @@ export class Game {
       from: attacker?.root.position, kind: shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
       contactTime: staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : swing ? attacker?.meleeContactTime : undefined,
       onImpact: () => {
-        const pos = target.root.position;
-        const impact = impactCue(skillFx, staffBolt ? 'spellImpact' : shot ? null : monster ? 'claw' : contact);
-        if (impact) this.playAt(impact,pos.x,pos.z,own);
-        if (skillFx?.crit && own) this.playAt('crit',pos.x,pos.z,true);
-        if (to === this.selfId && damage > 0)
-          this.playAt(damage >= this.selfMaxHp*.2 ? 'wound' : 'hurt',pos.x,pos.z,true);
+        if (!melee) {
+          const pos = target.root.position;
+          const impact = rangedImpactCue(skillFx, staffBolt);
+          if (impact) this.playAt(impact, pos.x, pos.z, own);
+          if (skillFx?.crit && own) this.playAt('crit', pos.x, pos.z, true);
+          if (to === this.selfId && damage > 0)
+            this.playAt(damage >= this.selfMaxHp * .2 ? 'wound' : 'hurt', pos.x, pos.z, true);
+        }
         if (skillFx) this.skillEffects.impact(from, to, attacker ?? undefined, target, skillFx, this.net.serverNow());
         if (from === this.selfId && (skillFx?.armorBreak || skillFx?.repel)) this.combatFeedback?.trigger(performance.now());
         target.flash();
@@ -1288,7 +1291,7 @@ export class Game {
       if (!shot.dry) this.playAt('gunshot', pos.x, pos.z, id === this.selfId);
     } else {
       view.attack(x, z);
-      this.playAt(meleeCues(view.weaponKind,view.twoHandedMelee)[0], pos.x, pos.z, id === this.selfId);
+      this.playAt(meleeCue(view.armed), pos.x, pos.z, id === this.selfId);
     }
   }
 
@@ -2409,18 +2412,38 @@ export class Game {
     }
   }
 
-  /** 骨骼尚未可用时沿用跑步周期，正常情况下仅按脚掌落地发声。 */
-  private updateSteps(dt: number): void {
-    if (this.selfView?.footAudioReady) return;
+  /** 先收本帧的真实落脚，再按动画周期检查是否漏步。两路共用一个以步长计的倒计时。 */
+  private updateSteps(dt: number, keyboardTravel = 0): void {
+    const contact = this.footfall;
+    this.footfall = undefined;
+    if (contact?.landing) {
+      this.sound.play(contact.cue);
+      this.sound.play('land');
+      this.stepIn = 1;
+      return;
+    }
     const seconds = this.selfView?.stepSeconds;
-    if (!seconds || !this.local.moving || this.local.display.yaw !== undefined) {
+    if (this.selfDead || this.local.correcting || this.local.inCombatMotion || this.local.display.yaw !== undefined ||
+        (!keyboardTravel && (!seconds || !this.local.moving))) {
       this.stepIn = FIRST_STEP;
       return;
     }
-    this.stepIn -= dt / seconds;
-    if (this.stepIn > 0) return;
-    this.stepIn += 1;
-    this.sound.play('step');
+    // 低帧率下键盘可能一帧跑完 4 米，下一段刚发出时 moving 仍为 false，跑步动画也未启动。
+    // 只用本帧实际走过的普通路段估算耗时，完整一步约半秒。
+    const elapsed = Math.max(dt, keyboardTravel / (MOVE_SPEED * this.local.speedFactor));
+    this.stepIn -= elapsed / (seconds ?? .5);
+    if (contact) {
+      // 刚补过的一步即使随后才检测到脚掌接地也不能响两次。
+      if (this.stepIn > .5) return;
+      this.stepIn = 1;
+      this.sound.play(contact.cue);
+    } else {
+      // 给短暂的姿态混合和帧间误差留出余量，卡顿后最多补当前一步。
+      if (this.stepIn > (this.selfView?.footAudioReady ? -.2 : 0)) return;
+      this.stepIn = Math.max(.8, this.stepIn + 1);
+      const { x, z } = this.local.display;
+      this.sound.play(stepCue(this.map, x, z, !!this.equipment.feet));
+    }
   }
 
   setCombatFeedback(enabled: boolean): void { this.combatFeedback.setEnabled(enabled); }
@@ -2466,6 +2489,8 @@ export class Game {
     this.hud.updateCast(this.net.serverNow());
     this.local.speedFactor = (this.relics.carriedUntil ? RELIC.speed : 1) * frostSpeedFactor(true, this.frostUntil, this.net.serverNow());
 
+    const fromX = this.local.x, fromZ = this.local.z;
+    const ordinaryRun = this.keyboardRunAt !== undefined && !this.local.correcting && !this.local.inCombatMotion;
     if (this.selfDead) {
       const seconds = Math.ceil((this.respawnAt - now) / 1000);
       const status = this.lostInPvp ? 'PvP 战败 · 装备已保留' : '你倒下了';
@@ -2490,7 +2515,6 @@ export class Game {
         this.selfView.setResting(true); this.selfView.turnTo(this.selfRestAt.x, this.selfRestAt.z);
       }
       this.selfView.update(dt, this.rig.screenUp);
-      this.updateSteps(dt);
     }
 
     // 其他实体显示的是稍早一点的状态，这样总有前后两个快照可以插值。
@@ -2554,6 +2578,9 @@ export class Game {
     this.world.followSun(display.x, display.z);
     this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt);
     this.world.footprints.update(now, this.rig.camera, this.selfName ? this.selfView : null, this.nearbyPlayers);
+    const keyboardTravel = ordinaryRun && this.keyboardRunAt !== undefined
+      ? Math.hypot(this.local.x - fromX, this.local.z - fromZ) : 0;
+    this.updateSteps(dt, keyboardTravel);
     if (this.selfName && !this.selfDead) {
       const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue));
       if (scene) this.sound.setScene(scene);

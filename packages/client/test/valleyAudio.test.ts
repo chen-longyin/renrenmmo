@@ -8,7 +8,7 @@ import { Footprints } from '../src/footprints';
 import { Game } from '../src/game';
 import { channelFor, SoundThrottle, variant } from '../src/sound';
 import { renderSound, SOUND_IDS } from '../src/synth';
-import { impactCue, meleeCues, region, SONGS, stepCue, ValleyAudio } from '../src/valleyAudio';
+import { rangedImpactCue, region, SONGS, stepCue, ValleyAudio } from '../src/valleyAudio';
 import cues from '../src/assets/audio/cues.json';
 import manifest from '../src/assets/audio/manifest.json';
 
@@ -87,30 +87,61 @@ describe('七桥之声', () => {
     expect(step).toHaveBeenCalledExactlyOnceWith(3, 0, true, true);
   });
 
-  it('轻重起手与接触音互相独立，格挡、吸收、重击和魔法覆盖普通接触声', () => {
-    const attacks = [meleeCues(undefined, false), meleeCues('blade', false), meleeCues('axe', false),
-      meleeCues('axe', true), meleeCues('hammer', false), meleeCues('hammer', true)];
-    expect(new Set(attacks.flat()).size).toBe(12);
-    for (const cue of attacks.flat()) expect(cues.sfx).toHaveProperty(cue);
-    expect(impactCue({ guarded: true, chargedStrike: true }, 'axeHit')).toBe('block');
-    expect(impactCue({ absorbed: 12 }, 'bladeHit')).toBe('absorb');
-    expect(impactCue({ chargedStrike: true }, 'axeHit')).toBe('heavy');
-    expect(impactCue({ spell: 'frostBolt' }, null)).toBe('iceHit');
-    expect(impactCue(undefined, null)).toBeNull();
+  it('原版近战按设备采样率合成，图集不覆盖，跑步音量与环境声分开配平', () => {
+    for (const id of ['punch', 'slash', 'hurt', 'claw'] as const) {
+      expect(cues.foley.layers[id].length).toBeGreaterThan(0);
+      expect(cues.sfx).not.toHaveProperty(id);
+      expect(channelFor(id)).toBe('combat');
+    }
+    expect(cues.foley.mix.slash).toEqual({ gain: .6, jitter: .06 });
+    expect(cues.foley.mix.step.gain).toBeGreaterThan(.4);
+    expect(rangedImpactCue({ guarded: true, chargedStrike: true }, false)).toBe('block');
+    expect(rangedImpactCue({ absorbed: 12 }, false)).toBe('absorb');
+    expect(rangedImpactCue({ chargedStrike: true }, false)).toBe('heavy');
+    expect(rangedImpactCue({ spell: 'frostBolt' }, true)).toBe('iceHit');
+    expect(rangedImpactCue(undefined, true)).toBe('spellImpact');
+    expect(rangedImpactCue(undefined, false)).toBeNull();
   });
 
-  it('怪物没有持械挥击动画也有攻击声，受击声留到接触时', () => {
+  it.each([
+    ['剑', 'blade', {}, 'slash'],
+    ['斧', 'axe', { chargedStrike: true, crit: true }, 'slash'],
+    ['锤', 'hammer', { armorBreak: true, guarded: true }, 'slash'],
+    ['徒手', undefined, {}, 'punch'],
+    ['震退', 'axe', { repel: true }, 'punch'],
+  ] as const)('%s 在命中时只播放一次原声，接触不叠音，空挥同样使用原声', (_, weaponKind, fx, cue) => {
     const game: Game = Object.create(Game.prototype);
     const playAt = vi.fn(), hit = vi.fn();
-    const wolf = { root: new THREE.Group(), attack: () => false };
+    const self = { root: new THREE.Group(), attack: vi.fn(() => true), armed: !!weaponKind, weaponKind };
+    const target = { root: new THREE.Group(), flash: vi.fn(), reactToHit: vi.fn() };
+    target.root.position.set(3, 0, 2);
+    Object.assign(game, { selfId: 1, sparks: { hit }, playAt, net: { serverNow: () => 0 },
+      skillEffects: { impact: vi.fn() }, viewOf: (id: number) => id === 1 ? self : target,
+      floating: { spawn: vi.fn() } });
+    game['onHit'](1, 2, 20, undefined, fx);
+    expect(playAt).toHaveBeenCalledExactlyOnceWith(cue, 3, 2, true);
+    hit.mock.calls[0][0].onImpact();
+    expect(playAt).toHaveBeenCalledOnce();
+    expect(target.flash).toHaveBeenCalledOnce();
+    game['onAttackMiss'](1, { x: 0, z: 1 });
+    expect(playAt).toHaveBeenLastCalledWith(weaponKind ? 'slash' : 'punch', 0, 0, true);
+    expect(playAt).toHaveBeenCalledTimes(2);
+  });
+
+  it('怪物打本人用受击声，打其他玩家用利爪声，接触不再补播受伤音', () => {
+    const game: Game = Object.create(Game.prototype);
+    const playAt = vi.fn(), hit = vi.fn();
+    const wolf = { root: new THREE.Group(), attack: () => false, inForeground: true };
     const self = { root: new THREE.Group(), flash: vi.fn(), reactToHit: vi.fn() };
     Object.assign(game, { selfId: 1, selfMaxHp: 100, sparks: { hit }, playAt,
       viewOf: (id: number) => id === 2 ? wolf : self, remotes: new Map([[2, { kind: 'monster', monsterKind: 'wolf' }]]),
       floating: { spawn: vi.fn() } });
     game['onHit'](2, 1, 30);
-    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['wolfAttack']);
+    expect(playAt).toHaveBeenCalledExactlyOnceWith('hurt', 0, 0, true);
     hit.mock.calls[0][0].onImpact();
-    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['wolfAttack', 'claw', 'wound']);
+    game['onHit'](2, 3, 16);
+    hit.mock.calls[1][0].onImpact();
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['hurt', 'claw']);
   });
 
   it('恢复读条、迟到的中断不重播，取消时停止咏唱，护盾有独立的释放音', () => {
@@ -142,7 +173,7 @@ describe('七桥之声', () => {
     expect(throttle.tryStart('coin', 800)).toBe(false);
     for (const i of [0,1,2]) for (const rnd of [0,.6,.999])
       expect(variant(3, i, () => rnd)).not.toBe(i);
-    expect((['victory', 'axeSwing', 'stepDirt', 'rune'] as const).map(channelFor))
+    expect((['victory', 'slash', 'stepDirt', 'rune'] as const).map(channelFor))
       .toEqual(['music','combat','ambient','ui']);
   });
 
@@ -169,7 +200,7 @@ describe('七桥之声', () => {
       }
       bankSeconds += end + .04;
     }
-    const fallback = SOUND_IDS.reduce((sum,id) => sum + renderSound(id, 24000).byteLength, 0);
+    const fallback = SOUND_IDS.reduce((sum,id) => sum + renderSound(id, id in cues.foley.layers ? 96000 : 24000).byteLength, 0);
     // 两首交叉淡化，每首当前与下一段，两条战鼓，四层环境声，两张短音图集。
     const pcm = 4 * (6 * 10.06 * 32000 * 2 + (4 * 10 + bankSeconds) * 24000) + fallback;
     expect(pcm).toBeLessThan(32_000_000);

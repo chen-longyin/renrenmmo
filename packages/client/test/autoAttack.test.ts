@@ -924,7 +924,7 @@ describe('键盘移动接入', () => {
     view.stepSeconds = .5;
     s.local.moving = true;
     s.call('updateSteps', .15);
-    expect(play).toHaveBeenCalledWith('step');
+    expect(play).toHaveBeenCalledWith('bareGrass');
     s.call('updateSteps', .25);
     view.stepSeconds = .3;
     s.call('updateSteps', .14);
@@ -934,6 +934,67 @@ describe('键盘移动接入', () => {
     s.local.moving = false;
     s.call('updateSteps', .5);
     expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it('慢帧间跑完整段时即使没有采到跑姿也只补一声，停步不补播', () => {
+    const s = gameSetup(), play = vi.fn();
+    Reflect.set(s.game, 'sound', { play });
+    Reflect.get(s.game, 'selfView').footAudioReady = true;
+    s.call('updateSteps', .01);
+    const keys = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
+    keys.press('KeyW');
+    s.call('beginKeyboard');
+    s.call('updateKeyboard', 0, true);
+    for (const now of [900, 1800]) {
+      const z = s.local.z;
+      s.call('updateKeyboard', now);
+      s.local.update(.1, now, Reflect.get(s.game, 'moveGoal'), true);
+      expect(s.local.moving).toBe(false);
+      expect(z - s.local.z).toBeCloseTo(4);
+      s.call('updateSteps', .1, z - s.local.z);
+    }
+    s.call('stopKeyboardOrder', 1800);
+    s.call('updateSteps', .1, 0);
+    expect(play.mock.calls).toEqual([['bareGrass'], ['bareGrass']]);
+  });
+
+  it('有骨骼但漏掉接触时按步频补声，真实接触优先，落地与位置纠正不重复响', () => {
+    const s = gameSetup({ feet: 'scavenger_feet' }), play = vi.fn();
+    const view = Reflect.get(s.game, 'selfView');
+    Reflect.set(s.game, 'sound', { play });
+    s.call('updateSteps', .01);
+    view.stepSeconds = .4;
+    view.footAudioReady = true;
+    s.local.moving = true;
+    const tick = (dt: number, landing?: boolean) => {
+      if (landing !== undefined) Reflect.set(s.game, 'footfall', { cue: 'stepWood', landing });
+      s.call('updateSteps', dt);
+    };
+    tick(.1);
+    tick(.1, false);
+    expect(play).toHaveBeenCalledExactlyOnceWith('stepWood');
+    for (let i = 0; i < 5; i++) tick(.1);
+    expect(play.mock.calls).toEqual([['stepWood'], ['stepGrass']]);
+    tick(.01, false);
+    expect(play).toHaveBeenCalledTimes(2);
+    tick(.1);
+    tick(.1);
+    tick(.1, false);
+    expect(play).toHaveBeenCalledTimes(3);
+    s.local.display.yaw = 0;
+    tick(.5, false);
+    tick(.5);
+    expect(play).toHaveBeenCalledTimes(3);
+    s.local.display.yaw = undefined;
+    tick(.01, true);
+    tick(.05, false);
+    expect(play.mock.calls.slice(3)).toEqual([['stepWood'], ['land']]);
+    Reflect.set(s.local, 'following', true);
+    tick(.5, false);
+    tick(.5);
+    s.local.moving = false;
+    tick(.5);
+    expect(play).toHaveBeenCalledTimes(5);
   });
 
   it('W 按住时快速按下和松开 D，两次改向都立即替换原路线', () => {

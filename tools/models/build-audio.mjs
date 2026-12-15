@@ -1,5 +1,6 @@
 /** 只同步已制作的游戏用音频和时间表，采样源留在素材库。 */
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { materialRoot, materialOutput } from './material-store.mjs';
@@ -13,6 +14,9 @@ const digest = data => createHash('sha256').update(data).digest('hex');
 const manifest = { sources: digest(fs.readFileSync(path.join(library, 'scripts/audio/sources.json'))), files: {} };
 const timeline = JSON.parse(fs.readFileSync(path.join(source, 'cues.json'), 'utf8'));
 if (!timeline.sfx || !timeline.events || !timeline.songs) throw Error('音频时间表不完整，请先在素材库完整制作一次');
+const foley = JSON.parse(fs.readFileSync(path.join(library, 'scripts/audio/foley.json'), 'utf8'));
+if (!isDeepStrictEqual(timeline.foley, foley) || Object.keys(foley.layers).some(id => id in timeline.sfx))
+  throw Error('原版近战声或脚步混音与素材库不一致，请先重建并校验音效');
 const expected = new Set(['cues.json', 'sfx.mp3', 'events.mp3', 'pursuit-0.mp3', 'fury-0.mp3',
   'wind.mp3', 'birds.mp3', 'river.mp3', 'fire.mp3', 'waste.mp3', 'rift.mp3', 'forest.mp3']);
 for (const [track, count] of Object.entries(timeline.songs)) {

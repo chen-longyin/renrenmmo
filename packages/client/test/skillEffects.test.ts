@@ -436,7 +436,7 @@ describe('法杖弹道与反馈', () => {
     game['onHit'](1, 2, 8, undefined, { set });
     expect(attack).toHaveBeenCalledTimes(melee ? 1 : 0);
     expect(hit).toHaveBeenCalledOnce();
-    expect(playAt.mock.calls.map(([id]) => id)).toEqual(melee ? ['axeSwing'] : []);
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(melee ? ['slash'] : []);
     expect(spawn.mock.calls.map(call => call[3])).toEqual(['-40', '-8']);
   });
 

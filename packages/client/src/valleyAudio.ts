@@ -1,5 +1,5 @@
 import { Biome, REGEN_DELAY_MS, Terrain, villageAt } from '@mmo/shared';
-import type { BossStatus, GameMap, Point, Village, WeaponKind, SkillHitFx, MageSpell } from '@mmo/shared';
+import type { BossStatus, GameMap, Point, Village, SkillHitFx, MageSpell } from '@mmo/shared';
 import cues from './assets/audio/cues.json';
 import type { SoundId } from './synth';
 
@@ -15,26 +15,22 @@ export interface Soundscape {
 }
 export const TITLE: Soundscape = { theme: 'title' };
 
-export function meleeCues(kind: WeaponKind | undefined, large: boolean): [Cue, Cue] {
-  if (kind === 'axe') return large ? ['greatAxeSwing', 'greatAxeHit'] : ['axeSwing', 'axeHit'];
-  if (kind === 'hammer') return large ? ['maulSwing', 'maulHit'] : ['hammerSwing', 'hammerHit'];
-  return kind ? ['slash', 'bladeHit'] : ['fistSwing', 'punch'];
+export function meleeCue(armed: boolean): 'slash' | 'punch' {
+  return armed ? 'slash' : 'punch';
 }
 
 export const SPELL_CUES = {
   fireBolt: 'fireCast', frostBolt: 'iceCast', arcaneShield: 'shield', arcaneBurst: 'burst',
 } as const satisfies Record<MageSpell, Cue>;
 
-export function impactCue(fx: SkillHitFx | undefined, contact: Cue | null): Cue | null {
+export function rangedImpactCue(fx: SkillHitFx | undefined, staffBolt: boolean): Cue | null {
   if (fx?.guarded || fx?.set === 'block') return 'block';
   if (fx?.absorbed) return 'absorb';
-  if (fx?.armorBreak) return 'armorBreak';
   if (fx?.chargedStrike) return 'heavy';
-  if (fx?.repel) return 'repel';
   if (fx?.spell === 'fireBolt') return 'fireHit';
   if (fx?.spell === 'frostBolt') return 'iceHit';
   if (fx?.spell === 'arcaneBurst') return 'burstHit';
-  return contact;
+  return staffBolt ? 'spellImpact' : null;
 }
 
 export function stepCue(map: GameMap, x: number, z: number, boots: boolean): Cue {

@@ -27,10 +27,7 @@ const MIX: Record<SoundId, { gain: number; jitter: number }> = {
   chestOpen: { gain: .4, jitter: .02 },
   forge: { gain: .4, jitter: .03 },
   campfire: { gain: .12, jitter: .08 },
-  punch: { gain: 0.7, jitter: 0.08 },
-  slash: { gain: 0.6, jitter: 0.06 },
-  claw: { gain: 0.55, jitter: 0.1 },
-  hurt: { gain: 0.8, jitter: 0.05 },
+  ...cues.foley.mix,
   monsterDeath: { gain: 0.6, jitter: 0.1 },
   playerDeath: { gain: 0.6, jitter: 0 },
   respawn: { gain: 0.5, jitter: 0 },
@@ -41,7 +38,6 @@ const MIX: Record<SoundId, { gain: number; jitter: number }> = {
   equip: { gain: 0.45, jitter: 0.03 },
   unequip: { gain: 0.4, jitter: 0.03 },
   trade: { gain: 0.45, jitter: 0.04 },
-  step: { gain: 0.16, jitter: 0.12 },
   click: { gain: 0.25, jitter: 0 },
 };
 
@@ -144,12 +140,10 @@ export function channelFor(id: Cue): Channel {
 function fallback(id: Cue): SoundId | undefined {
   if (id in MIX) return id as SoundId;
   if (/^(step|bare)/.test(id)) return 'step';
-  if (id.endsWith('Attack')) return 'claw';
   if (id.endsWith('Death')) return 'monsterDeath';
-  if (id.endsWith('Swing')) return 'slash';
   if (id.endsWith('Cast')) return 'spellCast';
   if (id === 'iceHit' || id === 'fireHit' || id === 'burstHit') return 'spellImpact';
-  if (id.endsWith('Hit') || id === 'land') return 'punch';
+  if (id === 'land') return 'punch';
   if (id === 'wound') return 'hurt';
   if (id === 'forgeDown' || id === 'forgeHold' || id === 'rune') return 'forge';
   if (id === 'rare' || id === 'legendary') return 'pickup';
@@ -165,7 +159,6 @@ type Settings = Pick<GameSettings,'muted' | 'volume' | 'musicVolume' | 'combatVo
 const LEVELS: Partial<Record<Cue, number>> = {
   land: .36, roll: .37, jump: .31, anvil: .13, breath: .78, slam: .76, roar: .58, crit: .26,
   charge: .19, shield: .32, absorb: .24, burst: .55, channel: .33, block: .48, fallen: .91, victory: 1,
-  slash: .32, axeSwing: .33, greatAxeSwing: .38, hammerSwing: .31, maulSwing: .38, fistSwing: .22,
 };
 
 /** 单设备、四路混音。短音从已解码图集立即播放，慢请求不会延迟补响。 */
@@ -343,8 +336,10 @@ export class SoundPlayer {
   private renderFrom(ctx: AudioContext, index: number): void {
     if (index >= SOUND_IDS.length) return;
     const id = SOUND_IDS[index];
-    const samples = renderSound(id,24000);
-    const buffer = ctx.createBuffer(1,samples.length,24000);
+    // 近战的噪声和滤波按原版设备采样率计算，其他应急短音仍用 24 kHz。
+    const rate = id in cues.foley.layers ? ctx.sampleRate : 24000;
+    const samples = renderSound(id, rate);
+    const buffer = ctx.createBuffer(1, samples.length, rate);
     buffer.copyToChannel(samples,0);
     this.buffers.set(id,buffer);
     setTimeout(() => this.renderFrom(ctx,index+1),0);
