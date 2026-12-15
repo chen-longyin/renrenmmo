@@ -46,7 +46,7 @@ function actionStats(action: MouseAction, detail = false): string {
   const cooldown = `${skill.cooldownMs / 1000} 秒冷却`;
   // 法师的完整技能说明已经包含法力消耗。
   if (detail && skill.manaCost) return cooldown;
-  const cost = skill.manaCost ? `${skill.manaCost} 法力` : skill.cost ? `${skill.cost} 枚战技徽记` : '无消耗';
+  const cost = skill.focusCost ? `${skill.focusCost} 专注` : skill.manaCost ? `${skill.manaCost} 法力` : skill.cost ? `${skill.cost} 枚战技徽记` : '无消耗';
   return `${cooldown} · ${cost}`;
 }
 
@@ -166,10 +166,12 @@ export class MouseSkillBar {
     if (action.kind === 'skill') {
       const skill = SKILLS[action.id];
       if (!skillForClass(this.classId, action.id)) return '当前职业不可使用';
+      if ((state.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
       if (isMageSpell(action.id)) {
         if (state.casting) return '正在施法';
         if ((state.spellReadyAt ?? 0) > now) return '法术公共冷却中';
         if ((state.mana ?? 0) < (skill.manaCost ?? 0)) return '法力不足';
+        if (action.id === 'manaFlow' && state.maxMana && state.mana === state.maxMana) return '法力已满';
       }
       if (state.level < skill.level) return `${skill.level} 级解锁`;
       if ((state.cooldowns[action.id] ?? 0) > now) return '冷却中';

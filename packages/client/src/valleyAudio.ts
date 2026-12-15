@@ -20,7 +20,7 @@ export function meleeCue(armed: boolean): 'slash' | 'punch' {
 }
 
 export const SPELL_CUES = {
-  fireBolt: 'fireCast', frostBolt: 'iceCast', arcaneShield: 'shield', arcaneBurst: 'burst',
+  fireBolt: 'fireCast', frostBolt: 'iceCast', arcaneShield: 'shield', arcaneBurst: 'burst', manaFlow: 'shield', starfall: 'burst',
 } as const satisfies Record<MageSpell, Cue>;
 
 export function rangedImpactCue(fx: SkillHitFx | undefined, staffBolt: boolean): Cue | null {

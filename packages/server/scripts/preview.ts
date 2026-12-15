@@ -12,7 +12,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  CHAT_VERSION, decodeClientMsg, defaultAppearance, GAME_PROTOCOL_VERSION, generateMap, MAP_LAYOUT_VERSION,
+  CLASS_SETS, EQUIPMENT_SETS, STARTING_ITEMS, isCharacterClass, CHAT_VERSION, decodeClientMsg, defaultAppearance, GAME_PROTOCOL_VERSION, generateMap, MAP_LAYOUT_VERSION,
   MAX_LEVEL, MONSTER_COUNT, MONSTERS, readQuestState, TICK_MS, totalXpForLevel, villagePosition,
 } from '@mmo/shared';
 import type { CharacterClass, Faction } from '@mmo/shared';
@@ -188,7 +188,7 @@ const server = createServer(async (req, res) => {
     const classId = url.searchParams.get('class');
     const level = Number(url.searchParams.get('level'));
     if (faction === 'stonewatch' || faction === 'tidebound') options.faction = faction;
-    if (classId === 'adventurer' || classId === 'mage') options.classId = classId;
+    if (isCharacterClass(classId)) options.classId = classId;
     if (Number.isFinite(level) && level >= 1 && level <= MAX_LEVEL) options.level = Math.floor(level);
   }
   const file = normalize(join(DIST, path === '/' ? 'index.html' : path));
@@ -220,6 +220,8 @@ wss.on('connection', (ws) => {
           ws.close(4003, '游戏版本不一致，请刷新页面'); break;
         }
         client.conn = createConnection(ws, CHAT_VERSION, wire, true);
+        const role = options.classId ?? 'adventurer';
+        const [mainHand, offHand] = STARTING_ITEMS[role];
         const quests = readQuestState(undefined, options.level);
         quests.storyChapter = 1;
         const home = villagePosition(map.size, options.faction);
@@ -229,7 +231,7 @@ wss.on('connection', (ws) => {
           { gold: 500, battle_sigil: 6, potion: 6, blade_5: 1, whetstone: 12, chain: 8,
             ...(options.classId === 'mage' ? { apprentice_pistol: 1 } : {}) }, null, {
             characterId: 900000 + joins, faction: options.faction, appearance: defaultAppearance('male'),
-            classId: options.classId, xp: totalXpForLevel(options.level), quests,
+            classId: role, equipment: { ...EQUIPMENT_SETS[CLASS_SETS[role][0]].items, mainHand, offHand }, xp: totalXpForLevel(options.level), quests,
           });
         break;
       }

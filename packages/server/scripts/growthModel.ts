@@ -1,6 +1,6 @@
 import {
   ANCIENT_DRAGON, BATTLE_SIGIL_DROP_CHANCE, CONTRACT_DIFFICULTIES, POTION_DROP_CHANCE,
-  CLASS_NAMES, EQUIPMENT_SETS, GOLD_DROP_MAX, GOLD_DROP_MIN, ITEMS, MAGE, MAX_LEVEL,
+  SHIELD_TIERS, CLASS_NAMES, EQUIPMENT_SETS, GOLD_DROP_MAX, GOLD_DROP_MIN, ITEMS, MAGE, MAX_LEVEL,
   MONSTERS, PARTY_XP_BONUS, PARTY_XP_BONUS_MAX, REGEN_DELAY_MS, REGULAR_MONSTER_KINDS,
   SKILLS, STORY_CHAPTERS, TICK_MS, WEEKLY_CLEAR_MERIT, WEEKLY_SLOTS, WEEKLY_UNLOCK_LEVEL,
   WEEKLY_UNLOCK_STORY, XP_SCALE, combatStats, contractXp, defaultAppearance, dragonStats,
@@ -10,20 +10,18 @@ import {
 import type { CharacterClass, EnhanceMap, Equipment, ItemId, SkillId } from '@mmo/shared';
 import { World } from '../src/world';
 
-export type Route = 'blade' | 'mage_pistol' | 'mage_staff';
+export type Route = 'blade' | 'bow' | 'knight_blade' | 'mage_pistol' | 'mage_staff';
 const tierAt = (level: number) => Math.min(7, Math.floor(level / 5) + 1);
 const stage = (level: number) => level < 10 ? 0 : level < 20 ? 1 : 2;
 
 export function routeClass(route: Route): CharacterClass {
-  return route === 'blade' ? 'adventurer' : 'mage';
+  return route === 'blade' ? 'adventurer' : route === 'bow' ? 'archer' : route === 'knight_blade' ? 'knight' : 'mage';
 }
 
 export function desiredHands(route: Route, level: number): Equipment {
   const tier = tierAt(level);
   const mainHand = (tier === 1 && route === 'mage_pistol' ? 'apprentice_pistol' : route + '_' + tier) as ItemId;
-  if (route !== 'blade') return { mainHand };
-  return { mainHand, offHand: level >= 30 ? 'shield_5' : level >= 25 ? 'shield_4'
-    : level >= 10 ? 'shield_3' : level >= 5 ? 'shield_2' : 'shield_1' };
+  return route === 'knight_blade' ? { mainHand, offHand: SHIELD_TIERS[tier-1] } : { mainHand };
 }
 
 export function loadout(route: Route, level: number) {
@@ -45,14 +43,14 @@ export function encounter(route: Route, level: number, enhance = plannedEnhance(
 
 export function fightWithGear(level: number, classId: CharacterClass, equipment: Equipment,
   equipmentEnhance: EnhanceMap, sigilBudget: number, coldStart = false) {
-  const stats = combatStats(equipment, {}, equipmentEnhance);
+  const stats = combatStats(equipment, {}, equipmentEnhance, classId, level);
   const noProc = () => .999;
   const world = new World(emptyMap(128), noProc, undefined, undefined, noProc, noProc, noProc,
     undefined, noProc, noProc, noProc, noProc);
   const mage = classId === 'mage';
   const kind = level <= 20 ? REGULAR_MONSTER_KINDS.find(id => MONSTERS[id].maxLevel >= level)!
     : level <= 25 ? (level % 2 ? 'ghost' : 'skullGhost') : (level % 2 ? 'skullGhost' : 'demon');
-  const id = world.join(CLASS_NAMES[classId], { send() {} }, 0, { x: mage ? 92.5 : 99.5, z: 100.5 },
+  const id = world.join(CLASS_NAMES[classId], { send() {} }, 0, { x: mage || classId === 'archer' ? 92.5 : 99.5, z: 100.5 },
     undefined, { battle_sigil: sigilBudget, potion: 3 }, null, {
       classId, characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'),
       xp: totalXpForLevel(level), equipment, equipmentEnhance,
@@ -67,7 +65,9 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
   const target = world.spawnMonster(100.5, 100.5, kind, level, { id: 'arena', points: [] }, level > 20);
   world.setTarget(id, target);
   const rotation: SkillId[] = mage ? ['fireBolt', 'frostBolt', 'arcaneShield', 'arcaneBurst']
-    : ['battleFury', 'chargedStrike', 'armorBreak', 'guard'];
+    : classId === 'archer' ? ['mark','powerShot','flurry','multiShot','arrowRain']
+    : classId === 'knight' ? ['shieldBash','holyShock','holyGuard','pledge','bastion']
+    : ['battleFury', 'chargedStrike', 'armorBreak', 'guard','whirlwind'];
   const ready = new Map<SkillId, number>();
   let ms = 0;
   while (ms < 60_000 && !world.getMonster(target)!.dead) {
@@ -75,7 +75,7 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
     if (ms % 250 === TICK_MS) {
       const p = world.getPlayer(id)!;
       if (p.dead) break;
-      if (p.hp < playerMaxHp(level) / 2) world.useItem(id, 'potion', approach + ms);
+      if (p.hp < playerMaxHp(level, classId) / 2) world.useItem(id, 'potion', approach + ms);
       for (const skill of rotation) {
         if (SKILLS[skill].cost > (p.items.battle_sigil ?? 0) || SKILLS[skill].level > level || (ready.get(skill) ?? 0) > ms) continue;
         if (world.useSkill(id, skill, approach + ms)) {
@@ -89,7 +89,7 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
   const p = world.getPlayer(id)!;
   const potions = 3 - (p.items.potion ?? 0);
   const sigils = sigilBudget - (p.items.battle_sigil ?? 0);
-  const hpLost = playerMaxHp(level) - p.hp;
+  const hpLost = playerMaxHp(level, classId) - p.hp;
   const manaSpent = maxMana(classId, level) - p.mana;
   const recovery = REGEN_DELAY_MS / 1000 + Math.max(hpLost / stats.regen, manaSpent / (MAGE.idleRegen + stats.mage.manaRegen));
   return { won: world.getMonster(target)!.dead, seconds: ms / 1000, recovery, hpLost, manaSpent, sigils, potions,
@@ -226,6 +226,6 @@ export function regularDps(id: ItemId, enhance = 0, level = 1): number {
   const weapon = ITEMS[id].weapon!;
   const ticks = (ms: number) => Math.ceil(ms / TICK_MS) * TICK_MS;
   const cycle = ticks(weapon.interval) + (weapon.magazineSize ? ticks(weapon.reloadMs!) / weapon.magazineSize : 0);
-  const stats = combatStats({ mainHand: id }, {}, { mainHand: enhance });
+  const stats = combatStats({ mainHand: id }, {}, { mainHand: enhance }, ITEMS[id].classOnly, level);
   return levelDamage(stats.damage, level) * 1000 / cycle;
 }

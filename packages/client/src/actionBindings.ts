@@ -1,19 +1,14 @@
-import { ITEMS, isItemId, isSkillId } from '@mmo/shared';
+import { CLASS_SKILLS, ITEMS, isItemId, isSkillId } from '@mmo/shared';
 import type { ItemId, SkillId, CharacterClass } from '@mmo/shared';
 
 export type ActionBinding = { kind: 'skill'; id: SkillId } | { kind: 'item'; id: ItemId };
 export const ACTION_SLOT_COUNT = 10;
 export const ACTION_DRAG_TYPE = 'application/x-renrenmmo-action';
 export function defaultBindings(classId: CharacterClass = 'adventurer'): (ActionBinding | null)[] {
-  if (classId === 'mage') return [
-    { kind: 'skill', id: 'fireBolt' }, { kind: 'skill', id: 'frostBolt' }, { kind: 'skill', id: 'arcaneShield' },
-    { kind: 'item', id: 'potion' }, { kind: 'skill', id: 'dodge' }, { kind: 'skill', id: 'arcaneBurst' },
-    { kind: 'item', id: 'mana_potion' }, null, { kind: 'skill', id: 'jump' }, null,
-  ];
+  const active = CLASS_SKILLS[classId].map(id => ({ kind: 'skill' as const, id }));
   return [
-    { kind: 'skill', id: 'chargedStrike' }, { kind: 'skill', id: 'guard' }, { kind: 'skill', id: 'battleFury' },
-    { kind: 'item', id: 'potion' }, { kind: 'skill', id: 'dodge' }, { kind: 'skill', id: 'armorBreak' },
-    { kind: 'skill', id: 'taunt' }, { kind: 'skill', id: 'repel' }, { kind: 'skill', id: 'jump' }, null,
+    ...active.slice(0, 3), { kind: 'item', id: 'potion' }, { kind: 'skill', id: 'dodge' },
+    ...active.slice(3), { kind: 'skill', id: 'jump' }, { kind: 'item', id: classId === 'mage' ? 'mana_potion' : 'bandage' },
   ];
 }
 export function readBinding(value: unknown): ActionBinding | null {

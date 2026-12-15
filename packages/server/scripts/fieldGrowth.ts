@@ -1,5 +1,5 @@
 import {
-  BATTLE_SIGIL_DROP_CHANCE, EQUIPMENT_SETS, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MERIT_OFFERS,
+  STARTING_ITEMS, BATTLE_SIGIL_DROP_CHANCE, EQUIPMENT_SETS, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MERIT_OFFERS,
   POTION_DROP_CHANCE, SET_PIECE_SLOTS, SWORD_DROP_CHANCE, SWORD_DROP_MAX_LEVEL,
   canEquip, equipmentDrop, rollMageWeaponDrop, setForLevel,
 } from '@mmo/shared';
@@ -21,7 +21,7 @@ export function wearDrop(gear: Equipment, item: ItemId, route: Route, level: num
   const previous = gear[slot];
   const old = previous && ITEMS[previous];
   if (slot === 'mainHand') {
-    if (!item.startsWith(route + '_') && !(route === 'blade' && item === 'sword')) return;
+    if (!item.startsWith(route + '_') && !(route === 'knight_blade' && item === 'sword')) return;
     if (old && old.weapon!.damage >= def.weapon!.damage) return;
   } else if (old) {
     if (old.armor! > def.armor! || (old.armor === def.armor && (old.set || !def.set))) return;
@@ -37,7 +37,8 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
   const random = randomSource(seed), sets = randomSource(seed ^ 0x9e3779b9);
   const mage = randomSource(seed ^ 0x85ebca6b), supply = randomSource(seed ^ 0xc2b2ae35);
   const owned = new Set<ItemId>();
-  const equipment: Equipment = classId === 'mage' ? { mainHand: 'apprentice_pistol' } : {};
+  const [mainHand, offHand] = STARTING_ITEMS[classId];
+  const equipment: Equipment = offHand ? { mainHand, offHand } : { mainHand };
   const paid = new Map<ItemId, number>();
   let lastLevel = 0, lastMerit = 0, spentGold = 0, spentMerit = 0, supplies = 0;
   let checkedItems = 0, waitingForGold = false;

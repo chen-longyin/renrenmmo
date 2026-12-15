@@ -44,7 +44,7 @@ describe('法师套装的服务端结算', () => {
       head: 'firststar_head', chest: 'firststar_chest', hands: 'firefly_hands', legs: 'firefly_legs',
     });
     expect(mage.player.stats.mage.manaRegen).toBe(2);
-    expect(mage.player.stats.mage.spellCritRate).toBeCloseTo(.05);
+    expect(mage.player.stats.mage.spellCritRate).toBeCloseTo(.1);
   });
 
   it('初星 5 件脱战首法增伤并回复法力，进入冷却', () => {
@@ -54,7 +54,7 @@ describe('法师套装的服务端结算', () => {
     const hits = spellHits(s.messages, 'fireBolt');
     expect(hits).toHaveLength(1);
     expect(hits[0]!.damage).toBeGreaterThan(Math.round(levelDamage(s.player.stats.damage, 30) * 1.6));
-    expect(s.player.mana).toBe(Math.min(maxMana('mage', 30), before - 15 + 10));
+    expect(s.player.mana).toBe(Math.min(maxMana('mage', 30), before - 15 + 10 + 5));
     expect(s.player.setRuntime.firstStarReadyAt).toBe(18_000);
   });
 
@@ -66,7 +66,7 @@ describe('法师套装的服务端结算', () => {
     expect(s.world.useSkill(s.player.id, 'frostBolt', 1_000)).toBe(true);
     expect(s.target.frostUntil).toBe(5_000);
     expect(other.frostUntil).toBe(2_500);
-    expect(s.player.mana).toBe(before - 20 + 8);
+    expect(s.player.mana).toBe(before - 20 + 8 + 5);
     expect(s.player.setRuntime.frostRingReadyAt).toBe(9_000);
   });
 
@@ -117,6 +117,6 @@ describe('法师套装的服务端结算', () => {
     expect(s.player.setRuntime.sundrakeReadyAt).toBe(61_000);
     const before = s.player.mana;
     expect(s.world.useSkill(s.player.id, 'fireBolt', 2_000)).toBe(true);
-    expect(s.player.mana).toBe(before - 8);
+    expect(s.player.mana).toBe(before - 8 + 5);
   });
 });

@@ -1,11 +1,11 @@
-import type { CharacterClass } from './classes';
+import { CLASS_INFO, type CharacterClass } from './classes';
 import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOLD_RANGE, CLIENT_PISTOL_RANGE,
   CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, ENHANCE_EARLY_MAX, ENHANCE_MAX, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
   PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_INTERVAL_MS, POTION_HEAL, REGEN_PER_SECOND, SET_SPELL_POWER_CAP, STAFF_RANGE,
   STAFF_STILL_MS } from './constants';
 import { AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
 import type { Affix } from './affixes';
-import { EQUIPMENT_SETS, MAGE_TIER_SET_IDS, SET_PIECE_SLOTS, WARRIOR_TIER_SET_IDS, setStatBonuses } from './sets';
+import { EQUIPMENT_SETS, CLASS_SETS, SET_PIECE_SLOTS, WARRIOR_TIER_SET_IDS, setStatBonuses, setCounts } from './sets';
 import type { SetId } from './sets';
 
 export const BAG_SIZE = 40;
@@ -22,17 +22,19 @@ export const SLOT_NAMES: Record<EquipSlot, string> = {
 };
 export const ARMOR_SLOTS = ['head', 'chest', 'hands', 'legs', 'feet'] as const;
 export type ArmorSlot = (typeof ARMOR_SLOTS)[number];
-export type ArmorMaterial = 'cloth' | 'leather' | 'plate';
+export type ArmorMaterial = 'cloth' | 'leather' | 'plate' | 'mail';
 export type MeleeWeaponKind = 'blade' | 'axe' | 'hammer';
-export type WeaponKind = MeleeWeaponKind | 'pistol' | 'staff';
+export type WeaponKind = MeleeWeaponKind | 'pistol' | 'staff' | 'bow';
 export type Quality = 'common' | 'fine' | 'rare' | 'legendary';
 export const QUALITY_NAMES = { common: '普通', fine: '精良', rare: '稀有', legendary: '传奇' } as const;
-export const DRAGON_LEGENDARIES = ['dragon_blade', 'dragon_axe', 'dragon_hammer', 'dragon_pistol', 'dragon_shield', 'dragon_plate'] as const;
+export const DRAGON_LEGENDARIES = ['dragon_blade', 'dragon_axe', 'dragon_hammer', 'dragon_pistol', 'dragon_shield', 'dragon_plate', 'dragon_bow', 'dragon_mace', 'dragon_staff', 'dragon_mail', 'dragon_cloth', 'dragon_leather'] as const;
 export type DragonLegendary = typeof DRAGON_LEGENDARIES[number];
-/** 十三套套装各五个防具位，共 65 件。 */
+/** 二十五套套装各五个防具位，共 125 件。 */
 export type SetItemId = `${SetId}_${ArmorSlot}`;
 export type ItemId =
   | DragonLegendary
+  | `${'bow' | 'knight_blade' | 'knight_hammer'}_${1 | 2 | 3 | 4 | 5 | 6 | 7}`
+  | 'shield_15' | 'shield_20' | 'dawn_blade' | 'dawn_bow' | 'dawn_staff' | 'mail_chest_4'
   | 'apprentice_pistol' | 'mana_potion' | 'greater_mana_potion'
   | `mage_pistol_${2 | 3 | 4 | 5 | 6 | 7}`
   | `mage_staff_${1 | 2 | 3 | 4 | 5 | 6 | 7}`
@@ -150,6 +152,12 @@ const MELEE_BONUS = {
   hammer: [16, 21, 28, 34, 41, 47, 54, 61],
 } as const;
 
+export const ARMOR_CLASS = { mail: 'adventurer', plate: 'knight', cloth: 'mage', leather: 'archer' } as const;
+export const STARTING_ITEMS: Record<CharacterClass, readonly ItemId[]> = {
+  adventurer: ['blade_1'], knight: ['knight_blade_1', 'shield_1'], archer: ['bow_1'], mage: ['apprentice_pistol'],
+};
+export const SHIELD_TIERS = ['shield_1', 'shield_2', 'shield_3', 'shield_15', 'shield_20', 'shield_4', 'shield_5'] as const;
+
 function defineItems(): Record<ItemId, ItemDef> {
   const table = {} as Record<ItemId, ItemDef>;
   const add = (id: ItemId, name: string, extra: Partial<ItemDef>) => {
@@ -172,7 +180,7 @@ function defineItems(): Record<ItemId, ItemDef> {
     stackSize: 99,
     buyPrice: 4,
     sellPrice: 1,
-    description: '镌有古老战纹，施展战技时会消耗。',
+    description: '镌有古老战纹，施展旋风斩或神圣壁垒时消耗一枚。',
   });
   add('sword', '青铜剑', {
     slot: 'mainHand',
@@ -286,12 +294,36 @@ function defineItems(): Record<ItemId, ItemDef> {
       });
     }
   }
+  const bows = ['白蜡短弓', '绿荫猎弓', '风语长弓', '暮影猎弓', '苍鹰之翼', '龙牙战弓', '裂隙追风弓'];
+  const crests = ['见习', '白银', '铁壁', '圣堂', '黎明', '龙誓', '王庭'];
+  for (const tier of [1, 2, 3, 4, 5, 6, 7] as const) {
+    const i = tier - 1;
+    const base = { slot: 'mainHand', tier, quality: tier === 1 ? 'common' : tier <= 3 ? 'fine' : 'rare',
+      sellPrice: tier * 16, ...(tier === 1 ? { buyPrice: 80 } : {}) } as const;
+    add(`bow_${tier}`, bows[i]!, { ...base, classOnly: 'archer',
+      weapon: { kind: 'bow', damage: [11, 15, 20, 25, 30, 36, 41][i]!, interval: 900, range: 12 } });
+    add(`knight_blade_${tier}`, crests[i] + '佩剑', { ...base, classOnly: 'knight',
+      weapon: { kind: 'blade', damage: MELEE_BONUS.blade[i]!, interval: 700 } });
+    add(`knight_hammer_${tier}`, crests[i] + '权锤', { ...base, classOnly: 'knight',
+      weapon: { kind: 'hammer', damage: MELEE_BONUS.axe[i]!, interval: 900 } });
+  }
+  add('shield_15', '圣堂方盾', { slot: 'offHand', tier: 4, quality: 'rare', armor: 23, sellPrice: 50 });
+  add('shield_20', '晨光重盾', { slot: 'offHand', tier: 5, quality: 'rare', armor: 26, sellPrice: 55 });
+  // 保留原黎明塔盾的稀有品质和 10 级门槛，也对新玩家开放同级掉落及兑换。
+  for (const [id, source, name] of [
+    ['dawn_blade','blade_3','黎明大剑'], ['dawn_bow','bow_3','黎明长弓'], ['dawn_staff','mage_staff_3','黎明法杖'],
+  ] as const) {
+    const template = table[source];
+    add(id, name, { slot:'mainHand', tier:3, quality:'rare', classOnly:template.classOnly, sellPrice:48,
+      weapon:{ ...template.weapon!, damage:template.weapon!.damage+1 }, staffWeapon:template.staffWeapon });
+  }
   const sets = {
+    mail: { names: ['行军', '戍卫'], parts: ['锁盔', '锁甲', '护腕', '锁裤', '战靴'] },
     cloth: { names: ['旅法', '星纹'], parts: ['兜帽', '法衣', '护腕', '长裤', '软靴'] },
     leather: { names: ['斥候', '苍隼'], parts: ['皮帽', '皮甲', '手套', '护腿', '猎靴'] },
     plate: { names: ['铁卫', '狮心'], parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'] },
   };
-  for (const material of ['cloth', 'leather', 'plate'] as const) {
+  for (const material of ['cloth', 'leather', 'plate', 'mail'] as const) {
     for (const tier of [1, 2] as const) {
       ARMOR_SLOTS.forEach((slot, i) => {
         const weight = ARMOR_WEIGHTS[i]!;
@@ -300,8 +332,8 @@ function defineItems(): Record<ItemId, ItemDef> {
           slot,
           material,
           quality: tier === 2 ? 'fine' : 'common',
-          armor: weight * { cloth: [2, 3], leather: [3, 4], plate: [4, 6] }[material][tier - 1]!,
-          regen: { cloth: 1, leather: 0.5, plate: 0 }[material] * tier,
+          armor: weight * { cloth: [2, 3], leather: [3, 4], plate: [4, 6], mail: [3, 5] }[material][tier - 1]!,
+          regen: { cloth: 1, leather: 0.5, plate: 0, mail: .25 }[material] * tier,
           buyPrice: tier === 1 ? 12 + 8 * weight : undefined,
           sellPrice: (4 + weight * 2) * tier,
         });
@@ -319,6 +351,7 @@ function defineItems(): Record<ItemId, ItemDef> {
     ['plate_head_3', '守桥战盔', 'plate', 'head', 25, 'fine', 27, 0],
     ['cloth_chest_4', '余烬法袍', 'cloth', 'chest', 30, 'rare', 45, 5],
     ['leather_chest_4', '影痕皮甲', 'leather', 'chest', 30, 'rare', 52, 2],
+    ['mail_chest_4', '河谷战锁', 'mail', 'chest', 30, 'rare', 56, 1],
     ['plate_chest_4', '裂隙胸铠', 'plate', 'chest', 30, 'rare', 60, 0],
   ] as const;
   for (const [id, name, material, slot, requiredLevel, quality, armor, regen] of advancedArmor) {
@@ -340,7 +373,7 @@ function defineItems(): Record<ItemId, ItemDef> {
       description: '拾荒者套装：3 件拾取半径 +2 米；5 件每拾取 6 次掉落获得 1 枚战技徽记和 5 金币。',
     });
   }
-  // 十二套按人物阶级铺开的防具。套装件只覆盖五个防具位，武器与副手不参与计数。
+  // 二十四套按人物阶级铺开的防具。套装件只覆盖五个防具位，武器与副手不参与计数。
   const setArmor = [
     { set: 'pioneer', material: 'cloth', quality: 'common', tier: 1, parts: ['兜帽', '旅装', '护手', '长裤', '软靴'],
       armorTotal: 60, regen: 0.2, buy: [20, 35, 20, 30, 20], sell: [10, 15, 10, 12, 10] },
@@ -376,14 +409,30 @@ function defineItems(): Record<ItemId, ItemDef> {
   ] as const;
   for (const spec of setArmor) {
     const name = EQUIPMENT_SETS[spec.set].name;
+    const warrior = WARRIOR_TIER_SET_IDS.some(set => set === spec.set);
+    const parts = warrior ? sets.mail.parts : spec.parts;
     SET_PIECE_SLOTS.forEach((slot, i) => {
       const price = 'buy' in spec ? spec.buy[i]! : undefined;
-      add(`${spec.set}_${slot}` as ItemId, name + spec.parts[i], {
+      add(`${spec.set}_${slot}` as ItemId, name + parts[i], {
         set: spec.set, maxAffixes: 1, tier: spec.tier, craftLevel: 'craftLevel' in spec ? spec.craftLevel : undefined,
-        quality: spec.quality, slot, material: spec.material, armor: spec.armorTotal / 12 * ARMOR_WEIGHTS[i]!,
+        quality: spec.quality, slot, material: warrior ? 'mail' : spec.material, armor: spec.armorTotal / 12 * ARMOR_WEIGHTS[i]!,
         ...('regen' in spec ? { regen: spec.regen } : {}),
         ...(price === undefined ? {} : { buyPrice: price }),
         sellPrice: spec.sell[i]!,
+      });
+    });
+  }
+  for (const role of ['knight', 'archer'] as const) {
+    const material = role === 'knight' ? 'plate' : 'leather';
+    CLASS_SETS[role].forEach((set, n) => {
+      const suit = EQUIPMENT_SETS[set];
+      const total = (role === 'knight' ? [72, 96, 108, 120, 144, 168] : [48, 72, 84, 96, 108, 132])[n]!;
+      SET_PIECE_SLOTS.forEach((slot, i) => {
+        const source = table[EQUIPMENT_SETS[WARRIOR_TIER_SET_IDS[n]!].items[slot]];
+        add(suit.items[slot], suit.name + sets[material].parts[i], {
+          set, slot, material, maxAffixes: 1, tier: n + 1, quality: suit.quality, sellPrice: source.sellPrice,
+          buyPrice: source.buyPrice, armor: total * ARMOR_WEIGHTS[i]! / 12, regen: role === 'archer' ? .4 : .2,
+        });
       });
     });
   }
@@ -454,6 +503,19 @@ function defineItems(): Record<ItemId, ItemDef> {
     range: PISTOL_RANGE, magazineSize: PISTOL_MAGAZINE_SIZE, reloadMs: 1500 } });
   add('dragon_shield', '南境守护之盾', { ...dragon, slot: 'offHand', armor: 40 });
   add('dragon_plate', '余烬龙鳞胸铠', { ...dragon, slot: 'chest', material: 'plate', armor: 68 });
+  add('dragon_bow', '龙魂之弓', { ...dragon, slot: 'mainHand', classOnly: 'archer', weapon: { kind: 'bow', damage: 47, range: 12, interval: 900 } });
+  add('dragon_mace', '龙誓圣锤', { ...dragon, slot: 'mainHand', classOnly: 'knight', weapon: { kind: 'hammer', damage: 47, interval: 900 } });
+  add('dragon_staff', '龙星法杖', { ...dragon, slot: 'mainHand', classOnly: 'mage', weapon: { kind: 'staff', damage: 39, interval: 1050, range: STAFF_RANGE },
+    staffWeapon: { ...table.mage_staff_7.staffWeapon!, spellPower: .13 } });
+  add('dragon_mail', '余烬龙环锁甲', { ...dragon, slot: 'chest', material: 'mail', armor: 60 });
+  add('dragon_cloth', '余烬龙纹法衣', { ...dragon, slot: 'chest', material: 'cloth', armor: 48, regen: 5 });
+  add('dragon_leather', '余烬龙影皮甲', { ...dragon, slot: 'chest', material: 'leather', armor: 55, regen: 2 });
+  for (const d of Object.values(table)) {
+    if (!d.slot || d.set === 'scavenger' || d.classOnly) continue;
+    const classOnly = d.material ? ARMOR_CLASS[d.material] : d.slot === 'offHand' || d.id === 'sword' ? 'knight'
+      : d.weapon?.kind === 'pistol' || d.weapon?.kind === 'staff' ? 'mage' : 'adventurer';
+    table[d.id] = { ...d, classOnly };
+  }
   return table;
 }
 
@@ -474,32 +536,26 @@ export const TREASURE_LOOT = ITEM_IDS.filter((id) => id !== 'battle_sigil' &&
  * 青铜剑和工坊手枪仍然只在商店出售。
  */
 export type EquipmentDropTier = (typeof EQUIPMENT_DROP_TIERS)[number]['tier'];
-const meleeOf = (tier: number) => (['blade', 'axe', 'hammer'] as const).map((kind) => `${kind}_${tier}` as ItemId);
+const meleeOf = (tier: number) => (['blade', 'axe', 'hammer', 'knight_blade', 'knight_hammer', 'bow'] as const).map((kind) => `${kind}_${tier}` as ItemId);
 const armorOf = (tier: 1 | 2) => ITEM_IDS.filter((id) => ITEMS[id].material && ITEMS[id].tier === tier);
 export const EQUIPMENT_DROP_POOLS: Readonly<Record<EquipmentDropTier, readonly ItemId[]>> = {
-  1: [...meleeOf(1), 'shield_1', ...armorOf(1)],
+  1: [...meleeOf(1), 'shield_1', 'mage_staff_1', ...armorOf(1)],
   2: [...meleeOf(2), 'pistol_2', 'shield_2', ...armorOf(2)],
-  3: [...meleeOf(3), 'pistol_3', 'shield_3'],
-  4: [...meleeOf(4), 'pistol_4'],
-  5: [...meleeOf(5), 'pistol_5'],
+  3: [...meleeOf(3), 'pistol_3', 'shield_3', 'dawn_blade', 'dawn_staff', 'dawn_bow'],
+  4: [...meleeOf(4), 'pistol_4', 'shield_15'],
+  5: [...meleeOf(5), 'pistol_5', 'shield_20'],
   6: [...meleeOf(6), 'pistol_6', 'shield_4', 'cloth_hands_3', 'leather_feet_3', 'plate_head_3'],
-  7: [...meleeOf(7), 'pistol_7', 'shield_5', 'cloth_chest_4', 'leather_chest_4', 'plate_chest_4'],
+  7: [...meleeOf(7), 'pistol_7', 'shield_5', 'cloth_chest_4', 'leather_chest_4', 'plate_chest_4', 'mail_chest_4'],
 };
 
-/** 一、二阶通用护甲池里仍有套装件；按职业去掉对方的套装，避免套装判定被普通装备池绕过。 */
+// 每次只在所属职业的普通装备中抽一次，避免绕过独立的套装掉率。
 function equipmentDropPool(tier: EquipmentDropTier, classId: CharacterClass): readonly ItemId[] {
-  const pool = EQUIPMENT_DROP_POOLS[tier];
-  if (tier !== 1 && tier !== 2) return pool;
-  const allowed = classId === 'mage' ? MAGE_TIER_SET_IDS : WARRIOR_TIER_SET_IDS;
-  return pool.filter((id) => {
-    const set = ITEMS[id].set;
-    return !set || allowed.some((candidate) => candidate === set);
-  });
+  return EQUIPMENT_DROP_POOLS[tier].filter(id => !ITEMS[id].set && canEquipClass(classId, id));
 }
 
 /** 怪物等级对应的套装阶位，超出套装掉落区间时无匹配。 */
 export function setForLevel(level: number, classId: CharacterClass = 'adventurer'): SetId | null {
-  const sets = classId === 'mage' ? MAGE_TIER_SET_IDS : WARRIOR_TIER_SET_IDS;
+  const sets = CLASS_SETS[classId];
   if (level <= 4) return sets[0];
   if (level <= 9) return sets[1];
   if (level <= 14) return sets[2];
@@ -512,7 +568,7 @@ export function setForLevel(level: number, classId: CharacterClass = 'adventurer
 /**
  * 怪物等级决定它能掉哪些档位；roll 依次扣掉各档概率，命中后从该档池里等概率取一件。
  * 套装用独立的 setRandom 单独判定，概率来自该套装的 dropChance；没有命中套装时，
- * 通用装备的随机序列保持原样。classId 只决定同一次套装判定使用战士池还是法师池。
+ * 通用装备的随机序列保持原样。套装和普通池均只抽取所属职业可用的装备。
  */
 export function equipmentDrop(level: number, random: () => number, setRandom: () => number = () => 1,
   classId: CharacterClass = 'adventurer'): ItemId | null {
@@ -586,12 +642,12 @@ export function equipmentWithItem(gear: Equipment, item: ItemId): Equipment {
   result[slot] = item;
   return result;
 }
-/** 对应现有双刃斧和双手锤造型，巨龙掉落的同型装备沿用相同规则。 */
+/** 战士近战装备占用双手，骑士的单手剑和锤可以与盾牌组合。 */
 export function isTwoHandedMelee(def: ItemDef): boolean {
-  return (def.weapon?.kind === 'axe' && def.tier >= 3) || (def.weapon?.kind === 'hammer' && def.tier >= 2);
+  return !!def.weapon && def.classOnly === 'adventurer';
 }
 export function isTwoHanded(def: ItemDef): boolean {
-  return def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff' || isTwoHandedMelee(def);
+  return def.weapon?.kind === 'bow' || def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff' || isTwoHandedMelee(def);
 }
 
 /** 词条跟随装备位搬运：换上的格子词条进装备位，被互斥替下的装备位词条清掉。 */
@@ -627,7 +683,14 @@ export function staffSpec(gear: Equipment): StaffWeaponSpec | null {
 }
 
 /** 客户端必须提前停步；距离回差避免目标轻微移动时不断追停。 */
-export function attackProfile(gear: Equipment) {
+export function isBow(gear: Equipment): boolean {
+  return !!gear.mainHand && ITEMS[gear.mainHand].weapon?.kind === 'bow';
+}
+export function attackProfile(gear: Equipment, level = 1) {
+  if (isBow(gear)) {
+    const range = level >= 20 ? 13 : 12;
+    return { range, stopRange: range - .5, holdRange: range - .2 };
+  }
   if (isStaff(gear)) return { range: STAFF_RANGE, stopRange: CLIENT_STAFF_RANGE, holdRange: CLIENT_STAFF_HOLD_RANGE };
   return isPistol(gear)
     ? { range: PISTOL_RANGE, stopRange: CLIENT_PISTOL_RANGE, holdRange: CLIENT_PISTOL_HOLD_RANGE }
@@ -672,12 +735,12 @@ export function enhanceBonuses(value: number) {
   };
 }
 
-export function attackDamage(weapon: ItemId | null, enhance = 0): number {
+export function attackDamage(weapon: ItemId | null, enhance = 0, classId: CharacterClass = 'adventurer'): number {
   const base = weapon ? (ITEMS[weapon].weapon?.damage ?? 0) : 0;
   const weaponDamage = Math.round(base * (1 + enhanceBonuses(enhance).damage));
-  return PLAYER_ATTACK_DAMAGE + weaponDamage;
+  return Math.round((PLAYER_ATTACK_DAMAGE + weaponDamage) * CLASS_INFO[classId].attack);
 }
-export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}) {
+export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId: CharacterClass = 'adventurer', level = 1) {
   const weapon = gear.mainHand ?? null;
   let armor = 0;
   let regen = REGEN_PER_SECOND;
@@ -712,15 +775,20 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
       else if (affix.kind === 'thorns') thorns += value;
     }
   }
-  armor = Math.round(armor * setStats.armorMultiplier);
+  const counts = setCounts(gear);
+  if (counts.bulwark >= 4) thorns += .03;
+  if (counts.shadow >= 4) critDamage += .1;
+  if (classId === 'archer' && level >= 20) critRate += .05;
+  if (classId === 'mage' && level >= 25) mage.spellCritRate += .05;
+  armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[classId].armor);
   regen += setStats.regen;
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;
   thorns *= setStats.thornsMultiplier;
   mage.spellPower = Math.min(SET_SPELL_POWER_CAP, mage.spellPower);
   return {
-    damage: attackDamage(weapon, weapon ? enhance.mainHand ?? 0 : 0),
-    interval: (weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS,
+    damage: attackDamage(weapon, weapon ? enhance.mainHand ?? 0 : 0, classId),
+    interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (counts.dragonfang >= 5 && isBow(gear) ? .9 : 1),
     armor,
     regen,
     critRate: Math.min(AFFIX_CAPS.critRate, critRate),
@@ -744,7 +812,7 @@ export function canEquipClass(classId: CharacterClass, item: ItemId): boolean {
   const def = ITEMS[item];
   if (!def.slot) return false;
   if (def.classOnly) return def.classOnly === classId;
-  return classId !== 'mage' || def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff' || def.material === 'cloth';
+  return def.set === 'scavenger';
 }
 
 /** 仅在真正穿上新装备、兑换装备时校验，不能在读档时卸下原有装备。 */

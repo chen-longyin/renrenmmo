@@ -1,4 +1,4 @@
-import { skillForClass, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
+import { PASSIVES, skillForClass, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
 import type { Inventory, ItemId, SkillId, CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE, ACTION_SLOT_COUNT, defaultBindings, readBinding, readBindings, swapBindings } from './actionBindings';
 import type { ActionBinding } from './actionBindings';
@@ -7,6 +7,20 @@ import { itemIcon, uiIcon, uiText } from './ui';
 const keyFor = (i: number) => String((i + 1) % 10);
 const label = (binding: ActionBinding) => binding.kind === 'skill' ? SKILLS[binding.id].name : ITEMS[binding.id].name;
 export const actionIcons = {
+  whirlwind: 'whirlwind',
+  shieldBash: 'shieldBash',
+  holyGuard: 'holyGuard',
+  holyShock: 'holyShock',
+  pledge: 'pledge',
+  bastion: 'bastion',
+  manaFlow: 'manaFlow',
+  starfall: 'starfall',
+  powerShot: 'powerShot',
+  mark: 'mark',
+  backstep: 'backstep',
+  multiShot: 'multiShot',
+  flurry: 'flurry',
+  arrowRain: 'arrowRain',
   attack: 'sword', chargedStrike: 'charged-strike', guard: 'guard', battleFury: 'battle-fury',
   dodge: 'dodge', armorBreak: 'armor-break', repel: 'repel', taunt: 'target', jump: 'jump',
   fireBolt: 'fire-bolt', frostBolt: 'frost-spell', arcaneShield: 'arcane-shield', arcaneBurst: 'arcane-burst',
@@ -74,7 +88,7 @@ export class ActionBar {
   }
 
   setCharacter(name: string, classId: CharacterClass = 'adventurer'): void {
-    const key = `renrenmmo:actionbar:v1:${name.normalize('NFKC').toLowerCase()}`;
+    const key = `renrenmmo:actionbar:v2:${classId}:${name.normalize('NFKC').toLowerCase()}`;
     if (this.storageKey === key && this.classId === classId) return;
     this.classId = classId;
     this.storageKey = key;
@@ -111,10 +125,12 @@ export class ActionBar {
     if (binding.kind === 'skill') {
       const skill = SKILLS[binding.id];
       if (!skillForClass(this.classId, binding.id)) return '当前职业不可使用';
+      if ((s.mana ?? 0) < (skill.focusCost ?? 0)) return '专注不足';
       if (isMageSpell(binding.id)) {
         if (s.casting) return '正在施法';
         if ((s.spellReadyAt ?? 0) > now) return '法术公共冷却中';
         if ((s.mana ?? 0) < (skill.manaCost ?? 0)) return '法力不足';
+        if (binding.id === 'manaFlow' && s.maxMana && s.mana === s.maxMana) return '法力已满';
       }
       if (s.level < skill.level) return `${skill.level} 级解锁`;
       if ((s.cooldowns[binding.id] ?? 0) > now) return '冷却中';
@@ -141,7 +157,7 @@ export class ActionBar {
       const countdown = left ? String(Math.ceil(left / 1000)) : '';
       if (count.textContent !== quantity) count.textContent = quantity;
       if (seconds.textContent !== countdown) seconds.textContent = countdown;
-      const description = binding?.kind === 'skill' ? SKILL_DESCRIPTIONS[binding.id] + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : '不消耗物品。'}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
+      const description = binding?.kind === 'skill' ? SKILL_DESCRIPTIONS[binding.id] + (SKILLS[binding.id].focusCost ? ` 消耗 ${SKILLS[binding.id].focusCost} 专注。` : '') + (SKILLS[binding.id].manaCost ? ` 消耗 ${SKILLS[binding.id].manaCost} 法力。` : '') + ` ${SKILLS[binding.id].level} 级解锁，冷却 ${SKILLS[binding.id].cooldownMs / 1000} 秒。${SKILLS[binding.id].cost ? `消耗 ${SKILLS[binding.id].cost} 战技徽记。` : '不消耗物品。'}` : binding?.kind === 'item' ? ITEMS[binding.id].description ?? (binding.id === 'bandage' ? '脱战站定后使用。' : '') : '';
       const title = binding ? `${keyFor(i)} · ${label(binding)} ${description} ${reason}` : `${keyFor(i)} · 空快捷格，点击设置`;
       if (button.title !== title) { button.title = title; button.setAttribute('aria-label', title); }
       if (button.getAttribute('aria-disabled') !== String(!!reason)) button.setAttribute('aria-disabled', String(!!reason));
@@ -184,11 +200,14 @@ export class ActionBar {
       }
     }
     const current = this.bindings[this.selected];
-    const description = current?.kind === 'skill' ? `${SKILLS[current.id].name}：${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${SKILL_DESCRIPTIONS[current.id]} ${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : '不消耗物品。'}`
+    const description = current?.kind === 'skill' ? `${SKILLS[current.id].name}：${SKILLS[current.id].manaCost ? `消耗 ${SKILLS[current.id].manaCost} 法力。` : ''}${SKILL_DESCRIPTIONS[current.id]}${SKILLS[current.id].focusCost ? ` 消耗 ${SKILLS[current.id].focusCost} 专注。` : ''} ${SKILLS[current.id].cost ? `消耗 ${SKILLS[current.id].cost} 战技徽记。` : '不消耗物品。'}`
       : current ? `${ITEMS[current.id].name}：${ITEMS[current.id].heal ? `恢复 ${ITEMS[current.id].heal} 生命。` : ITEMS[current.id].description ?? ''}${current.id === 'bandage' ? '需要脱战并站定。' : ''}用完后保留快捷格，补充物品即可继续使用。` : '空快捷格，选择下方的技能或补给用品。';
     body.append(header, uiText('action-editor-help', this.pending ? '只添加使用入口，物品仍在背包中。' : `选中快捷格，再选择技能或补给用品。当前设置第 ${this.selected + 1} 格。电脑可直接拖动换位。`), slots);
     if (!this.pending) body.append(uiText('action-binding-description', description));
     body.append(choices);
+    if (!this.pending) for (const passive of PASSIVES[this.classId]) {
+      body.append(uiText('action-editor-help', `${passive.level}级被动 · ${passive.name}（${this.state.level >= passive.level ? '已激活' : '未解锁'}） ${passive.text}`));
+    }
     this.editor.replaceChildren(body);
   }
 }

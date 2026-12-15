@@ -105,7 +105,7 @@ export async function writeLootTransfer(
      ), saved AS (
        UPDATE characters SET x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
-         equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, runes = $30::jsonb,
+         equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
          xp = $15, quests = $16::jsonb, updated_at = now(),
          warehouse_slots = COALESCE($24::jsonb, warehouse_slots), warehouse_gold = COALESCE($25::int, warehouse_gold),
          warehouse_size = COALESCE($31::int, warehouse_size),
@@ -146,7 +146,7 @@ export async function writeLootTransfer(
       JSON.stringify(readAffixMap(state.equipmentAffixes, readEquipment(state.equipment, state.weapon))), state.mana ?? 0,
       JSON.stringify(readRunePouch(state.runes)),
       assets?.bank.capacity ?? null,
-      JSON.stringify(readEnhanceMap(state.equipmentEnhance, readEquipment(state.equipment, state.weapon))),
+      JSON.stringify(readEnhanceMap(state.equipmentEnhance, readEquipment(state.equipment, state.weapon))), state.focus ?? 100,
     ],
   );
   const settledAt = result.rows[0]?.settled_at;

@@ -1,0 +1,92 @@
+{
+  "license": "CC0-1.0",
+  "recipeSha256": "98877a89574de5a864b5227cff62fa27fc838d2775d10cc8ec79d2460c188429",
+  "poseSha256": "870e1d18c38acc40b5fdd4de7c3b429787c1945d1d11244cbf6b45548bb9d102",
+  "sources": {
+    "装备/冒险物品/Bow_Wooden.glb": "a07e10e335e467592fbbd67e94e60c2cd36a267e23e43e2623b0654d48daaf53",
+    "装备/中世纪装备/Bow_Wooden.glb": "84effd5ae9a7c2a8241d545b286040de733390e357cf1578c48c4bdc5298290a",
+    "装备/中世纪装备/Bow_Wooden2.glb": "b397ffa792fa3ac213ad6f67dad22ba764bfa397698545806cd427e06471ef5d",
+    "装备/冒险物品/Bow_Golden.glb": "46773e231630da91bb5579b81b42a13c1995f0facf9084b1c357a2faee5d1bb5",
+    "装备/中世纪装备/Bow_Evil.glb": "ece083bcfd40b09385301e54f388d354d1bd3dcc1ed38e3600d012610695277d",
+    "装备/中世纪装备/Bow_Golden.glb": "29a9902f5caffd18e20aa4d91480f581340c6b88de41c76a37bf949515c84c00",
+    "装备/冒险物品/Pouch.glb": "d4c828623abb4df4c23c41b02025335ea304aa4dda052de85d0d67673c7a7c42",
+    "装备/冒险物品/Arrow.glb": "f803e36e668b47c1b2c5d000403d738c7ede1afcc4d03ba346f6f4edb2ae6d4b",
+    "装备/冒险物品/Arrow_Golden.glb": "ec369e0082acfaa5024b28492eb4e659b7994fb8eb781328cf42af6a9ba31e51",
+    "服装/部件/男/游侠/Male_Ranger_Head_Hood.glb": "a12353479a4503b6d3f8b1b020675819d93a386ba81c88a8a5e19e9debb94344",
+    "服装/部件/男/骑士/Male_Knight_Acc_Scarf.glb": "78c3ad742ef52c30b81eaf63ae4f01d802dacd4e7e135a85bf1bf5de136def10",
+    "服装/部件/男/骑士/Male_Knight_Body_Cloth.glb": "38f070ccbbaec3ac9e4d862818084fb472c0926ed75a242cb8a2d4f786368cbf",
+    "服装/部件/男/骑士/Male_Knight_Arms.glb": "39d79d9312071edc5ce3198f1555a72e556a4cd57b1ff5a3454aec219f480352",
+    "服装/部件/男/骑士/Male_Knight_Legs_Armor.glb": "ee9e6ec6fbe82b7245a8b56fdaaeb1ee26b87460923c48c72fa83b1290c9f586",
+    "服装/部件/男/骑士/Male_Knight_Feet_Armor.glb": "d7a926889d28589464144fb881471f551723876a7a0fba2a58461d579b65d0ea",
+    "服装/部件/男/骑士/Male_Knight_Acc_Pauldron_Round.glb": "4c07578bf606f8d12a49cbf3ab24bb82cb965fb6522a4331bacc32113a850415",
+    "服装/部件/女/游侠/Female_Ranger_Head_Hood.glb": "9fd18874b828b54b177c8dfbddc56d43412dd53b9063054a249cc04fe3497485",
+    "服装/部件/女/骑士/Female_Knight_Acc_Scarf.glb": "a0018a23f4ab8598b767ef186ef63736d774c3e370643659310df4d89fc2456a",
+    "服装/部件/女/骑士/Female_Knight_Body_Cloth.glb": "9be5178cc48ca664c4e1178ed7438ee653f65f0f51e63f57c820f51c957a8b2c",
+    "服装/部件/女/骑士/Female_Knight_Arms.glb": "463a3dcad41bda2d156c342f8379e93302da2889a3457ce80d094db3d43105f8",
+    "服装/部件/女/骑士/Female_Knight_Legs.glb": "8b23f138e789fff4fa218dc000cfaa14e98ae65c17d85b75b2e0fd61299912a1",
+    "服装/部件/女/骑士/Female_Knight_Feet.glb": "72dd74aa7494b26dde3cf9c93910f17c5a2ac994b75e79a5582190bc651817d8",
+    "服装/部件/女/骑士/Female_Knight_Acc_Pauldrons_Round.glb": "bcd5d30c3440311ef96bcdc168e06bb6bb059c124561404ee99ce598af04263a"
+  },
+  "assets": [
+    {
+      "id": "bow_1",
+      "output": "item_bow_1.glb",
+      "bytes": 38484,
+      "sha256": "5a3f4c1215e1ba6a7aee8a9a4aa93680954ccc6379f06933353cd00dc32f2fb8"
+    },
+    {
+      "id": "bow_2",
+      "output": "item_bow_2.glb",
+      "bytes": 42156,
+      "sha256": "334d492677d88d108be13b5577917eced8650fa6d19f31314cc6836d28e16f29"
+    },
+    {
+      "id": "bow_3",
+      "output": "item_bow_3.glb",
+      "bytes": 38704,
+      "sha256": "2a0820d4b513c2bb55c7ee42a58b925d7c9b5a77f3ebf4b4ec1bf221d2a02b69"
+    },
+    {
+      "id": "bow_4",
+      "output": "item_bow_4.glb",
+      "bytes": 44748,
+      "sha256": "f15abcc140d5478912d9f6e590a875873d84ed6aadef5e50febe2aaa63b994e0"
+    },
+    {
+      "id": "bow_5",
+      "output": "item_bow_5.glb",
+      "bytes": 44520,
+      "sha256": "8507a787c239d083280432245d083441fdc69f7dd9cf42f6471b9daa2fc4fb11"
+    },
+    {
+      "id": "bow_6",
+      "output": "item_bow_6.glb",
+      "bytes": 38688,
+      "sha256": "255702f5d865c0116c57da9cbfc6aff23b88375188cf90b17d4c0fdf7fc97ebf"
+    },
+    {
+      "id": "bow_7",
+      "output": "item_bow_7.glb",
+      "bytes": 44704,
+      "sha256": "0c3d92b11a27bd8beaae0eb03470c0afa8e9f8faa6a76af6fe6eae75180fd416"
+    },
+    {
+      "id": "quiver",
+      "output": "quiver.glb",
+      "bytes": 91568,
+      "sha256": "a2917fe700857683e866648db76a90c317a61f81e8d85fb193238a851242a081"
+    },
+    {
+      "id": "male_mail",
+      "output": "outfits-v2/male_mail.glb",
+      "bytes": 1618580,
+      "sha256": "85bf9ef26efc9b217f548db16d8ec8de51c549ddcfbd9099bb02d8cf01e903b9"
+    },
+    {
+      "id": "female_mail",
+      "output": "outfits-v2/female_mail.glb",
+      "bytes": 1798024,
+      "sha256": "1a89ec77526fa5a8d143c4b71c069fd5272bf670ff1318f21c56b07be177c3d2"
+    }
+  ]
+}

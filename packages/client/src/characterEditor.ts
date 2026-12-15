@@ -1,10 +1,10 @@
 import { CharacterPreview } from './characterPreview';
 import {
-  CHARACTER_CLASSES, CLASS_NAMES, availableHairstyles, AVATAR_HAIRSTYLES, AVATAR_MODELS, BODY_TYPES, BODY_TYPE_NAMES, bodyAvailable,
+  CHARACTER_CLASSES, CLASS_NAMES, CLASS_INFO, CLASS_SKILLS, CLASS_SETS, EQUIPMENT_SETS, ITEMS, PASSIVES, SKILLS, SKILL_DESCRIPTIONS, STARTING_ITEMS, availableHairstyles, AVATAR_HAIRSTYLES, AVATAR_MODELS, BODY_TYPES, BODY_TYPE_NAMES, bodyAvailable,
   FACTIONS, FACTION_NAMES, MODEL_NAMES, VILLAGE_NAMES,
-  matchingHairstyle,
+  skinToneFor, matchingHairstyle,
 } from '@mmo/shared';
-import type { AvatarModel, CharacterProfile, Faction, CharacterClass } from '@mmo/shared';
+import type { ReshapeOffer, AvatarModel, CharacterProfile, Faction, CharacterClass } from '@mmo/shared';
 import type { CharacterAssets } from './entities';
 import { factionCrest, uiText } from './ui';
 import { SkinPicker } from './skinPicker';
@@ -43,6 +43,16 @@ export class CharacterEditor {
   private faction: Faction = 'stonewatch';
   private appearance = defaultCreationAppearance();
   private name = '';
+  private readonly info = element('section', 'profession-card');
+  private offer?: ReshapeOffer;
+  get reshaping(): boolean { return !!this.offer; }
+
+  confirmChoice(): boolean {
+    if (!this.offer) return true;
+    const role = this.selection.classId!;
+    const result = this.offer.roles[role];
+    return confirm(`确认将 ${this.name} 重塑为${CLASS_NAMES[role]}？\n涉及 ${result.changes.length} 件装备，返还 ${result.returned} 枚符文，${result.waiting} 件待领取。\n等级、阵营和强化保留，确认后无法再改选职业。`);
+  }
 
   constructor(private readonly root: HTMLElement, private readonly assets: CharacterAssets) {
     const heading = element('h2');
@@ -92,8 +102,9 @@ export class CharacterEditor {
     const options = element('div', 'avatar-options');
     const fields = element('div', 'avatar-fields');
     const note = element('p', 'avatar-note');
-    note.textContent = '同阵营默认免伤。本村只庇护本阵营，守方可攻击村内入侵者并保持保护，不能从本村攻击村外玩家；入侵敌方村庄不会获得保护。野外战败只损失少量随身金币与普通补给，装备保留。阵营与职业确认后固定，造型可回本村修改。战士保留原有战技与装备权限；法师以手枪施法、穿戴布甲，向本村导师首次接令领取练习手枪。';
-    fields.append(labeled('职业', this.profession), labeled('人物模型', this.model), labeled('体型', this.body), labeled('发型', this.hair), this.skin.element);
+
+    this.profession.onChange = () => this.updatePreview();
+    fields.append(labeled('职业', this.profession), this.info, labeled('人物模型', this.model), labeled('体型', this.body), labeled('发型', this.hair), this.skin.element);
     options.append(this.preview.surface, fields);
     this.root.append(heading, factions, note, options);
   }
@@ -102,8 +113,22 @@ export class CharacterEditor {
     return { classId: this.profession.value as CharacterClass, faction: this.faction, appearance: { ...this.appearance } };
   }
 
-  open(name: string): void {
-    if (this.name !== name) this.appearance.skinTone = DEFAULT_CREATION_SKIN_TONE;
+  open(name: string, offer?: ReshapeOffer): void {
+    this.offer = offer;
+    this.root.classList.toggle('reshaping', !!offer);
+    this.root.querySelector('.avatar-note')!.textContent = offer
+      ? '升级后可重新选择一次职业。保留等级、阵营、造型和进度。确认前请核对装备变化，试穿仅供预览。'
+      : '确认后职业固定，造型可回本村修改。试穿仅供预览，首次向导师接令可领取入门武器。';
+    this.root.querySelector('h2')!.textContent = offer ? '角色重塑 · 选择职业' : '创建角色';
+    if (offer) {
+      this.faction = offer.profile.faction;
+      this.appearance = { ...offer.profile.appearance, skinTone: skinToneFor(name, offer.profile.appearance) };
+      this.profession.value = offer.profile.classId ?? 'adventurer';
+    } else {
+      this.profession.value = 'adventurer';
+    }
+    this.setBusy(false);
+    if (!offer && this.name !== name) this.appearance.skinTone = DEFAULT_CREATION_SKIN_TONE;
     this.name = name;
     this.skin.setValue(this.appearance.skinTone);
     this.root.hidden = false;
@@ -118,9 +143,10 @@ export class CharacterEditor {
   }
 
   setBusy(busy: boolean): void {
-    for (const button of this.factionButtons.values()) button.disabled = busy;
-    this.profession.disabled = this.model.disabled = this.body.disabled = this.hair.disabled = busy;
-    this.skin.setBusy(busy);
+    for (const button of this.factionButtons.values()) button.disabled = busy || this.reshaping;
+    this.profession.disabled = busy;
+    this.model.disabled = this.body.disabled = this.hair.disabled = busy || this.reshaping;
+    this.skin.setBusy(busy || this.reshaping);
   }
 
   private selectFaction(faction: Faction): void {
@@ -148,6 +174,36 @@ export class CharacterEditor {
   }
 
   private updatePreview(): void {
-    this.preview.show(this.name, { ...this.appearance }, this.assets, {});
+    const id = this.selection.classId!;
+    const role = CLASS_INFO[id];
+    this.info.replaceChildren(uiText('profession-title', `${role.symbol} ${role.role} · 难度${role.difficulty}`),
+      uiText('profession-style', role.style));
+    if (this.offer) {
+      const result = this.offer.roles[id];
+      const changes = element('details');
+      changes.open = true;
+      const label = element('summary');
+      label.textContent = `装备调整 ${result.changes.length} 件 · 返还符文 ${result.returned} 枚`;
+      changes.append(label);
+      for (const c of result.changes) changes.append(uiText('profession-line',
+        `${c.source} · ${ITEMS[c.item].name} → ${ITEMS[c.next].name}${c.level ? ' +' + c.level : ''}`));
+      if (result.waiting) changes.append(uiText('profession-line', `背包或符文袋已满，${result.waiting} 件待领。腾出空间后重新登录领取。`));
+      this.info.append(changes);
+    }
+    const detail = element('details');
+    const summary = element('summary');
+    summary.textContent = '技能与被动 · 查看职业成长';
+    detail.append(summary);
+    for (const skill of CLASS_SKILLS[id]) detail.append(uiText('profession-line',
+      `${SKILLS[skill].level}级 · ${SKILLS[skill].name}　${SKILL_DESCRIPTIONS[skill]}`));
+    for (const p of PASSIVES[id]) detail.append(uiText('profession-line', `${p.level}级 · ${p.name}（被动）　${p.text}`));
+    const demo = element('button');
+    demo.type = 'button'; demo.textContent = '预览动作';
+    demo.onclick = () => this.preview.demonstrate(CLASS_SKILLS[id][0]);
+    this.info.prepend(demo);
+    this.info.append(detail);
+    const [mainHand, offHand] = STARTING_ITEMS[id];
+    this.preview.setEquipment({ ...EQUIPMENT_SETS[CLASS_SETS[id][0]].items, mainHand, offHand });
+    this.preview.show(this.name, { ...this.appearance }, this.assets, {}, id);
   }
 }

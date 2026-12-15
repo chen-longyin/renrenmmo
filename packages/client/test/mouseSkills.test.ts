@@ -155,19 +155,19 @@ describe('鼠标技能设置窗口', () => {
     const s = editor();
     s.slot(1).onclick!();
     s.panel.scrollTop = 62;
-    const button = s.choice('chargedStrike')!;
+    const button = s.choice('whirlwind')!;
     button.onclick!();
     expect(s.saved.size).toBe(0);
     expect(s.bar.actionAt(1)).toEqual({ kind: 'attack' });
-    s.update(3);
-    expect(s.choice('chargedStrike')).toBe(button);
+    s.update(30);
+    expect(s.choice('whirlwind')).toBe(button);
     expect(s.panel.scrollTop).toBe(62);
     expect(s.slot(1).attributes['aria-pressed']).toBe('true');
     expect(button.text).not.toContain('解锁');
     button.onclick!();
-    expect(s.bar.actionAt(1)).toEqual({ kind: 'skill', id: 'chargedStrike' });
-    expect(s.choice('chargedStrike')!.text).toContain('右键');
-    expect(s.dock.all('mouse-slot')[1].text).toContain('蓄力重击');
+    expect(s.bar.actionAt(1)).toEqual({ kind: 'skill', id: 'whirlwind' });
+    expect(s.choice('whirlwind')!.text).toContain('右键');
+    expect(s.dock.all('mouse-slot')[1].text).toContain('旋风斩');
     expect(JSON.parse(s.saved.get(key)!)).toEqual([s.bar.actionAt(0), s.bar.actionAt(1)]);
   });
 

@@ -1,6 +1,7 @@
 import {
   affixValue,
-  attackDamage,
+  CLASS_NAMES, attackDamage,
+  canEquipClass,
   combatStats,
   enhanceBonuses,
   enhanceName,
@@ -15,7 +16,7 @@ import {
   setInfoFor,
   SLOT_NAMES,
 } from '@mmo/shared';
-import type { Affix, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId, Quality } from '@mmo/shared';
+import type { Affix, AffixMap, CharacterClass, EnhanceMap, Equipment, EquipSlot, ItemId, Quality } from '@mmo/shared';
 import { itemIcon, uiText } from './ui';
 import { weaponEnchantment } from './enchantments';
 
@@ -150,14 +151,17 @@ export function buildItemTooltip(
   level = 1,
   equippedAffixes: AffixMap = {},
   equippedEnhance: EnhanceMap = {},
+  classId?: CharacterClass,
 ): ItemTooltipModel {
   const { item } = request;
   const def = ITEMS[item];
   const enhance = request.enhance ?? 0;
   const bonus = enhanceBonuses(enhance);
-  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, request);
+  const wrongClass = def.slot && classId && !canEquipClass(classId, item);
+  const preview = equipmentPreview(equipment, equippedAffixes, equippedEnhance, wrongClass ? undefined : request);
   const setInfo = setInfoFor(item, preview.equipment);
   const stats: ItemTooltipStat[] = [];
+  if (def.classOnly) stats.push({label:'职业', value:CLASS_NAMES[def.classOnly]});
   for (const affix of request.affixes ?? []) {
     stats.push({ label: AFFIX_LABELS[affix.kind], value: `+${Math.round(affixValue(affix) * 100)}%` });
   }
@@ -172,7 +176,7 @@ export function buildItemTooltip(
     if (isTwoHanded(def)) {
       const legacy = request.equipped && equipment.mainHand === item && equipment.offHand;
       stats.push({ label: '双手', value: legacy ? '原有盾牌保留，换装后不可再搭配' : '占用主手，装备时清空副手' });
-    } else if (def.weapon.kind === 'axe' || def.weapon.kind === 'hammer') {
+    } else if (def.classOnly === 'knight') {
       stats.push({ label: '单手', value: '可搭配盾牌' });
     }
   }
@@ -206,10 +210,11 @@ export function buildItemTooltip(
   const comparisons: ItemTooltipComparison[] = [];
   if (def.slot) {
     if (request.equipped) status = '当前已装备';
+    else if (wrongClass) status = '当前职业不可穿戴';
     else if (!preview.slot) status = '已装备同款';
     else {
-      const before = combatStats(equipment, equippedAffixes, equippedEnhance);
-      const after = combatStats(preview.equipment, preview.affixes, preview.enhances);
+      const before = combatStats(equipment, equippedAffixes, equippedEnhance, classId, level);
+      const after = combatStats(preview.equipment, preview.affixes, preview.enhances, classId, level);
       const values = [
         {
           label: '攻击力', before: levelDamage(before.damage, level), after: levelDamage(after.damage, level),
@@ -296,6 +301,7 @@ export class ItemTooltip {
   private equipment: Equipment = {};
   private affixes: AffixMap = {};
   private enhances: EnhanceMap = {};
+  private classId?: CharacterClass;
   private level = 1;
   private active?: TooltipState;
   private pending?: TooltipState;
@@ -321,8 +327,9 @@ export class ItemTooltip {
     this.refresh();
   }
 
-  setLevel(level: number): void {
+  setPlayer(level: number, classId: CharacterClass): void {
     this.level = level;
+    this.classId = classId;
     this.refresh();
   }
 
@@ -362,7 +369,7 @@ export class ItemTooltip {
         this.active.request.count !== request.count || this.active.request.equipped !== request.equipped ||
         this.active.request.enhance !== request.enhance;
       this.active = { owner, request, placement };
-      if (changed) this.render(buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances));
+      if (changed) this.render(request);
       this.position(placement);
       return;
     }
@@ -399,7 +406,7 @@ export class ItemTooltip {
   private show(state: TooltipState): void {
     this.hide();
     this.active = state;
-    this.render(buildItemTooltip(state.request, this.equipment, this.level, this.affixes, this.enhances));
+    this.render(state.request);
     if (state.owner instanceof HTMLElement) this.addDescription(state.owner);
     this.element.style.visibility = 'hidden';
     this.element.hidden = false;
@@ -417,11 +424,12 @@ export class ItemTooltip {
       }
       this.active = { ...this.active, request };
     }
-    this.render(buildItemTooltip(this.active.request, this.equipment, this.level, this.affixes, this.enhances));
+    this.render(this.active.request);
     this.position(this.active.placement);
   }
 
-  private render(model: ItemTooltipModel): void {
+  private render(request: ItemTooltipRequest): void {
+    const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances, this.classId);
     this.element.dataset.quality = model.quality;
     if (model.set) this.element.dataset.set = 'true';
     else delete this.element.dataset.set;

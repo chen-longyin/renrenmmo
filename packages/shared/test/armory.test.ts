@@ -33,8 +33,8 @@ import {
 import type { AffixMap, Equipment, ItemId } from '../src';
 
 describe('装备目录和战斗属性', () => {
-  it('195 种物品各有来源，所有槽位和材质都有基础及精制品', () => {
-    expect(ITEM_IDS).toHaveLength(195);
+  it('298 种物品各有来源，所有槽位和材质都有基础及精制品', () => {
+    expect(ITEM_IDS).toHaveLength(298);
     const mageWeapons = ITEM_IDS.filter(id => id.startsWith('mage_staff_') || /^mage_pistol_[2-7]$/.test(id));
     const specialLoot: ItemId[] = ['pistol_2', 'pistol_3', 'pistol_4', 'pistol_5', 'pistol_6', 'pistol_7',
       'treasure_scroll', 'concentrated_potion', 'refined_iron', 'guard_bone', 'rift_crystal', 'dragon_ember',
@@ -50,7 +50,7 @@ describe('装备目录和战斗属性', () => {
       expect(ITEMS[id].slot).toBeDefined();
     }
     expect(new Set(ITEM_IDS.flatMap((id) => ITEMS[id].slot ?? []))).toEqual(new Set(EQUIP_SLOTS));
-    for (const material of ['cloth', 'leather', 'plate'] as const)
+    for (const material of ['cloth', 'leather', 'plate', 'mail'] as const)
       for (const slot of ARMOR_SLOTS) {
         const base = ITEMS[`${material}_${slot}_1`],
           fine = ITEMS[`${material}_${slot}_2`];

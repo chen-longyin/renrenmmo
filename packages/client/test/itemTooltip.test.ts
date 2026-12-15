@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { buildItemTooltip, equipmentPreview, equipmentSlotTooltipRequest } from '../src/itemTooltip';
 
 describe('物品属性提示数据', () => {
+  it('拾荒者通用装备按当前职业计算减伤，跨职业物品不显示试穿属性', () => {
+    const knight = { mainHand: 'knight_blade_1', offHand: 'shield_1', chest: 'plate_chest_1' } as const;
+    const model = buildItemTooltip({ item: 'scavenger_chest' }, knight, 25, {}, {}, 'knight');
+    expect(model.comparisons.find(row => row.label === '减伤')).toMatchObject({
+      before: '20.6%', after: '22.5%', tone: 'good',
+    });
+    expect(buildItemTooltip({ item: 'bow_1' }, knight, 25, {}, {}, 'knight'))
+      .toMatchObject({ status: '当前职业不可穿戴', comparisons: [] });
+    const mage = buildItemTooltip({ item: 'scavenger_chest' }, {}, 25, {}, {}, 'mage');
+    expect(mage.comparisons.find(row => row.label === '减伤')?.after).toBe('13%');
+  });
+
   it('同款只看背包详情，人物仍保留已穿戴的强化与符文', () => {
     const gear = { mainHand: 'blade_5', offHand: 'shield_3' } as const;
     const enhances = { mainHand: 8, offHand: 7 };
@@ -19,15 +31,15 @@ describe('物品属性提示数据', () => {
     const enhances = { mainHand: 8, offHand: 7 };
     const affixes = { offHand: [{ kind: 'thorns', tier: 2 } as const] };
     const runes = [{ kind: 'lifesteal', tier: 1 } as const];
-    expect(equipmentSlotTooltipRequest('offHand', gear, 'blade_6', affixes, runes, enhances, 4))
+    expect(equipmentSlotTooltipRequest('offHand', gear, 'knight_blade_6', affixes, runes, enhances, 4))
       .toEqual({ item: 'shield_3', equipped: true, affixes: affixes.offHand, enhance: 7 });
-    expect(equipmentSlotTooltipRequest('mainHand', gear, 'blade_6', affixes, runes, enhances, 4))
-      .toEqual({ item: 'blade_6', equipped: false, affixes: runes, enhance: 4 });
+    expect(equipmentSlotTooltipRequest('mainHand', gear, 'knight_blade_6', affixes, runes, enhances, 4))
+      .toEqual({ item: 'knight_blade_6', equipped: false, affixes: runes, enhance: 4 });
     const preview = equipmentPreview(gear, affixes, enhances, { item: 'pistol_6' });
     expect(preview).toEqual({ equipment: { mainHand: 'pistol_6' }, affixes: {}, enhances: {}, slot: 'mainHand' });
     const axe = equipmentPreview(gear, affixes, enhances, { item: 'axe_3', enhance: 4, affixes: runes });
     expect(axe).toEqual({ equipment: { mainHand: 'axe_3' }, affixes: { mainHand: runes }, enhances: { mainHand: 4 }, slot: 'mainHand' });
-    expect(buildItemTooltip({ item: 'axe_2' }, gear).stats).toContainEqual({ label: '单手', value: '可搭配盾牌' });
+    expect(buildItemTooltip({ item: 'knight_blade_2' }, gear).stats).toContainEqual({ label: '单手', value: '可搭配盾牌' });
     expect(buildItemTooltip({ item: 'axe_3', equipped: true }, { mainHand: 'axe_3', offHand: 'shield_3' }).stats)
       .toContainEqual({ label: '双手', value: '原有盾牌保留，换装后不可再搭配' });
     expect(gear.offHand).toBe('shield_3');
@@ -73,6 +85,7 @@ describe('物品属性提示数据', () => {
   it('武器同时比较攻击力和攻击间隔，慢武器的间隔差值标为下降', () => {
     const model = buildItemTooltip({ item: 'hammer_2' }, { mainHand: 'blade_1' }, 10);
     expect(model.stats).toEqual([
+      { label: '职业', value: '战士' },
       { label: '攻击力', value: '+21' },
       { label: '攻击间隔', value: '1.1 秒' },
       { label: '双手', value: '占用主手，装备时清空副手' },

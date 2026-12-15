@@ -120,7 +120,7 @@ describe('成长、主线和委托', () => {
     conn.messages.length = 0;
 
     expect(world.useSkill(id, 'battleFury', 200)).toBe(true);
-    expect(world.getPlayer(id)!.items.battle_sigil).toBe(3);
+    expect(world.getPlayer(id)!.items.battle_sigil).toBe(5);
     expect(conn.messages).toContainEqual(expect.objectContaining({ t: 'skillState' }));
     expect(conn.messages).toContainEqual(expect.objectContaining({ t: 'effects', id }));
     expect(world.useSkill(id, 'battleFury', 201)).toBe(false);
@@ -269,7 +269,7 @@ describe('生态、贡献和世界首领', () => {
     // 本场无队伍，按伤害和贡献分加权抽取归属人，独占 10 秒，30 秒后公开。
     // 贡献分第一名多 1 份龙心余烬，这里只有屠龙者有有效贡献。
     expect(ownerDrops).toMatchObject([
-      { item: 'hammer_5', count: 1, reservedFor: { characterId: 31 } },
+      { item: 'pistol_5', count: 1, reservedFor: { characterId: 31 } },
       { item: 'battle_sigil', count: 6, ownerOnly: true },
       { item: 'dragon_ember', count: 2, ownerOnly: true },
       { item: 'refined_iron', count: 2, ownerOnly: true },
@@ -277,7 +277,7 @@ describe('生态、贡献和世界首领', () => {
       { item: 'guard_bone', count: 3, ownerOnly: true },
     ]);
     expect(observerConn.messages.flatMap((message) => message.t === 'enter' ? message.entities : [])
-      .filter((entity) => entity.kind === 'drop')).toMatchObject([{ item: 'hammer_5', count: 1 }]);
+      .filter((entity) => entity.kind === 'drop')).toMatchObject([{ item: 'pistol_5', count: 1 }]);
     expect(ownerConn.messages).toContainEqual({
       t: 'bossStatus', status: { phase: 'cooldown', level: 20, defeats: 1, nextSpawnAt },
     });

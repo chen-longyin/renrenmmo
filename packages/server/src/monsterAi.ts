@@ -139,7 +139,7 @@ export class MonsterAi {
         this.updateDead(m, now);
         continue;
       }
-      if (m.motion || m.monsterKind === 'ancientDragon') continue;
+      if (m.motion || (m.stunnedUntil ?? 0) > now || m.monsterKind === 'ancientDragon') continue;
       if (m.tauntBy !== null) {
         if (!this.chaseable(m, m.tauntBy)) forgetThreat(m, m.tauntBy);
         else if (now >= m.tauntUntil) {

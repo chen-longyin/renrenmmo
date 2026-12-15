@@ -1,7 +1,7 @@
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
-import { frostSpeedFactor, MAGE_OVERCHARGE_SHOTS } from '@mmo/shared';
+import { professionSpeed, frostSpeedFactor, MAGE_OVERCHARGE_SHOTS } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
 import { RELIC, honorTitle, mentorPosition, CLIENT_QUEST_INTERACTION_RANGE } from '@mmo/shared';
 import { RelicView } from './relicView';
@@ -308,6 +308,8 @@ export class Game {
   private potionReadyAt: number;
   private selfClass: CharacterClass = 'adventurer';
   private frostUntil = 0;
+  private pursuitUntil = 0;
+  private spinUntil = 0;
   private mageCast: MageCast | null = null;
   private castRequestedUntil = 0;
   private lastSkillError?: { text: string; until: number };
@@ -771,7 +773,7 @@ export class Game {
         const changed = this.hud.characterLevel !== msg.level;
         this.relics.level = msg.level;
         this.interactions.progression(msg.level);
-        this.selfMaxHp = playerMaxHp(msg.level);
+        this.selfMaxHp = playerMaxHp(msg.level, this.selfClass);
         this.hud.setProgression(msg.level, msg.xp);
         if (changed) this.relics.panel.levelChanged();
         this.hud.setHp(this.selfHp, this.selfMaxHp);
@@ -791,6 +793,21 @@ export class Game {
       case 'combatMotion':
         this.applyCombatMotion(msg.id, msg.motion);
         break;
+      case 'focusState': this.hud.setMana(msg.focus, 100); break;
+      case 'technique': {
+        const actor = this.viewOf(msg.id);
+        if (!actor?.alive) break;
+        const origin = actor.root.position;
+        const center = msg.skill === 'pledge' && msg.target ? this.viewOf(msg.target)?.root.position ?? msg.center : msg.center;
+        actor.performTechnique(msg.skill, center.x, center.z);
+        this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at);
+        if (msg.skill !== 'taunt' && msg.skill !== 'backstep') {
+          const cue = actor.weaponKind === 'bow' ? msg.skill === 'mark' ? 'charge' : 'bowString' :
+            msg.skill === 'whirlwind' ? 'slash' : msg.skill === 'shieldBash' ? 'block' : 'shield';
+          this.playAt(cue, origin.x, origin.z, msg.id === this.selfId);
+        }
+        break;
+      }
       case 'manaState': this.hud.setMana(msg.mana, msg.maxMana); break;
       case 'castState': this.setMageCast(msg.id, msg.cast, msg.castId); break;
       case 'spellRelease': this.onSpellRelease(msg); break;
@@ -1081,7 +1098,7 @@ export class Game {
   private showCarrier(id: number, until: number): void {
     if (id === this.selfId) {
       this.relics.carriedUntil = until;
-      this.local.speedFactor = (until ? RELIC.speed : 1) * frostSpeedFactor(true, this.frostUntil, this.net.serverNow());
+      this.local.speedFactor = (until ? RELIC.speed : 1) * this.movementFactor(this.net.serverNow());
     } else {
       const remote = this.remotes.get(id);
       if (remote) remote.relicUntil = until;
@@ -1218,7 +1235,12 @@ export class Game {
     const attacker = this.viewOf(from);
     const target = this.viewOf(to);
     const secondary = skillFx?.thorns || skillFx?.set === 'windExtra' || skillFx?.set === 'spellEcho' || skillFx?.set === 'riftEcho';
-    if (!secondary && shot?.staff) {
+    if (!secondary && shot?.bow) {
+      const point = target?.root.position ?? shot.target;
+      attacker?.performTechnique('attack', point.x, point.z);
+      this.mageEffects.release(from, 'arrow', shot.origin, point, this.net.serverNow());
+      this.playAt('bowString', shot.origin.x, shot.origin.z, from === this.selfId);
+    } else if (!secondary && shot?.staff) {
       const position = target?.root.position ?? shot.target;
       if (attacker?.weaponKind === 'staff') attacker.shoot(position.x, position.z, target?.height ?? 1.1, shot.interval);
       this.mageEffects.release(from, 'star', shot.origin, position, this.net.serverNow(), true);
@@ -1257,7 +1279,9 @@ export class Game {
     const own = from === this.selfId || to === this.selfId;
     const remote = this.remotes?.get(from === this.selfId ? to : from);
     if (own) this.soundtrack?.hit(performance.now(),remote?.kind === 'player',remote?.monsterKind === 'ancientDragon');
-    const melee = !shot && !skillFx?.spell;
+    const melee = !shot && !skillFx?.spell && !skillFx?.technique;
+    if (attacker && (skillFx?.technique === 'flurry' || skillFx?.technique === 'multiShot'))
+      this.mageEffects.release(from, 'arrow', attacker.root.position, target.root.position, this.net.serverNow());
     const swing = melee && !skillFx?.repel && (attacker?.attack(x, z, skillFx) ?? false);
     if (melee) {
       // 原版挥击本身包含破风和接触。随 hit 响一次，接触回调只处理画面。
@@ -1280,7 +1304,7 @@ export class Game {
     }
     this.sparks.hit({
       target: target.root, attacker: attacker?.root, height: target.height,
-      from: attacker?.root.position, kind: shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
+      from: attacker?.root.position, kind: shot?.bow ? 'bow' : shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
       contactTime: swing ? attacker?.meleeContactTime : flight,
       onImpact: () => {
         if (skillFx) this.skillEffects.impact(from, to, attacker ?? undefined, target, skillFx, this.net.serverNow());
@@ -1299,7 +1323,11 @@ export class Game {
     const pos = view.root.position;
     const range = shot?.staff ? STAFF_RANGE : 10;
     const x = pos.x + direction.x * range, z = pos.z + direction.z * range;
-    if (shot?.staff) {
+    if (shot?.bow) {
+      view.performTechnique('attack', x, z);
+      this.mageEffects.release(id, 'arrow', pos, { x, z }, this.net.serverNow());
+      this.playAt('bowString', pos.x, pos.z, id === this.selfId);
+    } else if (shot?.staff) {
       if (view.weaponKind === 'staff') view.shoot(x, z, pos.y + view.height * .6, shot.interval);
       this.mageEffects.release(id, 'star', pos, { x, z }, this.net.serverNow(), true);
       this.playAt('spellCast', pos.x, pos.z, id === this.selfId);
@@ -1348,7 +1376,7 @@ export class Game {
       motion: '位移中无法释放', casting: '正在施法中', item: '正在使用物品', interaction: '请先完成当前交互',
     }[busyReason];
     const text = {
-      class: '当前职业无法使用', mana: '法力不足', moving: '请站定后施放奥术爆破', busy: busy ?? '请先结束当前动作', target: '需要近处可攻击的目标', weapon: '需要装备适合此技能的武器', blocked: '前方空间不足',
+      class: '当前职业无法使用', mana: '法力不足', manaFull: '法力已满', focus: '专注不足', moving: '请站定后施法', busy: busy ?? '请先结束当前动作', target: '需要近处可攻击的目标', weapon: '需要装备适合此技能的武器', blocked: '前方空间不足',
       range: '目标距离过远', obstructed: '目标被障碍物挡住',
       locked: '技能尚未解锁', cooldown: '技能还在冷却', missingItem: '战斗徽记不足', dead: '倒地时无法施放',
     }[reason];
@@ -1752,8 +1780,8 @@ export class Game {
     if (skill === 'dodge') {
       this.headingToShop = null; this.headingToWarehouse = null; this.quest?.interrupt(); this.interactions.close();
     }
-    const sent = this.net.send({ t: 'skill', skill, ...((skill === 'dodge' || skill === 'jump') ? { direction: { x: Math.sin(yaw), z: Math.cos(yaw) } } : {}) });
-    if (skill === 'arcaneBurst' && sent) this.castRequestedUntil = now + 1500;
+    const sent = this.net.send({ t: 'skill', skill, ...((skill === 'dodge' || skill === 'jump' || skill === 'backstep') ? { direction: { x: Math.sin(yaw), z: Math.cos(yaw) } } : {}) });
+    if ((skill === 'arcaneBurst' || skill === 'starfall') && sent) this.castRequestedUntil = now + 1500;
     if (skill === 'jump' && sent) {
       this.local.display.prepare(yaw, now, this.relics.carriedUntil ? RELIC.speed : 1);
       this.selfView.startJumpPrediction(now);
@@ -1761,10 +1789,6 @@ export class Game {
     } else if (skill === 'dodge' && sent) {
       this.local.display.prepareDodge(yaw, now, this.relics.carriedUntil ? RELIC.speed : 1);
       this.selfView.startDodgePrediction(now);
-    } else if (skill === 'taunt' && sent) {
-      // 嘲讽没有命中消息，朝目标挥一下现有攻击动作。
-      const target = this.remotes.get(this.targeting.targetId);
-      if (target) this.selfView.attack(target.x, target.z);
     }
   }
 
@@ -1793,8 +1817,16 @@ export class Game {
     this.playAt(SPELL_CUES[msg.skill], msg.from.x, msg.from.z, msg.id === this.selfId);
   }
 
+  private movementFactor(now: number): number {
+    return frostSpeedFactor(true, this.frostUntil, now) * professionSpeed(this.selfClass, this.pursuitUntil > now, this.spinUntil > now);
+  }
+
   private applySkillPose(id: number, effects: readonly ActiveEffect[]): void {
-    if (id === this.selfId) this.frostUntil = effects.find(e => e.id === 'frostSlow')?.until ?? 0;
+    if (id === this.selfId) {
+      this.frostUntil = effects.find(e => e.id === 'frostSlow')?.until ?? 0;
+      this.pursuitUntil = effects.find(e => e.id === 'pursuit')?.until ?? 0;
+      this.spinUntil = effects.find(e => e.id === 'whirlwind')?.until ?? 0;
+    }
     const view = this.viewOf(id);
     if (this.mageEffects.set(id, effects, this.net.serverNow()) && view?.alive) this.playAt('shieldBreak', view.root.position.x, view.root.position.z, id === this.selfId);
     const repel = effects.find(e => e.id === 'repel');
@@ -1833,6 +1865,10 @@ export class Game {
     const displayedUntil = until + (id === this.selfId ? 0 : INTERP_DELAY_MS);
     const view = this.viewOf(id);
     if (motion.skill === 'repel') {
+      view?.suppressSteps(displayedUntil);
+      return;
+    }
+    if (motion.skill === 'backstep') {
       view?.suppressSteps(displayedUntil);
       return;
     }
@@ -2040,7 +2076,7 @@ export class Game {
       this.handleScenePick(picked);
       return false;
     }
-    const profile = attackProfile(this.equipment);
+    const profile = attackProfile(this.equipment, this.relics.level);
     const assist = slot === 0 && !picked && !this.selectedId && !this.targeting.targetId &&
       (this.movementActive || this.local.hasMovement) && !this.local.inCombatMotion && !this.local.display.awaitingMotion;
     const id = assist ? this.autoAttack.nearestMonster(performance.now(), this.local, this.remotes, profile)
@@ -2375,7 +2411,7 @@ export class Game {
         this.headingToShop !== null || this.selfRestAt !== null || this.relics.busy || this.interactions.busy || !!this.quest?.busy,
       alive: !!this.selfView && this.selfName !== null && !this.selfDead, foreground: document.visibilityState === 'visible',
       selectedId: this.selectedId,
-    }, this.remotes, attackProfile(this.equipment));
+    }, this.remotes, attackProfile(this.equipment, this.relics.level));
     if (id) this.selectTarget(id, this.remotes.get(id)!, true);
   }
 
@@ -2415,7 +2451,7 @@ export class Game {
       return;
     }
     if (!this.targeting.targetId) return;
-    const profile = attackProfile(this.equipment);
+    const profile = attackProfile(this.equipment, this.relics.level);
     if (this.autoAttack.active && !this.autoAttack.inRange(this.local, remote, profile)) {
       this.clearTarget(true);
       return;
@@ -2509,7 +2545,7 @@ export class Game {
     this.input.update(now);
     this.hud.duel.frame(this.net.serverNow());
     this.hud.updateCast(this.net.serverNow());
-    this.local.speedFactor = (this.relics.carriedUntil ? RELIC.speed : 1) * frostSpeedFactor(true, this.frostUntil, this.net.serverNow());
+    this.local.speedFactor = (this.relics.carriedUntil ? RELIC.speed : 1) * this.movementFactor(this.net.serverNow());
 
     const fromX = this.local.x, fromZ = this.local.z;
     const ordinaryRun = this.keyboardRunAt !== undefined && !this.local.correcting && !this.local.inCombatMotion;

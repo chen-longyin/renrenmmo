@@ -206,7 +206,14 @@ describe('道具发布素材', () => {
       expect(fs.statSync(path.join(modelDir, staff.output)).size).toBe(staff.bytes);
       expect(fs.statSync(path.join(publicDir, `ui/${staff.id}.webp`)).size).toBeGreaterThan(100);
     }
-    const sourced = new Set([...items.assets, ...weapons.assets, ...firearms.assets, ...advanced.assets, ...mage.assets,
+    const professions = JSON.parse(fs.readFileSync(path.join(modelDir, 'professions-manifest.json'),'utf8'));
+    expect(professions.assets.filter((entry: {id:string}) => entry.id.startsWith('bow_'))).toHaveLength(7);
+    for (const asset of professions.assets) {
+      const data = fs.readFileSync(path.join(modelDir, asset.output));
+      expect(createHash('sha256').update(data).digest('hex')).toBe(asset.sha256);
+      if (asset.id.startsWith('bow_')) expect(fs.statSync(path.join(publicDir, 'ui', asset.id+'.webp')).size).toBeGreaterThan(100);
+    }
+    const sourced = new Set([...professions.assets, ...items.assets, ...weapons.assets, ...firearms.assets, ...advanced.assets, ...mage.assets,
       ...staves.assets].map((asset) => asset.output));
     for (const id of ITEM_IDS) {
       const ref = itemModelRef(id);
@@ -219,5 +226,35 @@ describe('道具发布素材', () => {
       expect(fs.statSync(path.join(publicDir, 'ui', name)).size).toBeGreaterThan(10_000);
     }
     expect(fs.existsSync(path.join(publicDir, 'ui', 'armory.webp'))).toBe(false);
+  });
+});
+
+describe('职业装配发布包', () => {
+  it('按实际节点变换检查弓与箭袋的米制尺寸，禁止源文件的百倍缩放回流', async () => {
+    const base = path.join(publicDir, 'models');
+    const manifest = JSON.parse(fs.readFileSync(path.join(base, 'professions-manifest.json'), 'utf8'));
+    expect(manifest.assets).toHaveLength(10);
+    expect(manifest.poseSha256).toBe(createHash('sha256')
+      .update(fs.readFileSync(path.resolve(publicDir, '../src/professionPose.ts'))).digest('hex'));
+    for (const { id, output, sha256 } of manifest.assets) {
+      const file = path.join(base, output);
+      const bytes = fs.readFileSync(file);
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha256);
+      if (id.endsWith('_mail')) {
+        const meshes = glbJson(file).nodes!.filter(node => node.mesh !== undefined);
+        expect(meshes.length).toBeGreaterThanOrEqual(7);
+        expect(meshes.every(node => typeof node.skin === 'number')).toBe(true);
+        continue;
+      }
+      const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+      const size = new Box3().setFromObject(scene, true).getSize(new Vector3());
+      if (id === 'quiver') {
+        expect(size.length()).toBeGreaterThan(.3);
+        expect(size.length()).toBeLessThan(1.25);
+      } else {
+        expect(size.y).toBeCloseTo([1.15, 1.24, 1.32, 1.36, 1.39, 1.44, 1.5][Number(id.at(-1)) - 1]!, 2);
+        expect(Math.max(size.x, size.z)).toBeLessThan(.65);
+      }
+    }
   });
 });

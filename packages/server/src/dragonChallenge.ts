@@ -5,8 +5,8 @@ import type { Affix, BossStatus, ItemId } from '@mmo/shared';
 import type { LootStack } from './pvpLoot';
 
 const RARE_EQUIPMENT = [
-  ['blade_5', 'axe_5', 'hammer_5', 'pistol_5'],
-  ['blade_6', 'axe_6', 'hammer_6', 'pistol_6'],
+  ['blade_5', 'axe_5', 'hammer_5', 'pistol_5', 'knight_blade_5', 'knight_hammer_5', 'bow_5'],
+  ['blade_6', 'axe_6', 'hammer_6', 'pistol_6', 'knight_blade_6', 'knight_hammer_6', 'bow_6'],
 ] as const satisfies readonly (readonly ItemId[])[];
 
 /** 一次随机数决定品质和该品质中的装备，领奖、断线补领都沿用本次结果。 */

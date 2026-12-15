@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { DROP_LIFETIME_MS, totalXpForLevel } from '@mmo/shared';
+import { DROP_LIFETIME_MS, totalXpForLevel, isCharacterClass, CLASS_SETS, EQUIPMENT_SETS } from '@mmo/shared';
 import { Pool } from 'pg';
 import { connectRedis, KEY_PREFIX } from '../src/redis';
 import { loadConfig } from '../src/config';
@@ -15,12 +15,13 @@ const { values } = parseArgs({ options: {
   count: { type: 'string', default: '1000' }, duration: { type: 'string', default: '600' },
   scenario: { type: 'string', default: 'mixed' }, suite: { type: 'boolean' },
   'egress-mbps': { type: 'string' }, 'local-cleanup': { type: 'boolean' },
-  pistols: { type: 'boolean' }, mages: { type: 'boolean' },
+  pistols: { type: 'boolean' }, mages: { type: 'boolean' }, professions: { type: 'boolean' },
 } });
 const limit = Number(values.count), duration = Number(values.duration), bandwidth = Number(values['egress-mbps']);
 if (!Number.isInteger(limit) || limit < 1 || limit > 1000 || !Number.isInteger(duration) || duration < 1 ||
     !['mixed', 'battle', 'village'].includes(values.scenario) ||
     (values['egress-mbps'] !== undefined && (!Number.isFinite(bandwidth) || bandwidth <= 0))) throw new Error('请检查人数（1–1000）、稳态时长、出口带宽和场景。');
+if (values.professions && (values.pistols || values.mages)) throw Error('四职业测试须单独运行');
 const endpoint = new URL(values.url), url = new URL(values.url);
 url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
 url.pathname = '/stats'; url.search = '?hist=1';
@@ -29,7 +30,7 @@ const password = randomBytes(24).toString('base64url');
 const created = new Set<string>();
 let db: Pool | undefined;
 let cleanupRedis: string | undefined;
-if ((values.pistols || values.mages) && !values['local-cleanup']) throw new Error('手枪装载仅允许配合 --local-cleanup 操作本次新建的开发账号。');
+if ((values.pistols || values.mages || values.professions) && !values['local-cleanup']) throw new Error('测试装备仅允许配合 --local-cleanup 操作本次新建的开发账号。');
 if (values['local-cleanup']) {
   const config = loadConfig();
   if (!['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname) || endpoint.port === '5173' ||
@@ -114,7 +115,7 @@ async function stage(count: number, seconds: number, scenario: string): Promise<
     children.push(fork(new URL('./bots.ts', import.meta.url), [
       '--url', values.url, '--prefix', prefix, '--offset', String(offset), '--count', String(Math.min(125, count - offset)),
       '--scenario', scenario, '--duration', String(seconds), '--chat', '--chat-stride', '20',
-      ...(values.pistols ? ['--pistols'] : []), ...(values.mages ? ['--mages'] : []),
+      ...(values.professions ? ['--professions'] : []), ...(values.pistols ? ['--pistols'] : []), ...(values.mages ? ['--mages'] : []),
     ], { execArgv: ['--import','tsx'], env: { ...process.env, BENCH_PASSWORD: password }, stdio: ['ignore','ignore','inherit','ipc'] }));
   }
   const stop = () => { for (const child of children) if (child.exitCode === null) child.kill('SIGTERM'); };
@@ -124,12 +125,21 @@ async function stage(count: number, seconds: number, scenario: string): Promise<
   process.once('SIGTERM', cancel);
   let startupError: unknown;
   const exits = children.map(child => new Promise<void>((resolve, reject) => {
-    child.on('message', async (m: { ready?: boolean; result?: Result; registered?: string; pistol?: boolean; mage?: boolean }) => {
+    child.on('message', async (m: { ready?: boolean; result?: Result; registered?: string; pistol?: boolean; mage?: boolean; role?: string }) => {
       if (m.registered?.startsWith(prefix) && !created.has(m.registered)) {
         created.add(m.registered);
-        if (values.pistols || values.mages) {
+        if (values.pistols || values.mages || values.professions) {
           try {
-            if (m.mage) {
+            if (values.professions) {
+              if (!isCharacterClass(m.role)) throw Error('测试职业无效');
+              const mainHand = { adventurer: 'blade_7', mage: 'mage_staff_7', archer: 'bow_7', knight: 'knight_blade_7' }[m.role];
+              const gear = { ...EQUIPMENT_SETS[CLASS_SETS[m.role][5]].items, mainHand,
+                ...(m.role === 'knight' && { offHand: 'shield_5' }) };
+              await db!.query(
+                `UPDATE dev.characters c SET xp=$2,items=$3::jsonb,equipment=$4::jsonb,weapon=$5 FROM dev.accounts a
+                 WHERE c.account_id=a.id AND a.username=$1 AND c.faction IS NULL AND c.x IS NULL`,
+                [m.registered, totalXpForLevel(30), JSON.stringify({ battle_sigil: 10, mana_potion: 10 }), JSON.stringify(gear), mainHand]);
+            } else if (m.mage) {
               const mainHand = mageWeapons[mageIndex++ % mageWeapons.length];
               await db!.query(
                 `UPDATE dev.characters c SET xp=$2,items=$3::jsonb,equipment=$4::jsonb,weapon=$5 FROM dev.accounts a

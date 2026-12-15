@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   attackDamage,
+  combatStats,
   isItemId,
   ITEMS,
   PLAYER_ATTACK_DAMAGE,
@@ -10,6 +11,13 @@ import {
 } from '../src/index';
 
 describe('物品', () => {
+  it('骑士动作栏攻击和服务端使用相同的强化取整及职业系数', () => {
+    expect(attackDamage(null, 0, 'knight')).toBe(10);
+    expect(attackDamage('knight_blade_1', 0, 'knight')).toBe(14);
+    const gear = { mainHand: 'knight_blade_7' } as const;
+    expect(attackDamage(gear.mainHand, 8, 'knight')).toBe(combatStats(gear, {}, { mainHand: 8 }, 'knight', 30).damage);
+  });
+
   it('isItemId 只认物品表里有的名字', () => {
     expect(isItemId('gold')).toBe(true);
     expect(isItemId('potion')).toBe(true);

@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { MAGE } from '@mmo/shared';
-import type { ActiveEffect, MageCast, MageSpell, Point } from '@mmo/shared';
+import type { ActiveEffect, MageCast, Point } from '@mmo/shared';
 import { SkillParticles } from './skillParticles';
 import type { EffectTextureLoader } from './skillParticles';
 import type { SkillActor } from './skillEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
 
-type SpellVisual = MageSpell | 'star';
+type SpellVisual = import('@mmo/shared').SkillId | 'star' | 'arrow';
 interface SpellActor extends SkillActor {
   staffTip?(out: THREE.Vector3): boolean;
   staffGuide?(out: THREE.Vector3): boolean;
@@ -24,7 +24,7 @@ export class MageEffects {
   }
   set(id: number, effects: readonly ActiveEffect[], now: number): boolean {
     const entry = this.actors.get(id); if (!entry) return false;
-    const shield = effects.find(e => e.id === 'arcaneShield')?.until ?? 0;
+    const shield = effects.find(e => e.id === 'arcaneShield' || e.id === 'pledge' || e.id === 'holyGuard' || e.id === 'bastion')?.until ?? 0;
     const broken = entry.shield > now && !shield;
     entry.shield = shield; entry.frost = effects.find(e => e.id === 'frostSlow')?.until ?? 0;
     return broken;
@@ -34,7 +34,7 @@ export class MageEffects {
     const burst = this.releases.find(b => b.until <= now) ?? this.releases.reduce((a, b) => a.until < b.until ? a : b);
     const pendingTip = staff && (skill === 'star' || skill === 'fireBolt' || skill === 'frostBolt');
     const at = pendingTip ? now + STAFF_RELEASE_MS : now;
-    Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + (skill === 'arcaneBurst' ? 700 : 450) });
+    Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + (skill === 'arrowRain' ? 3100 : skill === 'whirlwind' ? 1500 : skill === 'starfall' ? 900 : skill === 'arcaneBurst' ? 700 : 450) });
     burst.from.set(from.x, 1.2, from.z); burst.to.set(to.x, skill === 'arcaneBurst' ? .12 : 1.1, to.z);
   }
   remove(id: number): void { this.actors.delete(id); for (const b of this.releases) if (b.owner === id) b.until = 0; }
@@ -49,9 +49,10 @@ export class MageEffects {
       if (!priority && enhanced++ >= (low ? 6 : 16)) continue;
       if (cast && now < cast.until) {
         this.point.set(cast.center.x, .09, cast.center.z);
+        const radius = cast.skill === 'starfall' ? 5 : MAGE.burstRadius;
         const progress = THREE.MathUtils.clamp((now - cast.start) / (cast.until - cast.start), 0, 1);
-        this.batch.quad('circle_03', this.point, MAGE.burstRadius * 2, MAGE.burstRadius * 2, 0xb58cff, .55, 0, true);
-        this.batch.quad('magic_02', this.point, MAGE.burstRadius * 2 * progress, MAGE.burstRadius * 2 * progress, 0xddb7ff, .5, -now / 1800, true);
+        this.batch.quad('circle_03', this.point, radius * 2, radius * 2, 0xb58cff, .55, 0, true);
+        this.batch.quad('magic_02', this.point, radius * 2 * progress, radius * 2 * progress, 0xddb7ff, .5, -now / 1800, true);
         actor.skillAnchor(this.point);
         this.batch.quad('light_01', this.point, .7, .7, 0xc793ff, .6, now / 700);
         if (actor.staffGuide?.(this.point))
@@ -84,12 +85,41 @@ export class MageEffects {
       if (++count > (low ? 10 : 24)) continue;
       const t = Math.max(0, (now - b.at) / (b.until - b.at));
       const color = b.skill === 'fireBolt' ? 0xff923e : b.skill === 'frostBolt' ? 0x80ddff : b.skill === 'star' ? 0xffe49a : 0xbf96ff;
-      if (b.skill === 'arcaneBurst') {
+      if (b.skill === 'starfall' || b.skill === 'arrowRain') {
+        const star = b.skill === 'starfall', radius = star ? 5 : 4;
+        const tint = star ? 0xb3a0ff : 0x75efbd;
+        this.point.copy(b.to).setY(.09);
+        this.batch.quad('magic_02', this.point, radius * 2, radius * 2, tint, .6 * Math.min(1, (1-t)*6), t * 1.5, true);
+        for (let i = 0; i < (low ? 6 : 16); ++i) {
+          const phase = (t * (star ? 1 : 4) + (i % 4)*.09) % 1;
+          const r = radius * Math.sqrt((i * 7 % 16) / 16);
+          this.point.set(b.to.x + r * Math.cos(i * 2.4), .1 + 7 * (1-phase*phase), b.to.z + r * Math.sin(i * 2.4));
+          this.batch.quad('light_01', this.point, star ? .75 : .14, 2, tint, .85 * Math.min(1,(1-t)*9));
+        }
+      } else if (b.skill === 'arrow' || b.skill === 'powerShot') {
+        for (let i = 0; i < (low ? 3 : 7); ++i) {
+          this.point.lerpVectors(b.from, b.to, THREE.MathUtils.clamp((t - .18)*1.65 - i*.035, 0, 1));
+          const size = (b.skill === 'powerShot' ? .46 : .25) * (1-i*.1);
+          this.batch.quad('light_01', this.point, size, size, i ? 0x4de194 : 0xfff5ae, 1-t*t);
+        }
+      } else if (b.skill === 'whirlwind' || b.skill === 'holyShock' || b.skill === 'taunt' || b.skill === 'bastion') {
+        const spin = b.skill === 'whirlwind';
+        const pos = this.actors.get(b.owner)?.actor.root.position ?? b.from;
+        const radius = spin ? 3 : b.skill === 'taunt' ? 6 : b.skill === 'bastion' ? 8 : 4;
+        const size = radius * 2 * (spin ? 1 : Math.sqrt(t));
+        this.point.copy(pos).setY(.09);
+        this.batch.quad(spin ? 'magic_02' : 'circle_03', this.point, size, size, spin ? 0xff7636 : 0xffdc85, .75*(1-t*t), t*18, true);
+        if (spin) for (let i = 0; i < (low ? 4 : 12); i++) {
+          const angle = t*6*Math.PI-i*.13;
+          this.point.set(pos.x+2.4*Math.sin(angle), .8+.3*Math.cos(angle), pos.z+2.4*Math.cos(angle));
+          this.batch.quad('light_01', this.point, .75, .42, 0xff9a3e, (1-t*t)*(1-i/12));
+        }
+      } else if (b.skill === 'arcaneBurst') {
         this.point.copy(b.to);
         this.batch.quad('magic_02', this.point, 6 * (.7 + t * .3), 6 * (.7 + t * .3), color, (1-t) * .8, -t, true);
         this.point.y += .6;
         this.batch.quad('light_01', this.point, 3.5 * (1-t), 3 * (1-t), 0xe6ceff, 1-t);
-      } else if (b.skill !== 'arcaneShield') {
+      } else if (b.skill === 'fireBolt' || b.skill === 'frostBolt' || b.skill === 'star') {
         const travel = (now - b.at) / STAFF_FLIGHT_MS;
         this.point.lerpVectors(b.from, b.to, Math.min(1, travel));
         this.batch.quad(b.skill === 'fireBolt' ? 'flame_05' : 'magic_02', this.point, .6 + t * .4, .65 + t * .5, color, 1-t, t * 3);
@@ -97,6 +127,10 @@ export class MageEffects {
           this.point.lerpVectors(b.from, b.to, Math.min(1, Math.max(0, travel - i * .035)));
           this.batch.quad('light_01', this.point, .3, .3, color, (1-t) / (i+1));
         }
+      } else if (b.skill !== 'arcaneShield' && b.skill !== 'multiShot' && b.skill !== 'flurry') {
+        this.point.copy(b.to);
+        const hue = b.skill === 'manaFlow' ? 0x759aff : b.skill === 'mark' || b.skill === 'backstep' ? 0x71f7a9 : 0xffce6a;
+        this.batch.quad('magic_02', this.point, .7+t, .7+t, hue, 1-t*t, t*2);
       }
     }
     this.batch.end();

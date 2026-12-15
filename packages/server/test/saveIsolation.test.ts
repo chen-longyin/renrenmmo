@@ -29,7 +29,8 @@ describe('存档失败隔离', () => {
       const mage = world.join('法师', { send: m => messages.push(m) }, 0, { x: 80, z: 80 }, 100, {}, null,
         { ...profile, characterId: 1, classId: 'mage', equipment: { mainHand }, mana: 92 });
       const fighter = world.join('战士', { send() {} }, 0, { x: 85, z: 80 }, 100, {}, null,
-        { ...profile, characterId: 2, classId: 'adventurer' });
+        { ...profile, characterId: 2, classId: 'adventurer', xp:totalXpForLevel(30), equipment:{mainHand:'blade_1'} });
+      world.spawnMonster(86,80);
       messages.length = 0;
       world['players'].get(mage)!.lastCombatAt = 0;
       world.spawnDrop('gold', 1, 80, 80, 0);
@@ -39,7 +40,7 @@ describe('存档失败隔离', () => {
       expect(store.pendingLootCount).toBe(2);
       await expect(store.flush()).rejects.toThrow('数据校验失败');
       expect(store.pendingLootCount).toBe(1);
-      expect(world.useSkill(fighter, 'guard', 1100)).toBe(true);
+      expect(world.useSkill(fighter, 'whirlwind', 1100)).toBe(true);
       expect(world.useSkill(mage, 'arcaneShield', 1100)).toBe(false);
       expect(messages.at(-1)).toMatchObject({ reason: 'busy', busyReason: 'saving' });
       await expect(store.flush()).rejects.toThrow('数据校验失败');

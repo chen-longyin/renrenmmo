@@ -33,7 +33,7 @@ describe('成长节奏与战斗', () => {
     expect(Math.round(expectedCost('dragon_blade', 10))).toBe(15400);
   });
 
-  it.each(['blade', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算内能按计划成长', route => {
+  it.each(['blade', 'knight_blade', 'bow', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算内能按计划成长', route => {
     const economy = routeEconomy(route, 1);
     expect(economy.run.milestones[30]).toBeGreaterThan(95);
     expect(economy.run.milestones[30]).toBeLessThan(115);
@@ -41,7 +41,7 @@ describe('成长节奏与战斗', () => {
     expect(economy.upgradeGold).toBeGreaterThan(0);
     if (route === 'blade') {
       expect(economy.sigils).toBeLessThanOrEqual(economy.run.kills.length);
-      expect(economy.supplies).toBeGreaterThan(0);
+      expect(economy.supplies).toBe(0);
     }
   });
 
@@ -59,7 +59,7 @@ describe('成长节奏与战斗', () => {
     expect(mage).toEqual({ mainHand: 'mage_staff_3' });
   });
 
-  it.each(['blade', 'mage_pistol', 'mage_staff'] as const)('%s 在实际掉落、混搭和分期支出下完成三段成长', route => {
+  it.each(['blade', 'knight_blade', 'bow', 'mage_pistol', 'mage_staff'] as const)('%s 在实际掉落、混搭和分期支出下完成三段成长', route => {
     const run = fieldGrowth(route, 20261213);
     expect(run.reached).toBe(true);
     expect(run.highKills).toBeGreaterThan(0);
@@ -118,11 +118,11 @@ describe('成长节奏与战斗', () => {
     expect(measure('dragon_pistol', 0)).toBeGreaterThan(measure('pistol_7', 5));
   });
 
-  it.each(['blade', 'mage_pistol', 'mage_staff'] as const)('%s 能用实际技能和同级装备击败精锐', route => {
+  it.each(['blade', 'knight_blade', 'bow', 'mage_pistol', 'mage_staff'] as const)('%s 能用实际技能和同级装备击败精锐', route => {
     const fight = encounter(route, 28);
     expect(fight.won).toBe(true);
     expect(fight.seconds).toBeGreaterThan(1);
-    if (route === 'blade') expect(fight.sigils).toBeGreaterThan(0);
+    if (!route.startsWith('mage_')) expect(fight.sigils).toBe(0);
     else {
       expect(fight.spells).toBeGreaterThan(0);
       expect(fight.manaSpent).toBeGreaterThan(0);

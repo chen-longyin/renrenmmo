@@ -100,11 +100,12 @@ fi
   const active = (service: string) => existsSync(join(state, 'active-' + service));
   const enabled = (service: string) => existsSync(join(state, 'enabled-' + service));
   const events = () => readFileSync(join(state, 'events'), 'utf8');
-  const addCompactMigration = () => {
+  const addCompactMigration = (professions = false) => {
     const dir = join(repo, 'packages/server/migrations');
     mkdirSync(dir);
     writeFileSync(join(dir, '026_river_valley.sql'), '');
     writeFileSync(join(dir, '027_compact_valley.sql'), '');
+    if (professions) writeFileSync(join(dir, '028_professions.sql'), '');
     writeFileSync(join(repo, 'deploy/backup-world.mjs'), readFileSync(join(source, 'backup-world.mjs')));
     git('add', '.'); git('commit', '-qm', '模拟河谷缩图升级');
     const previous = join(app, 'current/packages/server/migrations');
@@ -267,4 +268,19 @@ it('首次缩图校验积压、备份和种子，失败不丢旧存档，切换�
   expect(statSync(join(dir, 'world.dump')).mode & 0o777).toBe(0o600);
   expect(f.run({ FAIL_DUMP: '1' }).status).toBe(0);
   expect(f.events().match(/backup/g)).toHaveLength(1);
+});
+
+it('首次升级四职业前验证备份，切换失败后不自动退回不识别新装备的旧服', () => {
+  const f = installation();
+  expect(f.run().status).toBe(0);
+  const previous = realpathSync(join(f.app, 'current'));
+  f.addCompactMigration(true);
+  const stats = { TEST_STATS: '{"unsavedCharacters":0,"pendingPvpTransfers":0}' };
+  expect(f.run({ ...stats, FAIL_DUMP: '1' }).stderr).toContain('备份失败');
+  expect(realpathSync(join(f.app, 'current'))).toBe(previous);
+  const result = f.run({ ...stats, FAIL_START_ONCE: '1' });
+  expect(result.status).not.toBe(0);
+  expect(result.stdout).toContain('四职业存档迁移，不能自动回退');
+  expect(result.stdout).toContain('before-028-');
+  expect(realpathSync(join(f.app, 'current'))).not.toBe(previous);
 });

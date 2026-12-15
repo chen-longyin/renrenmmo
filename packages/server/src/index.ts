@@ -1,3 +1,5 @@
+import { CHARACTER_CLASSES, type CharacterClass, type ReshapeOffer } from '@mmo/shared';
+import { planReshape, confirmReshape, claimParcel } from './reshape';
 import { isRelicConflict, loadRelics, relicWorldKey } from './relicStore';
 import { relocateLoot } from './relocateLoot';
 import { createServer } from 'node:http';
@@ -72,6 +74,7 @@ interface Client {
   joining: boolean;
   session: Session | null;
   creation: Session | null;
+  reshape?: SavedCharacter;
   choosing: boolean;
   allowKeyframeAt: number;
   player: OnlinePlayer | null;
@@ -90,7 +93,7 @@ interface OnlinePlayer {
 /** 玩家当前要存档的状态。死亡状态存成 0 血，下次上线时在出生点满血复活。 */
 function toSave(state: PlayerState): CharacterState {
   const { x, z, mana, items, weapon, slots, equipment, equipmentAffixes, equipmentEnhance, runes, xp, quests } = state;
-  return { x, z, mana, assets: state.assets, hp: state.dead ? 0 : state.hp, items, weapon, slots, equipment,
+  return { x, z, mana, focus: state.focus, assets: state.assets, hp: state.dead ? 0 : state.hp, items, weapon, slots, equipment,
     equipmentAffixes, equipmentEnhance, runes, xp, quests };
 }
 
@@ -252,7 +255,7 @@ async function main(): Promise<void> {
     for (const player of saveBuckets[nextBucket]) {
       const state = world.getVitals(player.playerId);
       const last = player.lastMarked;
-      if (!state || (last && state.x === last.x && state.z === last.z && state.hp === last.hp && state.mana === last.mana)) continue;
+      if (!state || (last && state.x === last.x && state.z === last.z && state.hp === last.hp && state.mana === last.mana && state.focus === last.focus)) continue;
       player.lastMarked = state;
       characters.markVitals(player.characterId, state);
     }
@@ -318,6 +321,7 @@ async function main(): Promise<void> {
       }
       client.session = session;
       saved = await characters.load(session.characterId);
+      if (saved?.parcel && !online.has(session.accountId)) await claimParcel(pool, session.characterId, saved);
     } catch (err) {
       console.error(`[join] 读取会话或角色失败：${errorText(err)}`);
       client.ws.close(1011, 'storage unavailable');
@@ -335,19 +339,28 @@ async function main(): Promise<void> {
       client.conn.send({ t: 'createCharacter' });
       return;
     }
+    if (saved.reshapeVersion) {
+      client.creation = session;
+      client.reshape = saved;
+      const roles = Object.fromEntries(CHARACTER_CLASSES.map(role => [role, planReshape(saved, role).preview])) as ReshapeOffer['roles'];
+      client.conn.send({ t:'createCharacter', reshape: { profile: saved.profile, roles } });
+      return;
+    }
     attach(client, session, saved, saved.profile);
   }
 
-  async function chooseCharacter(client: Client, profile: CharacterProfile): Promise<void> {
+  async function chooseCharacter(client: Client, profile: CharacterProfile, choice?: CharacterClass): Promise<void> {
     const session = client.creation;
     if (!session || client.choosing || !checkSession(client, session)) return;
     client.choosing = true;
     try {
       const home = villagePosition(map.size, profile.faction);
-      await characters.chooseCharacter(session.characterId, profile, { x: home.x + 0.5, z: home.z + 0.5 });
+      if (client.reshape && choice) await confirmReshape(pool, session.characterId, client.reshape, choice);
+      else if (!client.reshape && !choice) await characters.chooseCharacter(session.characterId, profile, { x: home.x + 0.5, z: home.z + 0.5 });
       const saved = await characters.load(session.characterId);
-      if (!saved?.profile) throw new Error('读取不到已确认的阵营和造型');
+      if (!saved?.profile || saved.reshapeVersion) throw new Error('读取不到已确认的阵营和造型');
       client.creation = null;
+      client.reshape = undefined;
       attach(client, session, saved, saved.profile);
     } catch (err) {
       console.error(`[join] 保存角色造型失败：${errorText(err)}`);
@@ -384,6 +397,7 @@ async function main(): Promise<void> {
     // 背包和手里的武器不受死亡和位置的影响，存档里有就原样带进去。
     const playerId = world.join(session.name, client.conn, performance.now(), spawn, hp, saved.items, saved.weapon,
       { characterId: session.characterId, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
+        focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,
         equipmentEnhance: saved.equipmentEnhance,
         runes: saved.runes, xp: saved.xp, quests: saved.quests });
@@ -498,8 +512,11 @@ async function main(): Promise<void> {
           if (msg.chatVersion === CHAT_VERSION) client.conn = createConnection(ws, CHAT_VERSION, wire, true);
           void enter(client, msg.token);
           break;
+        case 'confirmProfession':
+          if (client.reshape?.profile) void chooseCharacter(client, client.reshape.profile, msg.classId);
+          break;
         case 'chooseCharacter':
-          void chooseCharacter(client, msg);
+          if (!client.reshape) void chooseCharacter(client, msg);
           break;
         case 'reload':
           if (client.player) world.reload(client.player.playerId, now);

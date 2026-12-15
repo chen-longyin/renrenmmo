@@ -2,7 +2,7 @@ import { EQUIPMENT_SETS, ITEMS } from '@mmo/shared';
 import type { ArmorSlot, AvatarModel, DragonLegendary, EquipSlot, ItemId } from '@mmo/shared';
 import catalog from './outfitCatalog.json';
 
-export type OutfitStyle = 'peasant' | 'ranger' | 'wizard' | 'knight';
+export type OutfitStyle = 'peasant' | 'ranger' | 'wizard' | 'knight' | 'mail';
 // 名字兼容旧模型与 NPC；玩家将这些分区显示为原素材皮肤，而不是纯色衣服。
 export const BASE_BODY_LAYERS = ['Shirt', 'UpperSleeves', 'LowerSleeves', 'Hands', 'Pants', 'Boots'] as const;
 export type BodyLayer = typeof BASE_BODY_LAYERS[number];
@@ -24,6 +24,8 @@ export interface WornModelRef extends ItemModelRef {
 
 const DRAGON_ART: Partial<Record<ItemId, ItemId>> = {
   dragon_blade: 'blade_5', dragon_axe: 'axe_7', dragon_hammer: 'hammer_7', dragon_pistol: 'pistol_7',
+  dragon_bow: 'bow_7', dragon_mace: 'hammer_7', dragon_staff: 'mage_staff_7',
+  dragon_cloth: 'cloth_chest_4', dragon_mail: 'mail_chest_2', dragon_leather: 'leather_chest_4',
   dragon_shield: 'shield_3', dragon_plate: 'plate_chest_4',
 } satisfies Record<DragonLegendary, ItemId>;
 
@@ -40,9 +42,16 @@ const ITEM_TINT: Partial<Record<ItemId, [number, number, number]>> = {
 
 /** 同一件战利品的背包照片、握点、衣甲分区与地面造型都来自同一套真实素材。 */
 export function equipmentArt(id: ItemId): ItemId {
+  if (id === 'dawn_bow') return 'bow_3';
+  if (id === 'dawn_blade') return 'blade_3';
+  if (id === 'dawn_staff') return 'mage_staff_3';
+  if (id === 'mail_chest_4') return 'mail_chest_2';
   if (id === 'apprentice_pistol') return 'pistol_1';
   const magePistol = /^mage_pistol_([2-7])$/.exec(id);
   if (magePistol) return `pistol_${magePistol[1]}` as ItemId;
+  if (id.startsWith('knight_')) return id.slice(7) as ItemId;
+  if (id === 'shield_15') return 'shield_2';
+  if (id === 'shield_20') return 'shield_3';
   return DRAGON_ART[id] ?? id;
 }
 

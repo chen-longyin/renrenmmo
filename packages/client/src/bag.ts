@@ -264,7 +264,7 @@ export class BagPanel {
   private showPreview(): void {
     if (this.portrait) {
       const { name, appearance, assets, items } = this.portrait;
-      this.preview.show(name, appearance, assets, items);
+      this.preview.show(name, appearance, assets, items, this.classId);
     }
   }
   setLevel(level: number): void {
@@ -671,8 +671,8 @@ export class BagPanel {
 
   private renderStats(view: ReturnType<typeof equipmentPreview>): void {
     const preview = view.equipment;
-    const before = combatStats(this.gear, this.affixes, this.enhances),
-      after = combatStats(preview, view.affixes, view.enhances);
+    const before = combatStats(this.gear, this.affixes, this.enhances, this.classId, this.level),
+      after = combatStats(preview, view.affixes, view.enhances, this.classId, this.level);
     const cells = [
       ['攻击', levelDamage(after.damage, this.level), levelDamage(before.damage, this.level), '', 1],
       ['间隔', after.interval / 1000, before.interval / 1000, '秒', -1],

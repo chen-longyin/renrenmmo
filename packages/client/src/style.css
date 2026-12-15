@@ -3671,3 +3671,46 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
     right: calc(max(32px, env(safe-area-inset-right), (100vw - 1100px) / 2) + 408px);
   }
 }
+
+.profession-card {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border: 1px solid #a9874c70;
+  background: linear-gradient(120deg, #403820bb, #102223bf);
+  color: #e5dcbd;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.profession-title, .profession-line, .profession-style { display: block; }
+.profession-title { color: #ffde95; font-size: 13px; font-weight: 700; }
+.profession-line { padding: 4px 0; border-top: 1px solid #ba996633; }
+.profession-card details { max-height: 148px; overflow-y: auto; }
+.profession-card summary { color: #b1dbc7; cursor: pointer; padding: 4px 0; }
+#character-creation.reshaping .avatar-factions,
+#character-creation.reshaping .avatar-fields > :nth-child(n+3) { display: none; }
+.profession-card details { clear: both; }
+.profession-card button {
+  float: right;
+  margin: 0 0 4px 6px;
+  font: inherit; padding: 3px 8px; color: #f9dfab; background: #60492f; border: 1px solid #b3955c; cursor: pointer;
+}
+@media (min-width: 561px) and (min-height: 521px) {
+  #overlay.creating #auth-form { display: flex; flex-direction: column; max-height: calc(100dvh - 132px); overflow: hidden; }
+  #character-creation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #character-creation .avatar-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  #character-creation .avatar-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+  #character-creation .avatar-fields > :first-child, #character-creation .avatar-fields > :last-child { grid-column: 1 / -1; }
+  #character-creation .avatar-preview { min-height: 260px; max-height: 320px; }
+  #overlay.creating .login-shell { width: min(100%, 800px); }
+  #character-creation .avatar-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #character-creation .avatar-options { grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr); }
+  #overlay.creating .auth-actions { flex: none; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 670px) {
+  #character-creation.reshaping { grid-template-columns: minmax(0, .77fr) minmax(0, 1.25fr); }
+  #character-creation.reshaping .avatar-options { display: contents; }
+  #character-creation.reshaping .avatar-preview { grid-area: 3 / 1; min-height: 168px; }
+  #character-creation.reshaping .avatar-fields { grid-area: 1 / 2 / 4 / 3; }
+}

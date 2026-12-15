@@ -486,6 +486,7 @@ export class Parties {
         const p = this.host.playerByCharacter(member.characterId);
         return {
           characterId: member.characterId,
+          classId: p?.classId,
           name: p?.name ?? member.name,
           level: p?.level ?? member.level,
           hp: p?.hp ?? 0,

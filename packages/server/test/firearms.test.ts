@@ -8,11 +8,11 @@ import type { WorldPersistence } from '../src/world';
 import type { PathJob, WorldCompute } from '../src/compute';
 
 function player(world: World, gear: Equipment = { mainHand: 'pistol_1' }, at: Point = { x: 80.5, z: 80.5 },
-  faction: 'stonewatch' | 'tidebound' = 'stonewatch', items: Inventory = {}, hp = 100) {
+  faction: 'stonewatch' | 'tidebound' = 'stonewatch', items: Inventory = {}, hp = 100, classId: 'adventurer' | 'mage' = 'adventurer') {
   const messages: ServerMsg[] = [];
   const conn = { send: (message: ServerMsg) => messages.push(message) };
   const id = world.join(faction, conn, 0, at, hp, items, null,
-    { characterId: faction === 'stonewatch' ? 1 : 2, faction, appearance: defaultAppearance('male'), equipment: gear });
+    { characterId: faction === 'stonewatch' ? 1 : 2, faction, classId, appearance: defaultAppearance('male'), equipment: gear });
   return { id, messages, conn };
 }
 function ammunition(messages: ServerMsg[]): FirearmState {
@@ -297,19 +297,19 @@ describe('权威手枪战斗', () => {
     expect(ammunition(gunner.messages)).toEqual({ rounds: 8, reloadUntil: null });
   });
 
-  it('确认后的换枪和换盾不赠送弹量，未提交的换装不能开火', () => {
+  it('确认后的换枪和换杖不赠送弹量，未提交的换装不能开火', () => {
     let confirm: (() => void) | undefined;
     const persistence: WorldPersistence = { save() {}, transfer(_id, _state, _change, done) { confirm = () => done('gear', 3000); } };
     const world = new World(emptyMap(256), () => .9, persistence);
-    const gunner = player(world, { mainHand: 'pistol_1' }, undefined, undefined, { shield_1: 1 });
+    const gunner = player(world, { mainHand: 'pistol_1' }, undefined, undefined, { mage_staff_1: 1 }, 100, 'mage');
     const target = player(world, {}, { x: 89.5, z: 80.5 }, 'tidebound');
     world.setTarget(gunner.id, target.id); world.tick(0); world.tick(2000);
-    expect(world.equip(gunner.id, 'shield_1', 0)).toBe(true);
+    expect(world.equip(gunner.id, 'mage_staff_1', 0)).toBe(true);
     world.tick(2800);
     expect(hits(gunner.messages, gunner.id)).toHaveLength(1);
     expect(gunner.messages.filter(m => m.t === 'equipment')).toHaveLength(0);
     confirm!();
-    expect(world.getPlayer(gunner.id)?.equipment).toEqual({ offHand: 'shield_1' });
+    expect(world.getPlayer(gunner.id)?.equipment).toEqual({ mainHand: 'mage_staff_1' });
     expect(world.equip(gunner.id, 'pistol_1', 0)).toBe(true);
     world.tick(3000);
     expect(hits(gunner.messages, gunner.id)).toHaveLength(1);

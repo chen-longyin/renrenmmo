@@ -61,9 +61,9 @@ describe('成长与任务存档', () => {
 });
 
 describe('装备成长', () => {
-  it('所有 155 件装备都有实际门槛，能提前收藏，龙装仅限满级', () => {
+  it('所有 258 件装备都有实际门槛，能提前收藏，龙装仅限满级', () => {
     const gear = ITEM_IDS.filter(id => ITEMS[id].slot);
-    expect(gear).toHaveLength(155);
+    expect(gear).toHaveLength(258);
     for (const id of gear) {
       const d = ITEMS[id];
       expect([1,5,10,15,20,25,30]).toContain(d.requiredLevel);

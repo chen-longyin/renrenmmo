@@ -24,10 +24,10 @@ const gear = (set: SetId, pieces: number, extra: Equipment = {}): Equipment => (
 });
 
 describe('按人物阶级的套装', () => {
-  it('十二套各五件，物品、槽位与套装标记一一对应', () => {
+  it('二十四套各五件，物品、槽位与套装标记一一对应', () => {
     const ids = TIER_SET_IDS.flatMap(set => SET_PIECE_SLOTS.map(slot => EQUIPMENT_SETS[set].items[slot]));
-    expect(ids).toHaveLength(60);
-    expect(new Set(ids).size).toBe(60);
+    expect(ids).toHaveLength(120);
+    expect(new Set(ids).size).toBe(120);
     for (const id of ids) {
       const item = ITEMS[id];
       expect(item.set).toBeDefined();
@@ -40,7 +40,7 @@ describe('按人物阶级的套装', () => {
     // 武器和副手不属于任何套装，不能靠它们凑齐件数。
     expect(setForItem('blade_5')).toBeUndefined();
     expect(setForItem('shield_4')).toBeUndefined();
-    expect(ITEM_IDS.filter(id => ITEMS[id].set)).toHaveLength(65);
+    expect(ITEM_IDS.filter(id => ITEMS[id].set)).toHaveLength(125);
     expect(EQUIP_SLOTS).toContain('offHand');
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import { bridgeById, villagePosition, DROP_LIFETIME_MS, generateMap, isWalkable, readQuestState, SPAWN_RADIUS, Terrain } from '@mmo/shared';
+import { defaultAppearance, bridgeById, villagePosition, DROP_LIFETIME_MS, generateMap, isWalkable, readQuestState, SPAWN_RADIUS, Terrain } from '@mmo/shared';
 import type { Inventory, ItemId, ServerMsg } from '@mmo/shared';
 import { CharacterStore, spawnFromSave } from '../src/characters';
 import type { CharacterState, Queryable, SavedCharacter } from '../src/characters';
@@ -502,7 +502,7 @@ describe('格子、装备与旧角色', () => {
     const spawn = { x: 60.5, z: 60.5 };
     const heard: ServerMsg[] = [];
     const conn = { send: (m: ServerMsg) => heard.push(m) };
-    const id = w.join('旅人', conn, 0, spawn, 80, { sword: 1 });
+    const id = w.join('旅人', conn, 0, spawn, 80, { sword: 1 }, null, { characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'), classId:'knight' });
     heard.length = 0;
     expect(w.equip(id, 'sword')).toBe(true);
     await expect(store.flush()).rejects.toThrow('连接中断');

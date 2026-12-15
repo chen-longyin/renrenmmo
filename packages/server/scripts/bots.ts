@@ -63,6 +63,7 @@ const { values } = parseArgs({
     chat: { type: 'boolean', default: false },
     pistols: { type: 'boolean', default: false },
     mages: { type: 'boolean', default: false },
+    professions: { type: 'boolean', default: false },
   },
   allowPositionals: true,
 });
@@ -78,7 +79,12 @@ if (PASSWORD === 'local-bots-only' && !['localhost', '127.0.0.1', '[::1]'].inclu
   throw new Error('默认测试密码只用于本机。');
 }
 const FIGHT = !values.peaceful;
-if ((values.pistols || values.mages) && !process.send) throw new Error('手枪测试装备用 capacity --pistols --local-cleanup 创建。');
+if ((values.pistols || values.mages || values.professions) && !process.send) throw new Error('职业测试装备仅允许使用独立容量测试服创建。');
+function botClass(index: number) {
+  if (values.professions) return (['adventurer', 'knight', 'mage', 'archer'] as const)[Math.floor(index / 2) % 4]!;
+  if (values.pistols && Math.floor(index / 2) % 2 === 0 || values.mages && index % 2 === 0) return 'mage';
+  return 'adventurer';
+}
 const fixtureWaiters = new Map<string, () => void>();
 process.on('message', (message: { fixtureReady?: string }) => {
   if (message?.fixtureReady) fixtureWaiters.get(message.fixtureReady)?.();
@@ -132,13 +138,13 @@ async function obtainToken(index: number): Promise<string> {
   const body: AuthRequest = { username: `${values.prefix}${index}`, password: PASSWORD };
   let res = await postAuth('register', body);
   if (res.status === 200) {
-    const prepared = values.pistols || values.mages ? new Promise<void>((resolve, reject) => {
+    const prepared = values.pistols || values.mages || values.professions ? new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('开发测试装备准备超时')), 30_000);
       fixtureWaiters.set(body.username, () => {
         clearTimeout(timeout); fixtureWaiters.delete(body.username); resolve();
       });
     }) : Promise.resolve();
-    process.send?.({ registered: body.username, pistol: values.mages ? index % 2 === 0 : Math.floor(index / 2) % 2 === 0, mage: values.mages && index % 2 === 0 });
+    process.send?.({ registered: body.username, role: botClass(index), pistol: values.mages ? index % 2 === 0 : Math.floor(index / 2) % 2 === 0, mage: values.mages && index % 2 === 0 });
     await prepared;
   }
   if (res.status === 409) res = await postAuth('login', body);
@@ -213,7 +219,7 @@ class Bot {
   private nextSpellAt = 0;
   private spellIndex = 0;
   private readonly spellCooldowns = new Map<MageSpell, number>();
-  private get mage(): boolean { return !!values.mages && this.index % 2 === 0; }
+  private get mage(): boolean { return !values.pistols && botClass(this.index) === 'mage'; }
   private readonly random: () => number;
   bytes = 0;
   /** 快照里出现、但没有先收到 enter 的实体数。应该一直是 0。 */
@@ -308,7 +314,7 @@ class Bot {
   private onMessage(msg: ServerMsg): void {
     switch (msg.t) {
       case 'createCharacter':
-        this.send({ t: 'chooseCharacter', classId: this.mage ? 'mage' : 'adventurer', faction: this.faction, appearance: defaultAppearance(this.index % 3 ? 'male' : 'female') });
+        this.send({ t: 'chooseCharacter', classId: botClass(this.index), faction: this.faction, appearance: defaultAppearance(this.index % 3 ? 'male' : 'female') });
         break;
       case 'welcome':
         if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION) {
@@ -375,7 +381,7 @@ class Bot {
         }
         break;
       case 'hit':
-        if (msg.from === this.selfId && msg.shot) this.pistolShots++;
+        if (msg.from === this.selfId && msg.shot && !msg.shot.staff && !msg.shot.bow) this.pistolShots++;
         if (msg.from === this.selfId) this.hitsDealt++;
         if (msg.from === this.selfId && this.visible.get(msg.to)?.kind === 'player') this.pvpHits++;
         if (msg.to === this.selfId) this.hitsTaken++;
@@ -510,7 +516,7 @@ class Bot {
   /** 空着手、背包里有武器时，把它拿到手里。 */
   private arm(now: number): void {
     if (this.weapon || !this.inventory || now < this.nextEquipAt) return;
-    const index = this.slots.findIndex(stack => stack && !!ITEMS[stack.item].weapon && canEquipClass(this.mage ? 'mage' : 'adventurer', stack.item));
+    const index = this.slots.findIndex(stack => stack && !!ITEMS[stack.item].weapon && canEquipClass(botClass(this.index), stack.item));
     const item = this.slots[index]?.item;
     if (!item) return;
     this.nextEquipAt = now + 1000;
@@ -643,8 +649,17 @@ class Bot {
       Math.hypot(target.x - this.x, target.z - this.z) <= (this.moving ? profile.stopRange : profile.holdRange)) {
       // 够近了：还在走就停下，服务端只在站定时结算攻击。
       this.chaseTo = null;
+      if (values.professions && !this.mage && now >= this.nextSpellAt) {
+        const role = botClass(this.index);
+        const choices = role === 'archer' ? ['mark','powerShot','flurry','multiShot','arrowRain'] as const
+          : role === 'knight' ? ['shieldBash','taunt','holyGuard','holyShock','pledge','bastion'] as const
+          : ['chargedStrike','armorBreak','whirlwind','battleFury','guard'] as const;
+        this.send({ t: 'skill', skill: choices[this.spellIndex++ % choices.length]! });
+        this.nextSpellAt = now + 2400;
+      }
       if (this.mage && !this.moving && now >= this.nextSpellAt) {
         const choices: MageSpell[] = ['fireBolt', 'frostBolt', 'arcaneShield', 'arcaneBurst'];
+        if (values.professions) choices.push('manaFlow', 'starfall');
         const skill = choices[this.spellIndex++ % choices.length];
         this.nextSpellAt = now + 1000;
         if (now >= (this.spellCooldowns.get(skill) ?? 0) && this.mana >= SKILLS[skill].manaCost!) {

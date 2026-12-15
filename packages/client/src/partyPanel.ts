@@ -1,3 +1,4 @@
+import { CLASS_INFO, CLASS_NAMES } from '@mmo/shared';
 import {
   PARTY_ACTIVITY_NAMES, PARTY_ACTIVITIES, PARTY_SIZE, PARTY_RECRUIT_NOTE_LIMIT, MAX_LEVEL,
 } from '@mmo/shared';
@@ -256,7 +257,8 @@ export class PartyPanel {
     return { element, name, meta, badge, health, menu, transfer };
   }
   private updateMember(row: MemberRow, member: PartyMemberState): void {
-    row.name.textContent = member.name; row.name.title = member.name;
+    row.name.textContent = member.classId ? `${CLASS_INFO[member.classId].symbol} ${member.name}` : member.name;
+    row.name.title = member.classId ? `${member.name} · ${CLASS_NAMES[member.classId]} · ${CLASS_INFO[member.classId].role}` : member.name;
     row.meta.textContent = `Lv.${member.level} · ${member.hp}/${member.maxHp}`;
     row.badge.textContent = [member.leader ? '队长' : '', member.dead ? '倒地' : !member.online ? '离线' : ''].filter(Boolean).join(' · ');
     row.element.classList.toggle('offline', !member.online); row.element.classList.toggle('dead', member.dead);

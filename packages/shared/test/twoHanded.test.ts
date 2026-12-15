@@ -6,12 +6,14 @@ import {
 import type { AffixMap, Bag, Equipment } from '../src/index';
 
 describe('双手斧锤与盾牌', () => {
-  it('仅双刃斧和双手锤使用双手，单手武器可带盾', () => {
+  it('战士三系近战均占双手，骑士单手武器可带盾', () => {
     expect(ITEM_IDS.filter(id => isTwoHandedMelee(ITEMS[id])).sort()).toEqual([
-      'axe_3', 'axe_4', 'axe_5', 'axe_6', 'axe_7', 'dragon_axe', 'dragon_hammer',
+      'axe_1', 'axe_2', 'axe_3', 'axe_4', 'axe_5', 'axe_6', 'axe_7',
+      'blade_1','blade_2','blade_3','blade_4','blade_5','blade_6','blade_7',
+      'dawn_blade', 'dragon_axe', 'dragon_blade', 'dragon_hammer', 'hammer_1',
       'hammer_2', 'hammer_3', 'hammer_4', 'hammer_5', 'hammer_6', 'hammer_7',
     ]);
-    for (const mainHand of ['sword', 'dragon_blade', 'axe_1', 'axe_2', 'hammer_1'] as const)
+    for (const mainHand of ['sword', 'knight_blade_1','knight_hammer_7','dragon_mace'] as const)
       expect(equipmentWithItem({ offHand: 'shield_1' }, mainHand)).toEqual({ mainHand, offHand: 'shield_1' });
   });
 

@@ -23,6 +23,7 @@ interface EntityBase extends Mover {
   motion?: CombatMotion;
   brokenArmorUntil?: number;
   frostUntil?: number;
+  stunnedUntil?: number;
   readonly id: number;
   readonly name: string;
   maxHp: number;
@@ -73,6 +74,8 @@ export interface SetRuntime {
 export interface Player extends EntityBase {
   readonly classId: CharacterClass;
   mana: number;
+  focus: number;
+  profession: import('./professionCombat').ProfessionState;
   nextManaRegenAt: number;
   spellReadyAt: number;
   mageCast?: MageCast;
@@ -290,7 +293,18 @@ export function activeEffects(p: Character, now: number): ActiveEffect[] {
   if ((p.frostUntil ?? 0) > now) effects.push({ id: 'frostSlow', until: p.frostUntil! });
   if ((p.brokenArmorUntil ?? 0) > now) effects.push({ id: 'armorBroken', until: p.brokenArmorUntil! });
   if ((p.motion?.skill === 'dodge' || p.motion?.skill === 'jump') && p.motion.until > now) effects.push({ id: p.motion.skill, until: p.motion.until });
+  if ((p.stunnedUntil ?? 0) > now) effects.push({ id: 'stunned', until: p.stunnedUntil! });
   if (p.kind !== 'player') return effects;
+  const state = p.profession;
+  if ((state.guard ?? 0) > now) effects.push({ id: 'holyGuard', until: state.guard! });
+  if ((state.spin ?? 0) > now) effects.push({ id: 'whirlwind', until: state.spin! });
+  if ((state.pursuit ?? 0) > now) effects.push({ id: 'pursuit', until: state.pursuit! });
+  if (state.marked && state.marked.until > now) effects.push({id:'mark', until:state.marked.until, amount:state.marked.target});
+  if (state.flow) effects.push({ id: 'manaFlow', until: state.flow.next + (state.flow.remaining - 1) * 1000 });
+  for (const id of ['pledge','bastion'] as const) {
+    const shield = state.shields?.[id];
+    if (shield && shield.until > now) effects.push({ id, amount: shield.amount, until: shield.until });
+  }
   if (p.shieldUntil > now && p.shieldAmount > 0) effects.push({ id: 'arcaneShield', until: p.shieldUntil, amount: p.shieldAmount });
   if ((p.repelUntil ?? 0) > now) effects.push({ id: 'repel', until: p.repelUntil! });
   if ((p.armorBreakUntil ?? 0) > now) effects.push({ id: 'armorBreak', until: p.armorBreakUntil! });

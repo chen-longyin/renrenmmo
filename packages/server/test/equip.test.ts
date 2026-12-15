@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  attackDamage,
+  defaultAppearance, attackDamage,
   DROP_PICKUP_DELAY_MS,
   emptyMap,
   ITEMS,
@@ -73,6 +73,7 @@ function setup() {
   return { world, sim: new Sim(world) };
 }
 
+const knight = { characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight' } as const;
 const SWORD_DAMAGE = PLAYER_ATTACK_DAMAGE + ITEMS.sword.weapon!.damage;
 
 describe('装备武器', () => {
@@ -81,7 +82,7 @@ describe('装备武器', () => {
     const a = new FakeConn();
     const b = new FakeConn();
     const far = new FakeConn();
-    const id = world.join('a', a, 0, { x: 40.5, z: 40.5 }, undefined, { gold: 5, sword: 2 });
+    const id = world.join('a', a, 0, { x: 40.5, z: 40.5 }, undefined, { gold: 5, sword: 2 }, null, knight);
     world.join('b', b, 0, { x: 45.5, z: 40.5 });
     world.join('far', far, 0, { x: 200.5, z: 200.5 });
     a.take();
@@ -125,7 +126,7 @@ describe('装备武器', () => {
 
   it('只有一把剑时，拿起来之后背包里就没有剑了，收起来又回来', () => {
     const { world } = setup();
-    const id = world.join('a', new FakeConn(), 0, { x: 40.5, z: 40.5 }, undefined, { sword: 1 });
+    const id = world.join('a', new FakeConn(), 0, { x: 40.5, z: 40.5 }, undefined, { sword: 1 }, null, knight);
     expect(world.equip(id, 'sword')).toBe(true);
     expect(world.getPlayer(id)).toMatchObject({ items: {}, weapon: 'sword' });
     expect(world.unequip(id)).toBe(true);
@@ -184,7 +185,7 @@ describe('装备武器', () => {
 
 describe('武器的效果', () => {
   /** 玩家站在怪物东边一个单位的地方，选中它。 */
-  function fight(items: { sword?: number } = {}, weapon: 'sword' | null = null) {
+  function fight(items: { sword?: number; blade_1?: number } = {}, weapon: 'sword' | null = null) {
     const { world, sim } = setup();
     const monsterId = world.spawnMonster(100.5, 100.5);
     const conn = new FakeConn();
@@ -208,15 +209,15 @@ describe('武器的效果', () => {
   });
 
   it('打到一半拿起剑，下一次攻击就按剑的伤害算；收起来又变回空手的伤害', () => {
-    const { world, sim, monsterId, playerId, conn } = fight({ sword: 1 });
+    const { world, sim, monsterId, playerId, conn } = fight({ blade_1: 1 });
     const hitsOnMonster = () => hitDamages(conn.messages.filter((m) => m.t === 'hit' && m.to === monsterId));
     expect(sim.runUntil(() => hitsOnMonster().length === 1, 2000)).toBe(true);
-    expect(world.equip(playerId, 'sword')).toBe(true);
+    expect(world.equip(playerId, 'blade_1')).toBe(true);
     expect(sim.runUntil(() => hitsOnMonster().length === 2, 2000)).toBe(true);
     expect(world.unequip(playerId)).toBe(true);
     expect(sim.runUntil(() => hitsOnMonster().length === 3, 2000)).toBe(true);
-    expect(hitsOnMonster()).toEqual([PLAYER_ATTACK_DAMAGE, SWORD_DAMAGE, PLAYER_ATTACK_DAMAGE]);
-    expect(world.getMonster(monsterId)!.hp).toBe(MONSTER_MAX_HP - 2 * PLAYER_ATTACK_DAMAGE - SWORD_DAMAGE);
+    expect(hitsOnMonster()).toEqual([PLAYER_ATTACK_DAMAGE, attackDamage('blade_1'), PLAYER_ATTACK_DAMAGE]);
+    expect(world.getMonster(monsterId)!.hp).toBe(MONSTER_MAX_HP - 2 * PLAYER_ATTACK_DAMAGE - attackDamage('blade_1'));
   });
 
   it('换武器不会让攻击变快', () => {

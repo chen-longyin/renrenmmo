@@ -193,10 +193,21 @@ rollback_target="$previous"
 if [ "$migrating" = 1 ]; then rollback_target="$legacy_current"; fi
 compact_migration=packages/server/migrations/027_compact_valley.sql
 backup_world=0
+backup_version=027
+profession_migration=packages/server/migrations/028_professions.sql
+if [ -n "$rollback_target" ] && [ -f "$rollback_target/$profession_migration" ] && [ ! -f "$release/$profession_migration" ]; then
+  die "目标版本无法读取四职业存档，请按职业恢复说明一起还原数据库和发布版本。"
+fi
 if [ -n "$rollback_target" ] && [ -f "$rollback_target/$compact_migration" ] && [ ! -f "$release/$compact_migration" ]; then
   die "目标版本无法读取缩图后的坐标，请按地图恢复说明一起还原数据库和发布版本。"
 fi
-if [ -f "$release/$compact_migration" ] &&
+if [ -f "$release/$profession_migration" ] &&
+   [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
+   [ ! -f "$rollback_target/$profession_migration" ]; then
+  incompatible_migration="四职业存档"
+  backup_world=1
+  backup_version=028
+elif [ -f "$release/$compact_migration" ] &&
    [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
    [ ! -f "$rollback_target/$compact_migration" ]; then
   incompatible_migration="河谷缩图坐标"
@@ -309,11 +320,11 @@ fi
 # 只在跨越 027 时备份。导出或验证失败仍保留旧服务和发布链接。
 if [ "$backup_world" = 1 ]; then
   install -d -m 700 "$APP_DIR/backups"
-  backup="$(mktemp -d "$APP_DIR/backups/before-027-XXXXXX")"
+  backup="$(mktemp -d "$APP_DIR/backups/before-${backup_version}-XXXXXX")"
   if ! (umask 077 && node "$release/deploy/backup-world.mjs" "$ENV_FILE" "$backup" "$rollback_target"); then
-    die "首次缩图前备份失败，未切换版本。请检查 $backup。"
+    die "首次${incompatible_migration}迁移前备份失败，未切换版本。请检查 $backup。"
   fi
-  say "缩图前数据库和地图种子已备份到 $backup。"
+  say "迁移前数据库和地图种子已备份到 $backup。"
   # 导出期间仍然有玩家写档。原先在线的旧服若已失联，也必须中止切换。
   if [ "$old_running" = 1 ] || systemctl is-active --quiet "$SERVICE"; then
     say "备份完成，复查旧服存档…"

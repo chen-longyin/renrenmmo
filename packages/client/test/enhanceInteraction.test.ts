@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readBag } from '@mmo/shared';
+import { ENHANCE_ERRORS, readBag } from '@mmo/shared';
 import type { Bag, ItemId } from '@mmo/shared';
 import { InteractionView } from '../src/interactionView';
+import { EnhancePanel } from '../src/enhancePanel';
 import { chestOpened } from '../src/interactionFeedback';
 
 function setup() {
@@ -10,7 +11,7 @@ function setup() {
   const panel = { open: true, activity: vi.fn(), inventory: vi.fn(), feedback: vi.fn(), runes: vi.fn() };
   const send = vi.fn(), cue = vi.fn(), forgeFx = vi.fn();
   const view: InteractionView = Object.create(InteractionView.prototype);
-  Object.assign(view, { selected: object, bag, forgeEligible: true, state: null, attempt: null,
+  Object.assign(view, { selected: object, bag, hud: { characterClass: 'adventurer' }, forgeEligible: true, state: null, attempt: null,
     forgePhase: 'idle', pending: false, forgePanel: panel, send, cue, effects: { forge: forgeFx },
     pouch: {}, offer: null, runePending: false, notify: vi.fn() });
   const enhance = (index = 0, item: ItemId = 'blade_1', target = 1) =>
@@ -19,6 +20,37 @@ function setup() {
 }
 
 describe('强化请求的客户端确认顺序', () => {
+  it('骑士只能强化本职业和通用装备，筛选后使用原格，换成异职业装备清除旧选择', () => {
+    const panel: EnhancePanel = Object.create(EnhancePanel.prototype);
+    const send = vi.fn();
+    Object.assign(panel, { element: { hidden: true, dataset: { page: 'detail' } }, classId: 'knight',
+      phase: 'idle', blocked: false, onEnhance: send, bag: readBag({}) });
+    const slots = [{ item: 'bow_1', count: 1 }, null, { item: 'knight_blade_7', count: 1 },
+      { item: 'scavenger_chest', count: 1 }] as const;
+    panel.inventory({ gold: 100, slots: [...slots] }, {}, {});
+    expect(panel['stackAt'](0)).toBeUndefined();
+    expect(panel['stackAt'](2)?.item).toBe('knight_blade_7');
+    expect(panel['stackAt'](3)?.item).toBe('scavenger_chest');
+    panel['selectedIndex'] = 2;
+    panel['enhance']();
+    expect(send).toHaveBeenCalledWith(2, 'knight_blade_7', 1);
+    panel.inventory({ gold: 100, slots: [null, null, slots[0]] }, {});
+    expect(panel['selectedIndex']).toBeUndefined();
+    expect(panel.element.dataset.page).toBe('list');
+    panel['enhance']();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('跨职业强化不发送请求，也不锁住下一次合法强化', () => {
+    const { view, panel, send, enhance } = setup();
+    view.inventory({ gold: 100, slots: [{ item: 'bow_1', count: 1 }, { item: 'blade_1', count: 1 }] });
+    enhance(0, 'bow_1');
+    expect(send).not.toHaveBeenCalled();
+    expect(panel.feedback).toHaveBeenCalledWith(ENHANCE_ERRORS.item, false);
+    enhance(1);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it('连点只发一次，普通背包更新不解除等待，确认后才播成功反馈', () => {
     const { view, bag, panel, send, cue, forgeFx, enhance } = setup();
     enhance(); enhance();

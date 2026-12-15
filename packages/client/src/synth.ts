@@ -23,7 +23,7 @@ export const SOUND_IDS = [
   'step',
   'click',
   'chestUnlock', 'chestOpen', 'forge', 'campfire',
-  'gunshot', 'reloadStart', 'reloadEnd', 'spellCast', 'spellImpact', 'shieldBreak',
+  'gunshot', 'reloadStart', 'reloadEnd', 'spellCast', 'spellImpact', 'shieldBreak', 'bowString',
 ] as const;
 
 export type SoundId = (typeof SOUND_IDS)[number];

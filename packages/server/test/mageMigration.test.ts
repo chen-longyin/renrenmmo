@@ -31,7 +31,8 @@ describe.runIf(connectionString)('职业迁移与真实 PostgreSQL 存档', () =
       const retry = () => writeLootTransfer(db, id, 2,
         { x: 80, z: 80, hp: 90, mana: 94.5, items: { gold: 1 }, weapon: null }, { kind: 'inventory' });
       await db.query('SAVEPOINT old_mana');
-      await expect(retry()).rejects.toMatchObject({ code: '22P02' });
+      // 按 024 版的字段复现旧写入。028 才新增专注列。
+      await expect(db.query('UPDATE characters SET mana = $1 WHERE id = 2', [94.5])).rejects.toMatchObject({ code: '22P02' });
       await db.query('ROLLBACK TO SAVEPOINT old_mana');
       for (const file of files.filter(f => f >= '025')) await db.query(await readFile(new URL(file, migrations), 'utf8'));
       expect(await store.load(1)).toMatchObject({ mana: 0, hp: 90, xp: 200, items: { gold: 25 }, equipment: { mainHand: 'sword' }, profile: { classId: 'adventurer' } });

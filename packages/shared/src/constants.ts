@@ -1,9 +1,9 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本；README 中的版本号必须同步。 */
-export const GAME_VERSION = '0.30.0';
+export const GAME_VERSION = '1.0.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 39;
+export const GAME_PROTOCOL_VERSION = 40;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;

@@ -41,7 +41,8 @@ const SWORD_SELL = ITEMS.sword.sellPrice as number;
 function shopper(items: Inventory, distance = 1.5, weapon: 'sword' | null = null) {
   const world = new World(emptyMap(SIZE), () => 0.5, undefined, undefined, Math.random, () => 0, () => 1);
   const conn = new FakeConn();
-  const id = world.join('买家', conn, 0, { x: MERCHANT.x - distance, z: MERCHANT.z }, undefined, items, weapon);
+  const id = world.join('买家', conn, 0, { x: MERCHANT.x - distance, z: MERCHANT.z }, undefined, items, weapon,
+    {characterId: 1, faction:'stonewatch', appearance:defaultAppearance('male'), classId:'knight'});
   conn.take();
   return { world, conn, id };
 }

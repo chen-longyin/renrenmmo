@@ -110,9 +110,9 @@ auth.onEnter = enterWorld;
 auth.onSwitchAccount = switchAccount;
 auth.onReload = () => location.reload();
 auth.onCreate = () => {
-  if (!creator || !connection) return;
+  if (!creator || !connection || !creator.confirmChoice()) return;
   setBusy(true, '正在确认角色…', true);
-  connection.send({ t: 'chooseCharacter', ...creator.selection });
+  connection.send(creator.reshaping ? { t: 'confirmProfession', classId: creator.selection.classId! } : { t: 'chooseCharacter', ...creator.selection });
 };
 
 // 静态表单保持禁用，所有提交处理器就绪后才允许输入与操作。
@@ -196,7 +196,7 @@ function enterWorld(): void {
         if (connection !== net) return;
         creator ??= new CharacterEditor(creationRoot, characters);
         show('creation');
-        creator.open(session?.name ?? '冒险者');
+        creator.open(session?.name ?? '冒险者', msg.reshape);
       }).catch((err: unknown) => {
         failStartup(err, '角色界面加载失败，请检查网络后重新进入。');
       });

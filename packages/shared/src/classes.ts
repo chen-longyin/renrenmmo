@@ -1,12 +1,12 @@
 /** 职业与法力的权威参数，客户端只复用计算和展示。 */
-export const CHARACTER_CLASSES = ['adventurer', 'mage'] as const;
+export const CHARACTER_CLASSES = ['adventurer', 'knight', 'mage', 'archer'] as const;
 export type CharacterClass = typeof CHARACTER_CLASSES[number];
 /** adventurer 是旧存档与协议的稳定 ID，对玩家显示为战士。 */
-export const CLASS_NAMES: Record<CharacterClass, string> = { adventurer: '战士', mage: '法师' };
+export const CLASS_NAMES: Record<CharacterClass, string> = { adventurer: '战士', knight: '骑士', mage: '法师', archer: '游侠' };
 export function isCharacterClass(value: unknown): value is CharacterClass {
-  return value === 'adventurer' || value === 'mage';
+  return typeof value === 'string' && CHARACTER_CLASSES.some(id => id === value);
 }
-export const MAGE_SPELLS = ['fireBolt', 'frostBolt', 'arcaneShield', 'arcaneBurst'] as const;
+export const MAGE_SPELLS = ['fireBolt', 'frostBolt', 'arcaneShield', 'arcaneBurst', 'manaFlow', 'starfall'] as const;
 export type MageSpell = typeof MAGE_SPELLS[number];
 export function isMageSpell(value: unknown): value is MageSpell {
   return typeof value === 'string' && (MAGE_SPELLS as readonly string[]).includes(value);
@@ -30,7 +30,7 @@ export function frostSpeedFactor(player: boolean, until: number | undefined, now
 }
 export interface MageCast {
   id: number;
-  skill: 'arcaneBurst';
+  skill: 'arcaneBurst' | 'starfall';
   start: number;
   until: number;
   center: { x: number; z: number };
@@ -39,4 +39,37 @@ export interface MageCast {
   firstStar?: boolean;
   /** 读条开始时已经集满星火；完成时消费并触发过载。 */
   overcharge?: boolean;
+}
+
+export const CLASS_INFO = {
+  adventurer: { hp: 1, attack: 1, armor: 1, speed: 1, threat: 1, symbol: '⚔', role: '近战爆发 · 锁甲', style: '双手剑、斧和锤。破甲后以重击和旋风斩制敌。', difficulty: '中等' },
+  knight: { hp: 1.3, attack: .8, armor: 1.2, speed: .95, threat: 1.6, symbol: '♜', role: '团队守护 · 板甲', style: '单手剑、锤与盾牌。吸引怪物，保护受伤的队友。', difficulty: '中等' },
+  mage: { hp: .85, attack: 1, armor: .85, speed: 1, threat: 1, symbol: '✦', role: '元素爆发 · 布甲', style: '法杖、手枪和魔铳。组合冰火法术，预判敌人走位。', difficulty: '较高' },
+  archer: { hp: .85, attack: 1, armor: .85, speed: 1.08, threat: .85, symbol: '➶', role: '机动远攻 · 皮甲', style: '弓与箭袋。标记猎物，移动攻击，用后跃拉开距离。', difficulty: '较高' },
+} as const;
+
+export const PASSIVES = {
+  adventurer: [
+    { name: '乘胜追击', level: 20, text: '攻击破甲目标后移速提高 15%，持续 3 秒，冷却 8 秒。' },
+    { name: '嗜血', level: 25, text: '生命低于 40% 时吸血提高 5%，仍受吸血上限限制。' },
+  ],
+  knight: [
+    { name: '坚毅光环', level: 20, text: '自身和 8 米内的队友护甲提高 8%，同名光环不叠加。' },
+    { name: '不屈意志', level: 25, text: '受到怪物致命攻击时保留 1 点生命并减伤 50% 两秒，冷却 90 秒，切磋期间无效。' },
+  ],
+  mage: [
+    { name: '冰火交融', level: 20, text: '寒霜弹命中后 4 秒内，自己的灼焰弹对该目标增伤 20%。' },
+    { name: '元素精通', level: 25, text: '法术暴击率提高 5%，法术暴击恢复 5 法力，每次施法最多一次。' },
+  ],
+  archer: [
+    { name: '鹰眼', level: 20, text: '弓的射程增加 1 米，暴击率提高 5%。' },
+    { name: '游击本能', level: 25, text: '移动时弓的伤害由 90% 提升至 100%。' },
+  ],
+} as const;
+export const MAX_FOCUS = 100;
+export function readFocus(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(MAX_FOCUS, Math.round(value))) : MAX_FOCUS;
+}
+export function professionSpeed(id: CharacterClass, pursuing: boolean, spinning: boolean): number {
+  return CLASS_INFO[id].speed * (pursuing ? 1.15 : 1) * (spinning ? .7 : 1);
 }

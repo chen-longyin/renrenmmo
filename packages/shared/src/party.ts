@@ -32,6 +32,7 @@ export const PARTY_ACTIVITY_NAMES: Record<PartyActivity, string> = {
 };
 
 export interface PartyMemberState {
+  classId?: import('./classes').CharacterClass;
   characterId: number;
   name: string;
   level: number;

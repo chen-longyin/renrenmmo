@@ -10,9 +10,9 @@ export const THREAT_ENABLED = true;
 /** 每点实际扣血产生的仇恨。 */
 export const THREAT_PER_DAMAGE = 1;
 /** 坚守期间造成的伤害。 */
-export const THREAT_MULTIPLIER_GUARD = 1.3;
+export const THREAT_MULTIPLIER_GUARD = 1;
 /** 震退造成的伤害。 */
-export const THREAT_MULTIPLIER_KNOCKBACK = 1.5;
+export const THREAT_MULTIPLIER_KNOCKBACK = 1;
 /** 奥术爆破造成的伤害。 */
 export const THREAT_MULTIPLIER_BLAST = 0.8;
 /** 治疗正被这只怪攻击的人。 */
@@ -36,7 +36,7 @@ export const THREAT_INITIAL = 1;
 /** 单条仇恨上限。 */
 export const THREAT_MAX = 1e9;
 /** 施法时按中心距离判定，生效后遵循普通追击范围。 */
-export const TAUNT_RANGE = 12;
+export const TAUNT_RANGE = 6;
 /** 嘲讽后的仇恨至少是当前最高的这个倍率。 */
 export const TAUNT_MARGIN = 1.1;
 /** 嘲讽的保底加成。 */
@@ -44,7 +44,7 @@ export const TAUNT_FLAT = 50;
 /** 嘲讽强制目标的时间。 */
 export const TAUNT_MS = 3000;
 /** 嘲讽冷却。 */
-export const TAUNT_COOLDOWN_MS = 12000;
+export const TAUNT_COOLDOWN_MS = 15000;
 /** 仇恨符文三档的加成。 */
 export const THREAT_RUNE_VALUES: readonly [number, number, number] = [0.1, 0.2, 0.3];
 /** 仇恨符文汇总上限。 */

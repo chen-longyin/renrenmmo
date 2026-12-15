@@ -56,6 +56,12 @@ export const STATE_DEAD = 2;
 export type EntityState = typeof STATE_IDLE | typeof STATE_MOVING | typeof STATE_DEAD;
 
 /** 本次伤害结算时的战技标记；只供视觉使用，不能据此维护增益或血量。 */
+export interface ReshapeLine { item: ItemId; next: ItemId; source: '穿戴' | '行囊' | '仓库'; level: number }
+export interface ReshapeOffer {
+  profile: CharacterProfile;
+  roles: Record<CharacterClass, { changes: ReshapeLine[]; returned: number; waiting: number }>;
+}
+
 export interface SkillHitFx {
   chargedStrike?: true;
   armorBreak?: true;
@@ -66,6 +72,7 @@ export interface SkillHitFx {
   crit?: true;
   thorns?: true;
   spell?: MageSpell;
+  technique?: SkillId;
   absorbed?: number;
   /** 套装追加伤害或特殊命中，用来选择飘字与音效。 */
   set?: SetFxKind;
@@ -250,6 +257,7 @@ export type ClientMsg =
   | { t: 'partyRecruitJoin'; postId: number }
   | { t: 'partyRecruitDecide'; postId: number; applicantId: number; accept: boolean }
   | { t: 'lootMode'; mode: LootMode }
+  | { t: 'confirmProfession'; classId: CharacterClass }
   | ({ t: 'chooseCharacter' } & CharacterProfile)
   | { t: 'changeAppearance'; appearance: Appearance }
   | { t: 'skill'; skill: SkillId; direction?: Point }
@@ -319,6 +327,8 @@ export type ServerMsg =
   | { t: 'enhanceError'; reason: EnhanceProblem }
   | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; chatVersion?: typeof CHAT_VERSION }
   | ChatMessage | ChatError
+  | { t: 'focusState'; focus: number }
+  | { t: 'technique'; id: number; skill: SkillId; target?: number; center: Point; at: number }
   | { t: 'manaState'; mana: number; maxMana: number }
   | { t: 'castState'; id: number; castId: number; cast: MageCast | null }
   | { t: 'spellRelease'; id: number; skill: MageSpell; from: Point; to: Point;
@@ -329,7 +339,7 @@ export type ServerMsg =
   | { t: 'partyError'; reason: PartyErrorReason }
   | { t: 'partyRecruit'; posts: PartyRecruitPost[] }
   | { t: 'partyApplications'; postId: number; applicants: PartyRecruitApplicant[] }
-  | { t: 'createCharacter' }
+  | { t: 'createCharacter'; reshape?: ReshapeOffer }
   | { t: 'creationError' }
   | { t: 'progression'; level: number; xp: number }
   | { t: 'quests'; state: QuestSnapshot }
@@ -358,9 +368,9 @@ export type ServerMsg =
   /** 一次命中。只用来播放动作和显示伤害数字，血量以快照为准。 */
   | { t: 'hit'; from: number; to: number; damage: number;
       skillFx?: SkillHitFx;
-      shot?: { origin: Point; target: Point; interval: number; staff?: true } }
+      shot?: { origin: Point; target: Point; interval: number; staff?: true; bow?: true } }
   /** 没有目标时的一次空挥或空射；只驱动表现，不表示命中。 */
-  | { t: 'attackMiss'; id: number; direction: Point; shot?: { interval: number; dry?: true; staff?: true } }
+  | { t: 'attackMiss'; id: number; direction: Point; shot?: { interval: number; dry?: true; staff?: true; bow?: true } }
   /** 一次回血。仅 potion 触发举瓶，未标来源只飘字。血量以快照为准。 */
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
@@ -494,6 +504,8 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return { t: 'moveTo', x: m.x, z: m.z, ...(m.keyboard ? { keyboard: true } : {}) };
     case 'syncReady':
       return { t: 'syncReady' };
+    case 'confirmProfession':
+      return Object.keys(m).length === 2 && isCharacterClass(m.classId) ? { t: 'confirmProfession', classId: m.classId } : null;
     case 'chooseCharacter': {
       const appearance = readAppearance(m.appearance);
       return isFaction(m.faction) && isCharacterClass(m.classId) && appearance && appearanceAvailable(appearance)
@@ -514,7 +526,7 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         ? { t: 'enhance', id: m.id, index: m.index, item: m.item, target: m.target as number } : null;
     case 'skill': {
       if (!isSkillId(m.skill)) return null;
-      if (m.skill !== 'dodge' && m.skill !== 'jump') return m.direction === undefined ? { t: 'skill', skill: m.skill } : null;
+      if (m.skill !== 'dodge' && m.skill !== 'jump' && m.skill !== 'backstep') return m.direction === undefined ? { t: 'skill', skill: m.skill } : null;
       const d = m.direction as Record<string, unknown> | undefined;
       if (!d || typeof d.x !== 'number' || typeof d.z !== 'number' || !Number.isFinite(d.x + d.z) ||
         Math.abs(d.x) > 1 || Math.abs(d.z) > 1 || Math.hypot(d.x, d.z) < .5) return null;

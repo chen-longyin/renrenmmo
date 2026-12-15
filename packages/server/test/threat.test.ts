@@ -43,7 +43,7 @@ class Sim {
  * 一只打不死的怪和几名站在 10 米外的玩家：超出索敌范围，怪物不会自己找上门，
  * 只会因为挨打或被嘲讽进入战斗。
  */
-function setup(count = 2) {
+function setup(count = 2, tank = -1) {
   const world = new World(map, () => 0.5);
   const sim = new Sim(world);
   const monster = world['monstersById'].get(world.spawnMonster(100.5, 100.5))!;
@@ -52,8 +52,8 @@ function setup(count = 2) {
   for (let i = 0; i < count; i++) {
     const inbox: ServerMsg[] = [];
     messages.push(inbox);
-    const id = world.join('队员' + i, { send: m => inbox.push(m) }, 0, { x: 110.5, z: 100.5 + i },
-      undefined, { battle_sigil: 3, potion: 2 }, null, { characterId: i + 1, xp: totalXpForLevel(10),
+    const id = world.join('队员' + i, { send: m => inbox.push(m) }, 0, { x: i === tank ? 105 : 110.5, z: 100.5 + i },
+      undefined, { battle_sigil: 3, potion: 2 }, null, { characterId: i + 1, classId: i === tank ? 'knight' : 'adventurer', xp: totalXpForLevel(10),
         faction: 'stonewatch', appearance: defaultAppearance('male'), quests: readQuestState(undefined, 10) });
     players.push(world['players'].get(id)!);
   }
@@ -150,7 +150,7 @@ describe('仇恨产生', () => {
 
 describe('目标选择', () => {
   it.each(['嘲讽', '主动索敌'])('%s重新开战也会在首次回复前中断计时', reason => {
-    const { world, sim, monster, players: [a, b] } = setup();
+    const { world, sim, monster, players: [a, b] } = setup(2, 1);
     hit(world, a, monster, 100, sim.now);
     world.leave(a.id);
     sim.tick();
@@ -241,7 +241,7 @@ describe('目标选择', () => {
 
 describe('嘲讽', () => {
   it('把仇恨拉到「当前最高 × 1.1」与「自身 + 50」里较大的一个，并强制目标 3 秒', () => {
-    const { world, sim, monster, players } = setup(2);
+    const { world, sim, monster, players } = setup(2, 1);
     const [a, b] = players;
     hit(world, a, monster, 100, sim.now);
     world.setTarget(b.id, monster.id);
@@ -258,19 +258,19 @@ describe('嘲讽', () => {
     expect(sim.runUntil(() => monster.targetId === a.id, 2000)).toBe(true);
   });
 
-  it('12 米含边界，超距或隔墙失败不扣徽记、不进入冷却', () => {
-    const { world, monster, players: [a], messages: [inbox], sim } = setup();
+  it('6 米含边界，超距或隔墙失败不扣徽记、不进入冷却', () => {
+    const { world, monster, players: [a], messages: [inbox], sim } = setup(2, 0);
     const before = structuredClone(a.bag);
     world.setTarget(a.id, monster.id);
-    for (const distance of [38, 22, 12.01]) {
+    for (const distance of [38, 22, 6.01]) {
       a.x = monster.x + distance;
       expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(false);
-      expect(inbox.at(-1)).toMatchObject({ t: 'skillError', reason: 'range' });
+      expect(inbox.at(-1)).toMatchObject({ t: 'skillError', reason: 'target' });
     }
-    a.x = monster.x + 12;
+    a.x = monster.x + 6;
     vi.spyOn(world['pathfinder'], 'lineOfSight').mockReturnValueOnce(false);
     expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(false);
-    expect(inbox.at(-1)).toMatchObject({ t: 'skillError', reason: 'obstructed' });
+    expect(inbox.at(-1)).toMatchObject({ t: 'skillError', reason: 'target' });
     expect(a.bag).toEqual(before);
     expect(a.skillCooldowns.taunt).toBeUndefined();
     expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(true);
@@ -281,7 +281,7 @@ describe('嘲讽', () => {
   });
 
   it.each(['断线', '超距', '进村', '死亡'])('嘲讽者%s，下一 tick 解除强制并转向其他玩家', reason => {
-    const { world, monster, players: [a,b], sim } = setup();
+    const { world, monster, players: [a,b], sim } = setup(2, 1);
     hit(world, a, monster, 10, sim.now);
     world.setTarget(b.id, monster.id);
     world.useSkill(b.id, 'taunt', sim.now);
@@ -297,18 +297,20 @@ describe('嘲讽', () => {
     expect(monster.threat.has(b.id)).toBe(false);
   });
 
-  it('冷却 12 秒，巨龙免疫，没有目标或在安全区里都不能用', () => {
-    const { world, sim, monster, players, messages } = setup(1);
+  it('冷却 15 秒，无需锁定，巨龙免疫，范围内没有敌人或在安全区里都不能用', () => {
+    const { world, sim, monster, players, messages } = setup(1, 0);
     const [a] = players;
+    a.x=monster.x+7;
     expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(false);
     expect(messages[0]).toContainEqual({ t: 'skillError', skill: 'taunt', reason: 'target' });
-    world.setTarget(a.id, monster.id);
+    a.x=monster.x+4;
     expect(world.useSkill(a.id, 'taunt', sim.now)).toBe(true);
     expect(world.useSkill(a.id, 'taunt', sim.now + 1)).toBe(false);
     expect(messages[0]).toContainEqual({ t: 'skillError', skill: 'taunt', reason: 'cooldown' });
     expect(world.useSkill(a.id, 'taunt', sim.now + TAUNT_COOLDOWN_MS)).toBe(true);
     const bossId = world.spawnWorldBoss()!;
     world.setTarget(a.id, bossId);
+    monster.dead=true;
     expect(world.useSkill(a.id, 'taunt', sim.now + TAUNT_COOLDOWN_MS * 2)).toBe(false);
     expect(messages[0]).toContainEqual({ t: 'skillError', skill: 'taunt', reason: 'target' });
     Object.assign(a, { x: 128.5, z: 128.5 });
@@ -346,7 +348,7 @@ describe('掉落与奖励', () => {
   });
 
   it('精锐最后一点血时旁人仅嘲讽不进名单', () => {
-    const { world, players: [a, b], sim } = setup();
+    const { world, players: [a, b], sim } = setup(2, 1);
     const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
     hit(world, a, m, m.hp - 1, sim.now);
     world.setTarget(b.id, m.id);
@@ -401,7 +403,7 @@ describe('掉落与奖励', () => {
   });
 
   it('承伤按减伤前普攻计，满盾同样有效，免伤、范围技能和旁观者不计', () => {
-    const { world, players: [a, b], sim } = setup();
+    const { world, players: [a, b], sim } = setup(2, 0);
     const m = world['monstersById'].get(world.spawnMonster(100.5, 100.5, 'wolf', 20, undefined, true))!;
     world.setTarget(a.id, m.id);
     world.useSkill(a.id, 'taunt', sim.now);
@@ -450,10 +452,10 @@ describe('掉落与奖励', () => {
 
 describe('客户端同步', () => {
   it('多人共享一轮计算，10 对 15 不误报，满足 16 点和最短间隔后仅最高者预警', () => {
-    const { world, monster, players, messages, sim } = setup(4);
+    const { world, monster, players, messages, sim } = setup(4, 0);
     const [a, b, c, d] = players;
     for (const p of players) world.setTarget(p.id, monster.id, 1, false, true);
-    hit(world, a, monster, 10, sim.now);
+    hit(world, a, monster, 10 / 1.6, sim.now); // 骑士造成 160% 仇恨。
     hit(world, b, monster, 15, sim.now);
     hit(world, c, monster, 15, sim.now);
     hit(world, d, monster, 11, sim.now);

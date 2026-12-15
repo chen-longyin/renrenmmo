@@ -7,6 +7,7 @@ import {
   QUALITY_NAMES,
   SLOT_NAMES,
   bagTotals,
+  canEquipClass,
   combatStats,
   enhanceChance,
   enhanceCost,
@@ -20,7 +21,7 @@ import {
   runeName,
   runeRollProblem,
 } from '@mmo/shared';
-import type { Affix, Bag, EnhanceMap, Equipment, ItemId, RunePouch } from '@mmo/shared';
+import type { Affix, Bag, CharacterClass, EnhanceMap, Equipment, ItemId, RunePouch } from '@mmo/shared';
 import type { ItemTooltip } from './itemTooltip';
 import { itemIcon, uiIcon, uiText } from './ui';
 
@@ -80,6 +81,7 @@ export class EnhancePanel {
   private bag: Bag = { gold: 0, slots: [] };
   private gear: Equipment = {};
   private enhances: EnhanceMap = {};
+  private classId?: CharacterClass;
   private level = 1;
   private phase: ForgePhase = 'idle';
   private blocked = false;
@@ -116,8 +118,8 @@ export class EnhancePanel {
     const workspace = block('forge-workspace');
     const sidebar = block('forge-sidebar');
     this.list.setAttribute('aria-label', '可强化的装备');
-    sidebar.append(uiText('forge-section-title', '背包里的装备'), this.list,
-      uiText('forge-list-note', '强化只作用于背包中的装备。穿戴中的装备请先卸下放回背包；强化最高 +10，失败不破碎。'));
+    sidebar.append(uiText('forge-section-title', '本职业可强化装备'), this.list,
+      uiText('forge-list-note', '含通用装备。穿戴中的装备请先卸下放回背包。最高强化至 +10，失败不破碎。'));
     const right = block('forge-right');
     this.back.setAttribute('aria-label', '返回装备列表');
     const footer = block('forge-footer');
@@ -182,8 +184,12 @@ export class EnhancePanel {
   }
 
   get open(): boolean { return !this.element.hidden; }
-  show(): void {
+  show(classId: CharacterClass): void {
     if (this.open) return;
+    if (this.classId !== classId) {
+      this.classId = classId;
+      this.clearSelection();
+    }
     this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.element.hidden = false;
     this.render();
@@ -196,14 +202,13 @@ export class EnhancePanel {
     if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
   }
   inventory(bag: Bag, gear: Equipment, enhances: EnhanceMap = {}): void {
+    const selected = this.selectedIndex;
+    const original = selected === undefined ? undefined : this.bag.slots[selected]?.item;
     this.bag = bag;
     this.gear = gear;
     this.enhances = enhances;
     this.renderedSelection = undefined;
-    if (this.selectedIndex !== undefined) {
-      const stack = bag.slots[this.selectedIndex];
-      if (!stack || !ITEMS[stack.item].slot) this.selectedIndex = undefined;
-    }
+    if (selected !== undefined && this.stackAt(selected)?.item !== original) this.clearSelection();
     if (this.open) this.render();
   }
   progression(level: number): void {
@@ -225,7 +230,19 @@ export class EnhancePanel {
     this.element.dataset.page = 'list';
     this.rows.get(this.selectedIndex ?? -1)?.button.focus({ preventScroll: true });
   }
+  private clearSelection(): void {
+    this.selectedIndex = undefined;
+    this.renderedSelection = undefined;
+    this.result = null;
+    if (this.element.dataset.page === 'detail') this.element.dataset.page = 'list';
+  }
+  // 强化使用背包原格。职业限制与服务器一致，穿戴等级只用于提醒。
+  private stackAt(index: number) {
+    const stack = this.bag.slots[index];
+    return stack && this.classId && canEquipClass(this.classId, stack.item) ? stack : undefined;
+  }
   private select(index: number): void {
+    if (!this.stackAt(index)) return;
     this.selectedIndex = index;
     this.result = null;
     this.element.dataset.page = 'detail';
@@ -234,8 +251,8 @@ export class EnhancePanel {
   }
   private enhance(): void {
     if (this.phase !== 'idle' || this.blocked || this.selectedIndex === undefined) return;
-    const stack = this.bag.slots[this.selectedIndex];
-    if (!stack || !ITEMS[stack.item].slot) return;
+    const stack = this.stackAt(this.selectedIndex);
+    if (!stack) return;
     const target = (stack.enhance ?? 0) + 1;
     if (target > ENHANCE_MAX || this.bag.gold < enhanceCost(stack.item, target)) return;
     this.result = null;
@@ -341,8 +358,8 @@ export class EnhancePanel {
   private renderList(): void {
     const visible = new Map<number, { item: ItemId; count: number; enhance: number }>();
     for (let index = 0; index < BAG_SIZE; index++) {
-      const stack = this.bag.slots[index];
-      if (!stack || !ITEMS[stack.item].slot) continue;
+      const stack = this.stackAt(index);
+      if (!stack) continue;
       visible.set(index, { item: stack.item, count: stack.count, enhance: stack.enhance ?? 0 });
     }
     for (const [index, row] of this.rows) {
@@ -386,7 +403,7 @@ export class EnhancePanel {
       previous = row.button;
     }
     if (!visible.size) {
-      this.list.replaceChildren(uiText('forge-list-note', '背包里没有可强化的装备。'));
+      this.list.replaceChildren(uiText('forge-list-note', '背包里没有适合当前职业的装备。'));
       this.rows.clear();
     } else if (this.list.querySelector('.forge-list-note')) {
       this.list.querySelector('.forge-list-note')!.remove();
@@ -395,10 +412,13 @@ export class EnhancePanel {
 
   private renderDetail(): void {
     const index = this.selectedIndex;
-    const stack = index === undefined ? undefined : this.bag.slots[index];
-    if (index === undefined || !stack || !ITEMS[stack.item].slot) {
+    const stack = index === undefined ? undefined : this.stackAt(index);
+    if (index === undefined || !stack) {
       this.renderedSelection = undefined;
-      this.detail.replaceChildren(uiText('detail-note', '从左侧选择一件背包里的装备开始强化。'));
+      this.detail.replaceChildren(uiText('detail-note', '请选择一件背包里的装备开始强化。'));
+      this.cost.textContent = '—';
+      this.status.textContent = '';
+      this.submit.textContent = '强化装备';
       this.submit.disabled = true;
       return;
     }
@@ -427,9 +447,9 @@ export class EnhancePanel {
       };
       hero.append(card(from, '当前'), uiText('forge-upgrade-arrow', '›'), card(target, atMax ? '已满级' : '强化后'));
       const previewGear = equipmentWithItem(this.gear, item);
-      const before = combatStats(previewGear, {}, { ...this.enhances, [def.slot!]: from });
+      const before = combatStats(previewGear, {}, { ...this.enhances, [def.slot!]: from }, this.classId, this.level);
       const afterEnhance = { ...this.enhances, [def.slot!]: target };
-      const after = combatStats(previewGear, {}, afterEnhance);
+      const after = combatStats(previewGear, {}, afterEnhance, this.classId, this.level);
       const stats = block('forge-comparison');
       for (const [label, a, b, unit, lower] of [
         ['攻击', levelDamage(before.damage, this.level), levelDamage(after.damage, this.level), '', false],

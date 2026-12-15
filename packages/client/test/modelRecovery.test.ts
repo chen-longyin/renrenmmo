@@ -51,6 +51,42 @@ function spawn(assets: CharacterAssets, monsterKind: MonsterKind, level: number)
   return view;
 }
 
+it('游侠背物资时暂时隐藏箭袋，交付或丢下物资后恢复同一件箭袋', async () => {
+  load.mockImplementation(async (_, file) => {
+    const model = source(file);
+    if (file.startsWith('characters-v2/')) {
+      const spine = new Bone(), hand = new Bone();
+      spine.name = 'spine_02'; hand.name = 'Shield_L';
+      model.scene.add(spine, hand);
+    }
+    return model;
+  });
+  const view = new EntityView({ id: 1, kind: 'player', name: '护送', classId: 'archer',
+    hp: 10, maxHp: 10, appearance: defaultAppearance('male') }, false, new CharacterAssets(), {});
+  views.push(view);
+  view.setEquipment({ mainHand: 'bow_1' });
+  await vi.advanceTimersByTimeAsync(0);
+  view.installPendingOutfit();
+  await vi.advanceTimersByTimeAsync(0);
+  view.installPendingEquipment(1);
+  const cargo = new Group();
+  view.setRelicBag(true, () => cargo);
+  await vi.advanceTimersByTimeAsync(0);
+  const quiver = view['quiver']!;
+  expect(quiver.visible).toBe(false);
+  expect(cargo.parent).toBe(quiver.parent);
+  view.setRelicBag(false, () => undefined);
+  expect(cargo.parent).toBeNull();
+  expect(quiver.visible).toBe(true);
+  view.setRelicBag(true, () => cargo);
+  expect(quiver.visible).toBe(false);
+  view.setRelicBag(false, () => undefined);
+  expect(view['quiver']).toBe(quiver);
+  expect(quiver.visible).toBe(true);
+  view.setEquipment({});
+  expect(quiver.parent).toBeNull();
+});
+
 it('灰脊狼首次加载失败，同一视野内的新旧实体共享下一次请求并一起恢复', async () => {
   load.mockRejectedValueOnce(new Error('503')).mockResolvedValue(source(wolf));
   const assets = new CharacterAssets(), first = spawn(assets, 'wolf', 2);

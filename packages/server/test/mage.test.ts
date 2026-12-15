@@ -272,11 +272,11 @@ describe('法师的权威战斗与资源', () => {
     expect([...world['drops'].values()].some(drop => drop.item.startsWith('mage_staff_') ||
       drop.item.startsWith('mage_pistol_'))).toBe(false);
   });
-  it('只允许手枪、法杖与布甲，冒险者仍可穿戴原装备', () => {
+  it('只允许手枪、法杖与布甲，战士不能穿戴骑士单手剑', () => {
     const s = setup(); expect(s.world.equip(s.id, 'sword')).toBe(false);
     expect(s.world.equip(s.id, 'cloth_chest_1')).toBe(true);
     const a = s.world.join('原角色', { send() {} }, 0, undefined, undefined, { sword: 1 });
-    expect(s.world.equip(a, 'sword')).toBe(true);
+    expect(s.world.equip(a, 'sword')).toBe(false);
     const staff = s.world.join('法杖法师', { send() {} }, 0, undefined, undefined, { mage_staff_1: 1 }, null,
       { characterId: 9, classId: 'mage', faction: 'stonewatch', appearance: defaultAppearance('male') });
     expect(s.world.equip(staff, 'mage_staff_1')).toBe(true);

@@ -8,7 +8,11 @@ export type SetPieceSlot = (typeof SET_PIECE_SLOTS)[number];
 export const WARRIOR_TIER_SET_IDS = ['pioneer', 'garrison', 'windstalker', 'breaker', 'oathkeeper', 'dragonspawn'] as const;
 /** 法师六套与战士六套同阶同掉率，但走独立的职业掉落池。 */
 export const MAGE_TIER_SET_IDS = ['firststar', 'frostwhisper', 'firefly', 'riftweaver', 'moonveil', 'sundrake'] as const;
-export const TIER_SET_IDS = [...WARRIOR_TIER_SET_IDS, ...MAGE_TIER_SET_IDS] as const;
+export const KNIGHT_TIER_SET_IDS = ['squire', 'silverguard', 'bulwark', 'templar', 'dawn', 'dragonvow'] as const;
+export const ARCHER_TIER_SET_IDS = ['woodland', 'scout', 'gale', 'shadow', 'falcon', 'dragonfang'] as const;
+export const CLASS_SETS = { adventurer: WARRIOR_TIER_SET_IDS, mage: MAGE_TIER_SET_IDS,
+  knight: KNIGHT_TIER_SET_IDS, archer: ARCHER_TIER_SET_IDS } as const;
+export const TIER_SET_IDS = [...WARRIOR_TIER_SET_IDS, ...MAGE_TIER_SET_IDS, ...KNIGHT_TIER_SET_IDS, ...ARCHER_TIER_SET_IDS] as const;
 export const SET_IDS = [...TIER_SET_IDS, 'scavenger'] as const;
 export type SetId = (typeof SET_IDS)[number];
 
@@ -77,7 +81,41 @@ const slots = (set: SetId): Record<SetPieceSlot, ItemId> => ({
   feet: `${set}_feet` as ItemId,
 });
 
+const newSuits = [
+  ['见习骑士', 0xa8b5bc, '脱战回复 +2/秒', '护甲 +5%', '防御时长 +1 秒'],
+  ['白银卫士', 0xb1d7ff, '护甲 +8%', '脱战回复 +2/秒', '圣盾防御额外减伤 5%'],
+  ['铁壁骑士', 0x63a0f0, '护甲 +10%', '反甲 +3%', '持盾时近战减伤 8%'],
+  ['圣堂守卫', 0xffdb8a, '护甲 +12%', '伤害仇恨 +15%', '圣光冲击伤害 +20%'],
+  ['黎明圣盾', 0xffcd57, '护甲 +15%', '脱战回复 +4/秒', '守护誓言和神圣壁垒吸收量 +20%'],
+  ['龙誓骑士', 0xf9a53e, '首领减伤 8%', '护甲 +16%', '盾击伤害 +25%'],
+  ['林地猎人', 0x91c577, '脱战回复 +1/秒', '专注回复 +1/秒', '强力射击伤害 +10%'],
+  ['荒野斥候', 0xe5b370, '护甲 +6%', '移动射击伤害 +5%', '后跃冷却缩短 3 秒'],
+  ['游侠之风', 0x50d5ad, '暴击率 +4%', '专注回复 +1/秒', '多重射击额外命中 1 名敌人'],
+  ['暗影猎手', 0xb2a2fb, '暴击率 +5%', '暴击伤害 +10%', '疾风连射伤害 +15%'],
+  ['苍鹰守望', 0x8bcfea, '护甲 +10%', '标记时长 +2 秒', '猎人印记增伤额外提高 5 个百分点'],
+  ['龙牙游侠', 0xff7846, '吸血 +3%', '普攻额外恢复 2 专注', '弓的普通攻击间隔缩短 10%'],
+] as const;
+
+function classSuits() {
+  const ids = [...KNIGHT_TIER_SET_IDS, ...ARCHER_TIER_SET_IDS];
+  const suits = {} as Record<typeof ids[number], EquipmentSetDef>;
+  ids.forEach((id, i) => {
+    const [name, color, ...bonuses] = newSuits[i]!;
+    const n = i % 6;
+    suits[id] = { id, name, tier: (n + 1) as EquipmentSetDef['tier'], items: slots(id), color,
+      quality: n === 0 ? 'common' : n < 3 ? 'fine' : 'rare',
+      levelRange: [Math.max(1, n * 5), n === 5 ? 30 : n * 5 + 4],
+      dropChance: [.4, .3, .16, .06, .02, .015][n]!,
+      description: name + (i < 6 ? ' · 骑士板甲' : ' · 游侠皮甲'),
+      glow: { intensity: n * .075, layers: Math.ceil(n / 2), color, particles: n * 2, rings: n > 3 ? 2 : n > 1 ? 1 : 0 },
+      effects: ([2, 4, 5] as const).map((pieces, index) => ({ pieces, name: name + [' · 初显', ' · 共鸣', ' · 觉醒'][index], text: bonuses[index]! })),
+    };
+  });
+  return suits;
+}
+
 export const EQUIPMENT_SETS: Readonly<Record<SetId, EquipmentSetDef>> = {
+  ...classSuits(),
   pioneer: {
     id: 'pioneer', name: '拓荒者', tier: 1, levelRange: [1, 4], dropChance: 0.4, quality: 'common',
     description: '为新旅人准备的轻便装束，强调恢复与第一次出手的时机。',
@@ -92,13 +130,13 @@ export const EQUIPMENT_SETS: Readonly<Record<SetId, EquipmentSetDef>> = {
   },
   garrison: {
     id: 'garrison', name: '守备军', tier: 2, levelRange: [5, 9], dropChance: 0.3, quality: 'fine',
-    description: '旧哨站守军的制式护甲，以盾牌和稳定防线为核心。',
+    description: '旧哨站守军的制式护甲，以双手格挡稳定防线。',
     color: 0x9aa7b3,
     glow: { intensity: 0.08, layers: 1, color: 0x9fb6c8, particles: 0, rings: 1 },
     items: slots('garrison'),
     effects: [
       { pieces: 2, name: '列阵', text: '护甲 +8%。' },
-      { pieces: 4, name: '持盾训练', text: '装备盾牌时，受到的近战伤害 -6%。' },
+      { pieces: 4, name: '双手格挡', text: '装备双手近战武器时，受到的近战伤害 -6%。' },
       { pieces: 5, name: '盾墙', text: '每 30 秒自动格挡一次攻击，减免 50% 最终伤害；首领震地与吐息不可格挡，PvP 为 35%、45 秒冷却。' },
     ],
   },
@@ -317,6 +355,21 @@ export function setStatBonuses(gear: Equipment): {
   const counts = setCounts(gear);
   let armorMultiplier = 1, regen = 0, critRate = 0, lifesteal = 0, thornsMultiplier = 1;
   const mage = emptyMageSetBonuses();
+  if (counts.squire >= 2) regen += 2;
+  if (counts.squire >= 4) armorMultiplier *= 1.05;
+  if (counts.silverguard >= 2) armorMultiplier *= 1.08;
+  if (counts.silverguard >= 4) regen += 2;
+  if (counts.bulwark >= 2) armorMultiplier *= 1.1;
+  if (counts.templar >= 2) armorMultiplier *= 1.12;
+  if (counts.dawn >= 2) armorMultiplier *= 1.15;
+  if (counts.dawn >= 4) regen += 4;
+  if (counts.dragonvow >= 4) armorMultiplier *= 1.16;
+  if (counts.woodland >= 2) regen += 1;
+  if (counts.scout >= 2) armorMultiplier *= 1.06;
+  if (counts.gale >= 2) critRate += .04;
+  if (counts.shadow >= 2) critRate += .05;
+  if (counts.falcon >= 2) armorMultiplier *= 1.1;
+  if (counts.dragonfang >= 2) lifesteal += .03;
   if (counts.pioneer >= 2) regen += 1.5;
   if (counts.garrison >= 2) armorMultiplier *= 1.08;
   if (counts.windstalker >= 2) critRate += 0.04;

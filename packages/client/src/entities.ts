@@ -13,7 +13,8 @@ import type {
   ActiveEffect, Appearance, AvatarModel, CharacterKind, Equipment, EquipSlot, Faction,
   ItemId, MonsterKind, SkillHitFx, WeaponKind,
 } from '@mmo/shared';
-import { createHeldWeapon, watchItemModel } from './drops';
+import { ProfessionPose } from './professionPose';
+import { createHeldWeapon, loadQuiver, watchItemModel } from './drops';
 import type { ItemAssets, ItemModel } from './drops';
 import { BASE_BODY_LAYERS, npcOutfitRef, wornModelRef } from './equipmentModels';
 import type { BodyLayer } from './equipmentModels';
@@ -405,11 +406,19 @@ export class EntityView {
     this.contacts.sample(now, this.root, gait, this.worn.has('feet'), emit);
   }
 
+  private professionPose?: ProfessionPose;
+  private quiver?: THREE.Object3D;
   private relicBag?: THREE.Object3D;
   setRelicBag(carrying: boolean, create: () => THREE.Object3D | undefined): void {
-    if (!carrying) { this.relicBag?.removeFromParent(); this.relicBag = undefined; return; }
-    this.relicBag ??= create();
-    this.attachRelicBag();
+    if (carrying) {
+      this.relicBag ??= create();
+      this.attachRelicBag();
+    } else {
+      this.relicBag?.removeFromParent();
+      this.relicBag = undefined;
+    }
+    // 与箭袋异步挂载时保持一致，只有实际背着物资包才需要让位。
+    if (this.quiver) this.quiver.visible = !this.relicBag;
   }
   private attachRelicBag(): void {
     const bag = this.relicBag, bone = this.model?.getObjectByName('spine_02');
@@ -841,6 +850,7 @@ export class EntityView {
       this.pistolSocket = model.getObjectByName('Pistol_R') ?? null;
       this.shieldSocket = model.getObjectByName('Shield_L') ?? null;
       this.shieldPose = ShieldGripPose.fromModel(model);
+      if (this.player) this.professionPose = new ProfessionPose(model);
       if (this.player) this.stridePose = StridePose.fromModel(model);
       this.bindPose = source.scene;
       this.attachRelicBag();
@@ -1174,6 +1184,8 @@ export class EntityView {
     const request = this.equipmentRequests[slot] = (this.equipmentRequests[slot] ?? 0) + 1;
     this.removeWorn(slot);
     if (slot === 'mainHand') {
+      this.quiver?.removeFromParent();
+      this.quiver = undefined;
       this.enchantEffect?.dispose();
       this.enchantEffect = undefined;
       this.weaponObject?.removeFromParent();
@@ -1216,7 +1228,7 @@ export class EntityView {
   }
 
   private mountWeapon(item: ItemId, bodyScale: number): void {
-    const socket = this.weaponKind === 'pistol' ? this.pistolSocket : this.weaponSocket;
+    const socket = this.weaponKind === 'bow' ? this.shieldSocket : this.weaponKind === 'pistol' ? this.pistolSocket : this.weaponSocket;
     if (!socket || (this.remotePlayer && !this.itemAssets[item]?.held)) return;
     this.weaponObject?.removeFromParent();
     this.enchantEffect?.dispose();
@@ -1232,6 +1244,21 @@ export class EntityView {
       weapon.add(tip);
     }
     weapon.scale.multiplyScalar(Math.max(0.88, bodyScale));
+    if (ITEMS[item].classOnly === 'knight') weapon.scale.multiplyScalar(.85);
+    if (this.weaponKind === 'bow' && this.itemAssets[item]?.held) {
+      const spine = this.model?.getObjectByName('spine_02');
+      const rest = this.bindPose?.getObjectByName('spine_02');
+      if (spine && rest) void loadQuiver().then(bag => {
+        if (this.disposed || this.weaponObject !== weapon) return;
+        rest.getWorldQuaternion(bag.quaternion).invert();
+        bag.position.set(-.04,.045,-.21).applyQuaternion(bag.quaternion);
+        bag.rotateZ(.41);
+        bag.scale.setScalar(Math.max(.85, bodyScale));
+        bag.visible = !this.relicBag;
+        this.quiver = bag;
+        spine.add(bag);
+      }).catch(error => console.warn('箭袋加载失败',error));
+    }
     // 武器骨骼的 Y 轴是剑身方向，站姿下朝前；法杖要竖着拿，先把手里的模型转回角色上方。
     if (this.weaponKind === 'staff' && !this.heldMotions) {
       this.root.updateMatrixWorld(true);
@@ -1391,6 +1418,20 @@ export class EntityView {
   }
 
   /** 朝目标攻击一次，返回是否播出了需要等到接触帧的持械挥击。 */
+  performTechnique(skill: import('@mmo/shared').SkillId | 'attack', x: number, z: number): void {
+    if (skill === 'chargedStrike') { this.attack(x, z, { chargedStrike: true }); return; }
+    if (skill === 'manaFlow') { this.releaseSpell('arcaneShield',x,z); return; }
+    this.professionPose?.start(skill);
+    if (skill === 'backstep') return;
+    const p = this.root.position;
+    if (Math.hypot(p.x-x,p.z-z) < .1) {
+      x = p.x + Math.sin(this.root.rotation.y);
+      z = p.z + Math.cos(this.root.rotation.y);
+    }
+    if (this.weaponKind === 'bow') this.turnTo(x,z);
+    else if (skill === 'whirlwind' || skill === 'holyShock') this.attack(x,z);
+  }
+
   attack(x: number, z: number, skillFx?: SkillHitFx): boolean {
     this.setResting(false, true);
     if (this.dead) return false;
@@ -1805,6 +1846,8 @@ export class EntityView {
     this.stridePose = null;
     this.strideAngle = this.strideTarget = 0;
     this.shieldSocket = null;
+    this.professionPose = undefined;
+    this.quiver = undefined;
     this.trail?.dispose();
     this.trail = null;
     this.worn.clear();
@@ -1984,6 +2027,7 @@ export class EntityView {
   }
 
   private updateAnimation(dt: number): void {
+    this.professionPose?.restore();
     this.stridePose?.restore();
     this.shieldPose?.restore();
     this.mixer?.update(dt);
@@ -1996,7 +2040,9 @@ export class EntityView {
       const carry = this.current?.getClip().name.startsWith('Axe_1H_Run') ? this.current.getEffectiveWeight() : 0;
       this.stridePose.apply(this.strideAngle, carry);
     }
-    this.shieldPose?.apply(dt, this.worn.has('offHand'), FADE_SECONDS);
+    const bow = this.weaponKind === 'bow' ? this.weaponObject ?? undefined : undefined;
+    this.shieldPose?.apply(dt, this.worn.has('offHand') || !!bow, FADE_SECONDS);
+    if (!this.dead && !this.resting && !this.drinkBottle?.visible) this.professionPose?.apply(dt, this.root, bow);
   }
 
   private playTransient(action: THREE.AnimationAction): void {

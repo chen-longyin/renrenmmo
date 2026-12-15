@@ -605,6 +605,10 @@
   },
   "foley": {
     "mix": {
+      "bowString": {
+        "gain": 0.49,
+        "jitter": 0.05
+      },
       "punch": {
         "gain": 0.7,
         "jitter": 0.08
@@ -682,6 +686,57 @@
       ]
     },
     "layers": {
+      "bowString": [
+        {
+          "type": "noise",
+          "pass": "high",
+          "from": 4400,
+          "duration": 0.046,
+          "attack": 0.003,
+          "decay": 0.011,
+          "gain": 0.38
+        },
+        {
+          "type": "sine",
+          "from": 319,
+          "to": 189,
+          "at": 0.004,
+          "duration": 0.283,
+          "attack": 0.002,
+          "decay": 0.06,
+          "gain": 0.72
+        },
+        {
+          "type": "triangle",
+          "from": 645,
+          "to": 403,
+          "duration": 0.173,
+          "attack": 0.002,
+          "decay": 0.034,
+          "gain": 0.31
+        },
+        {
+          "type": "sine",
+          "from": 1298,
+          "to": 866,
+          "duration": 0.106,
+          "attack": 0.001,
+          "decay": 0.02,
+          "gain": 0.21
+        },
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 3900,
+          "to": 770,
+          "at": 0.013,
+          "q": 1.4,
+          "duration": 0.18,
+          "attack": 0.016,
+          "decay": 0.044,
+          "gain": 0.62
+        }
+      ],
       "punch": [
         {
           "type": "sine",

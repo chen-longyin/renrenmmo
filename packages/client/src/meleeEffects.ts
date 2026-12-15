@@ -172,7 +172,7 @@ interface Contact {
   onImpact?: () => void;
 }
 
-const burstSize: Record<WeaponKind, number> = { hammer: 1.2, axe: 1.04, blade: 0.94, pistol: 0.65, staff: 0.8 };
+const burstSize: Record<WeaponKind, number> = { bow: .7, hammer: 1.2, axe: 1.04, blade: 0.94, pistol: 0.65, staff: 0.8 };
 
 /** 每个命中都触发受击反馈，多人近战的碎光只占用最近十六个网格。 */
 export class HitSparks {

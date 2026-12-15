@@ -69,7 +69,7 @@ describe('持械动作包', () => {
   it('兼容旧档，已穿盾时保留单手姿势，卸盾后切换双手动作', () => {
     expect(motionStyle({ mainHand: 'mage_staff_1' })).toBe('staff');
     expect(motionStyle({ mainHand: 'mage_pistol_7' })).toBeUndefined();
-    expect(motionStyle({ mainHand: 'axe_2' })).toBeUndefined();
+    expect(motionStyle({ mainHand: 'axe_2' })).toBe('two-hand');
     expect(motionStyle({ mainHand: 'dragon_hammer', offHand: 'shield_1' })).toBeUndefined();
     expect(motionStyle({ mainHand: 'dragon_hammer' })).toBe('two-hand');
   });

@@ -29,7 +29,7 @@ console.table([
 ]);
 console.log('标准路线实际计入经验', Object.fromEntries(Object.entries(base.xp).map(([k, v]) => [k, v / XP_SCALE])));
 
-const routes: Route[] = ['blade', 'mage_pistol', 'mage_staff'];
+const routes: Route[] = ['blade', 'knight_blade', 'mage_pistol', 'mage_staff', 'bow'];
 console.log('整套对照，假定达到等级即换齐，脱战恢复与赶路并行。');
 const costs = (route: Route, budget?: number) => {
   const r = routeEconomy(route, budget);
@@ -73,7 +73,7 @@ function drops(classId: CharacterClass) {
         if (weapon) owned.add(weapon);
       }
     }
-    const path = MERIT_OFFERS.filter(o => o.id.startsWith(classId === 'mage' ? 'mage_staff_' : 'blade_'));
+    const path = MERIT_OFFERS.filter(o => o.id.startsWith(classId === 'mage' ? 'mage_staff_' : classId === 'archer' ? 'bow_' : classId === 'knight' ? 'knight_blade_' : 'blade_'));
     for (const offer of path) {
       if (owned.has(offer.items[0].item)) main++;
       else missing += offer.cost;
@@ -83,6 +83,6 @@ function drops(classId: CharacterClass) {
     自然获得指定主手档数: main / runs, 补齐功勋: missing / runs };
 }
 console.log('固定种子，100 次单人路线，保留首件，指定主手为二至七阶剑或法杖，未计宝箱和首领装备。');
-console.table([drops('adventurer'), drops('mage')]);
+console.table([drops('adventurer'), drops('knight'), drops('mage'), drops('archer')]);
 console.log('逐件换装，每职业路线 100 次。五阶、六阶为达到 25、30 级时集齐的次数，缺套占比为 20 级起未穿齐当阶套装的战斗百分比。');
 console.table(routes.map(route => fieldSummary(route)));

@@ -197,7 +197,7 @@ describe('新战技的权威规则', () => {
   });
   it('低等级不能提前解锁战技', () => {
     const locked = setup(); locked.p.level = 1;
-    for (const skill of ['chargedStrike', 'guard', 'armorBreak', 'repel', 'battleFury'] as const)
+    for (const skill of ['whirlwind', 'guard', 'armorBreak', 'repel', 'battleFury'] as const)
       expect(locked.world.useSkill(locked.id, skill, 0)).toBe(false);
     expect(locked.p.skillCooldowns).toEqual({});
   });

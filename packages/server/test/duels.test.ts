@@ -170,7 +170,7 @@ describe('同阵营单挑', () => {
     expect(s.world.useSkill(s.a.id, 'repel', 200)).toBe(true);
     expect(endState(s.states())).toMatchObject({ result: 'win' });
     expect(s.b.p.motion).toBeUndefined(); expect(s.b.p.brokenArmorUntil).toBeUndefined();
-    expect(s.world.getPlayer(s.a.id)?.items.battle_sigil).toBe(18);
+    expect(s.world.getPlayer(s.a.id)?.items.battle_sigil).toBe(20);
     expect(s.a.p.skillCooldowns.repel).toBe(200 + SKILLS.repel.cooldownMs);
   });
 

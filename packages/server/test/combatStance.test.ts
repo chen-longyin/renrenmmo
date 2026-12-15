@@ -4,11 +4,11 @@ import type { Equipment, Faction, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
 
 function join(world: World, characterId: number, equipment: Equipment = { mainHand: 'axe_3' },
-  faction: Faction = 'stonewatch', hp = 100) {
+  faction: Faction = 'stonewatch', hp = 100, level = 30) {
   const messages: ServerMsg[] = [];
   const conn = { send: (msg: ServerMsg) => messages.push(msg) };
   const id = world.join('战士' + characterId, conn, 0, { x: 80 + characterId * .5, z: 80 }, hp, { battle_sigil: 3 }, null,
-    { characterId, faction, appearance: defaultAppearance('male'), equipment, xp: totalXpForLevel(30) });
+    { characterId, faction, appearance: defaultAppearance('male'), equipment, xp: totalXpForLevel(level) });
   return { id, messages };
 }
 
@@ -50,15 +50,17 @@ describe('双手斧交战握姿', () => {
     }
   });
 
-  it('成功嘲讽才切换，换下再装备双手斧保留原期限，脱战回血计时独立', () => {
+  it('战士不能嘲讽，命中后切换，换下再装备双手斧保留原期限，脱战回血计时独立', () => {
     const world = new World(emptyMap(256), () => .5);
     const a = join(world, 1);
-    const m = world.spawnMonster(86, 80);
+    const m = world.spawnMonster(81.5, 80);
     expect(world.useSkill(a.id, 'taunt', 900)).toBe(false);
     expect(changes(a.messages, a.id)).toEqual([]);
-    world.setTarget(a.id, m, 1, false, true);
-    expect(world.useSkill(a.id, 'taunt', 1000)).toBe(true);
-    expect(world['players'].get(a.id)!.lastCombatAt).toBe(0);
+    world.setTarget(a.id, m);
+    world.tick(1000);
+    world.setTarget(a.id,0);
+    world['monstersById'].get(m)!.dead=true;
+    expect(world['players'].get(a.id)!.lastCombatAt).toBe(1000);
     expect(world.unequip(a.id)).toBe(true);
     expect(world.equip(a.id, 'axe_3')).toBe(true);
     expect(changes(a.messages, a.id)).toEqual([true, false, true]);
@@ -84,7 +86,7 @@ describe('双手斧交战握姿', () => {
     const a = join(world, 1, {
       mainHand: 'axe_3', head: 'windstalker_head', chest: 'windstalker_chest',
       hands: 'windstalker_hands', legs: 'windstalker_legs', feet: 'windstalker_feet',
-    }, 'stonewatch', 1);
+    }, 'stonewatch', 1, 20); // 25 级后嗜血会在反伤前回血。
     const b = world.join('反甲战士', { send() {} }, 0, { x: 81, z: 80 }, undefined, {}, null, {
       characterId: 2, faction: 'tidebound', appearance: defaultAppearance('female'), xp: totalXpForLevel(30),
       equipment: { chest: 'plate_chest_4' }, equipmentAffixes: { chest: [{ kind: 'thorns', tier: 3 }] },
@@ -103,15 +105,17 @@ describe('双手斧交战握姿', () => {
     expect(changes(a.messages, a.id)).toEqual([]);
   });
 
-  it('双手锤、低阶斧与旧档斧盾均不广播持斧姿势', () => {
+  it('战士不能嘲讽，低阶斧在实战切换握姿，锤和旧档斧盾不切换', () => {
     const world = new World(emptyMap(256), () => .5);
-    const m = world.spawnMonster(81, 80);
+    const m = world.spawnMonster(81, 80, 'demon', 30);
     for (const [i, gear] of ([{ mainHand: 'hammer_3' }, { mainHand: 'axe_2' },
       { mainHand: 'axe_3', offHand: 'shield_1' }] as const).entries()) {
       const a = join(world, i + 1, gear);
       world.setTarget(a.id, m, 1, false, true);
-      expect(world.useSkill(a.id, 'taunt', 1000)).toBe(true);
+      expect(world.useSkill(a.id, 'taunt', 1000)).toBe(false);
       expect(changes(a.messages, a.id)).toEqual([]);
+      world.attackInput(a.id, true, 1100);
+      expect(changes(a.messages, a.id)).toEqual(gear.mainHand === 'axe_2' ? [true] : []);
     }
   });
 });

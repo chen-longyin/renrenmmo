@@ -19,6 +19,7 @@ export class CharacterPreview {
   private studio: PreviewStudio | null = null;
   private view: EntityView | null = null;
   private viewName = '';
+  private viewClass?: import('@mmo/shared').CharacterClass;
   private request = 0;
   private gear: Equipment = {};
   private yaw = -0.37;
@@ -61,7 +62,7 @@ export class CharacterPreview {
     this.scene.add(this.stage, base);
   }
 
-  show(name: string, appearance: Appearance, assets: CharacterAssets, items: ItemAssets): void {
+  show(name: string, appearance: Appearance, assets: CharacterAssets, items: ItemAssets, classId?: import('@mmo/shared').CharacterClass): void {
     if (!this.renderer) {
       try {
         const renderer = createGameRenderer(true);
@@ -82,7 +83,7 @@ export class CharacterPreview {
     }
     const request = ++this.request;
     const current = this.view?.characterAppearance;
-    if (this.view && this.viewName === name && current?.model === appearance.model &&
+    if (this.view && this.viewName === name && this.viewClass === classId && current?.model === appearance.model &&
       current.body === appearance.body && current.hair === appearance.hair) {
       this.view.setAppearance(appearance);
       this.status.textContent = '';
@@ -98,8 +99,9 @@ export class CharacterPreview {
       this.view?.dispose();
       this.studio ??= new PreviewStudio(this.renderer, this.scene);
       this.viewName = name;
+      this.viewClass = classId;
       this.view = new EntityView(
-        { id: 0, kind: 'player', name, hp: 1, maxHp: 1, appearance },
+        { id: 0, kind: 'player', name, hp: 1, maxHp: 1, appearance, classId },
         true,
         assets,
         items,
@@ -109,6 +111,12 @@ export class CharacterPreview {
       this.stage.add(this.view.root);
       this.status.textContent = '';
     });
+  }
+
+  demonstrate(skill: import('@mmo/shared').SkillId): void {
+    if (!this.view) return;
+    if (skill === 'fireBolt' || skill === 'starfall') this.view.releaseSpell(skill, 0, 2);
+    else this.view.performTechnique(skill, 0, 2);
   }
 
   setEquipment(gear: Equipment): void {
@@ -134,7 +142,7 @@ export class CharacterPreview {
     if (!this.renderer || !w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.position.set(0, 1.35, Math.max(4.28, 2.2 / this.camera.aspect));
+    this.camera.position.set(0, 1.35, Math.max(4.28, (this.surface.closest('#character-creation') ? 4.35 : 2.2) / this.camera.aspect));
     this.camera.lookAt(0, 0.92, 0);
     this.camera.updateProjectionMatrix();
   }

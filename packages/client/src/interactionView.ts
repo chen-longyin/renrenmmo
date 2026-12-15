@@ -9,7 +9,7 @@ import { buildPropBatches, disposePropBatch } from './propBatches';
 import type { Decoration } from './propBatches';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, enhanceCost, prepareEnhance } from '@mmo/shared';
+import { CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
 import type {
   Affix,
   Bag,
@@ -402,7 +402,7 @@ export class InteractionView {
     this.notice.hidden = true;
     this.noticeUntil = 0;
     this.hud.setExternalPanel(true);
-    this.forgePanel.show();
+    this.forgePanel.show(this.hud.characterClass);
   }
   private syncForge(): void {
     this.forgePanel.activity(this.forgePhase, !!this.state || !this.forgeEligible);
@@ -410,6 +410,10 @@ export class InteractionView {
   }
   private enhance(index: number, item: ItemId, target: number): void {
     if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.attempt || this.state) return;
+    if (!canEquipClass(this.hud.characterClass, item)) {
+      this.forgePanel.feedback(ENHANCE_ERRORS.item, false);
+      return;
+    }
     const result = prepareEnhance(this.bag, index, item, target, () => .5);
     if (typeof result === 'string') {
       this.forgePanel.feedback(ENHANCE_ERRORS[result], false);

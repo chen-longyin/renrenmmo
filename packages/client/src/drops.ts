@@ -92,9 +92,7 @@ function itemLook(id: ItemId): ItemLook {
   const original = ITEM_LOOKS[id];
   if (original) return original;
   const def = ITEMS[id];
-  const held = def.weapon?.kind === 'blade' ? { grip: 0, scale: 1 } :
-    def.weapon?.kind === 'axe' ? { grip: 0, scale: 1 } :
-      def.weapon?.kind === 'hammer' || def.weapon?.kind === 'pistol' || def.weapon?.kind === 'staff' ? { grip: 0, scale: 1 } : undefined;
+  const held = def.weapon ? { grip: 0, scale: 1 } : undefined;
   return { scale: def.weapon ? 1.2 : def.slot === 'chest' || def.slot === 'offHand' ? 1.6 : 2.8,
     tint: equipmentTint(id), color: { common: COMMON_GLOW, fine: FINE_GLOW, rare: RARE_GLOW, legendary: 0xffaf42 }[def.quality],
     tilt: def.weapon ? 0.94 : 0.16, held };
@@ -129,6 +127,10 @@ const loader = new GLTFLoader();
 const loads = new WeakMap<ItemAssets, Map<ItemId, Promise<ItemModel | null>>>();
 const wearers = new WeakMap<ItemAssets, ModelSubscriptions<ItemId, ItemModel>>();
 const fileLoads = new Map<string, Promise<THREE.Object3D>>();
+
+export async function loadQuiver(): Promise<THREE.Object3D> {
+  return (await loadFile('quiver.glb')).clone(true);
+}
 
 function loadFile(file: string): Promise<THREE.Object3D> {
   let pending = fileLoads.get(file);
@@ -266,7 +268,7 @@ let heldFallbackGeometry: THREE.BoxGeometry | undefined;
 export function createHeldWeapon(item: ItemId, assets: ItemAssets): THREE.Object3D {
   const held = assets[item]?.held;
   if (held) return held.object.clone();
-  if (ITEMS[item].weapon?.kind === 'pistol' || ITEMS[item].quality === 'legendary') return new THREE.Group();
+  if (ITEMS[item].weapon?.kind === 'bow' || ITEMS[item].weapon?.kind === 'pistol' || ITEMS[item].quality === 'legendary') return new THREE.Group();
   heldFallbackGeometry ??= new THREE.BoxGeometry(0.07, 0.95, 0.025).translate(0, 0.38, 0);
   const mesh = new THREE.Mesh(heldFallbackGeometry, fallbackMaterial(item));
   mesh.castShadow = true;

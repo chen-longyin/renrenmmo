@@ -13,6 +13,7 @@
   "armor": {
     "cloth": { "style": "wizard", "headStyle": "ranger", "chestParts": [["chest"], ["chest"]], "tints": [[0.70, 0.82, 1.15], [0.85, 0.65, 1.20]] },
     "leather": { "style": "ranger", "headStyle": "ranger", "chestParts": [["chest"], ["chest", "shoulders"]], "tints": [[1.05, 0.72, 0.40], [0.62, 0.95, 0.62]] },
+    "mail": { "style": "mail", "headStyle": "mail", "chestParts": [["chest"], ["chest", "shoulders"]], "tints": [[0.90, 0.95, 1.01], [1.04, 0.93, 0.84]] },
     "plate": { "style": "knight", "headStyle": "knight", "chestParts": [["chest", "shoulders_round"], ["chest", "shoulders_spike"]], "tints": [[0.95, 1.05, 1.15], [1.20, 0.95, 0.50]] }
   }
 }

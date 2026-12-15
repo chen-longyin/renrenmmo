@@ -116,7 +116,8 @@ export class Hud {
   setMana(mana: number, max: number): void {
     this.mana = mana; this.maxMana = max; this.manaBar.hidden = max <= 0; this.player.element.classList.toggle('mage-unit', max > 0);
     this.manaFill.style.width = `${max ? mana / max * 100 : 0}%`;
-    this.manaText.textContent = `法力 ${Number(mana.toFixed(2))} / ${max}`;
+    this.manaFill.style.backgroundColor = this.classId === 'archer' ? '#57b688' : '';
+    this.manaText.textContent = `${this.classId === 'archer' ? '专注' : '法力'} ${Number(mana.toFixed(2))} / ${max}`;
     this.manaBar.setAttribute('aria-label', this.manaText.textContent);
     this.updateCooldown(performance.now());
   }
@@ -125,7 +126,7 @@ export class Hud {
     const cast = this.mageCast; if (!cast) return;
     const left = Math.max(0, cast.until - now);
     this.castFill.style.width = `${Math.min(100, Math.max(0, (now - cast.start) / (cast.until - cast.start) * 100))}%`;
-    this.castText.textContent = `奥术爆破 · ${(left / 1000).toFixed(1)}秒`;
+    this.castText.textContent = `${cast.skill === 'starfall' ? '星辰陨落' : '奥术爆破'} · ${(left / 1000).toFixed(1)}秒`;
   }
   readonly duel: DuelPanel;
   onDuel: ((msg: DuelRequest) => boolean) | null = null;
@@ -545,7 +546,9 @@ export class Hud {
   private setLevel(level: number): void {
     const changed = this.level !== level;
     this.level = level;
-    this.itemTooltip.setLevel(level);
+    this.itemTooltip.setPlayer(level, this.classId);
+    // 背包和等级可能先于本人入场到达，同等级换角色也需要按职业重算。
+    this.updateWeaponPower();
     if (changed) {
       this.bag.setLevel(level);
       this.updateIdleWeapon();
@@ -560,7 +563,6 @@ export class Hud {
     const current = Math.max(0, xp - base);
     this.xpFill.style.width = `${needed ? Math.min(100, Math.round(current / needed * 100)) : 100}%`;
     this.xpText.textContent = needed ? `Lv.${level} · ${current}/${needed}` : `Lv.${level} · 满级`;
-    this.weaponPower.textContent = `攻击力 ${levelDamage(attackDamage(this.equipmentWeapon(), this.currentEnhances.mainHand ?? 0), level)}`;
     this.updateCooldown(performance.now());
   }
 
@@ -622,7 +624,9 @@ export class Hud {
 
   setCharacter(name: string, profile: CharacterProfile, assets: CharacterAssets, items: ItemAssets): void {
     this.classId = profile.classId ?? 'adventurer';
-    if (this.classId !== 'mage') this.setMana(0, 0);
+    // 资源消息可能先于形象加载抵达，按本次职业刷新已经收到的数值、标签及颜色。
+    if (this.classId === 'mage' || this.classId === 'archer') this.setMana(this.mana, this.maxMana);
+    else this.setMana(0, 0);
     this.actionBar.setCharacter(name, this.classId);
     this.bag.setCharacter(name, profile, assets, items);
     this.menu.setCharacter(name, profile);
@@ -647,7 +651,7 @@ export class Hud {
     this.currentItems = items;
     this.weaponIcon.replaceChildren(weapon ? itemIcon(weapon) : uiIcon('fist'));
     this.weaponName.textContent = weapon ? `${ITEMS[weapon].name}${enhances.mainHand ? ` +${enhances.mainHand}` : ''}` : '空手';
-    this.weaponPower.textContent = `攻击力 ${levelDamage(attackDamage(weapon, enhances.mainHand ?? 0), this.level)}`;
+    this.updateWeaponPower();
     this.setWeaponState(weapon, 0);
     this.itemTooltip.setEquipment(gear, affixes, enhances);
     this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances);
@@ -852,8 +856,9 @@ export class Hud {
   get editingActions(): boolean { return this.actionBar.editor.open || !!this.mouseSkills?.editor.open; }
   mouseAction(slot: MouseSlot): MouseAction { return this.mouseSkills.actionAt(slot); }
 
-  private equipmentWeapon(): ItemId | null {
-    return this.currentWeapon;
+  private updateWeaponPower(): void {
+    const damage = attackDamage(this.currentWeapon, this.currentEnhances.mainHand, this.classId);
+    this.weaponPower.textContent = `攻击力 ${levelDamage(damage, this.level)}`;
   }
 
   setBanner(text: string | null, kind: 'notice' | 'death' = 'notice'): void {

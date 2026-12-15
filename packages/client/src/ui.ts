@@ -1,11 +1,11 @@
-import { ITEMS, ITEM_IDS, isTwoHandedMelee, attackDamage, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
+import { CLASS_NAMES, ITEMS, ITEM_IDS, isTwoHanded, attackDamage, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
 import type { Faction, ItemId } from '@mmo/shared';
 import { equipmentArt } from './equipmentModels';
 import { weaponEnchantment } from './enchantments';
 import stonewatch from './assets/stonewatch.svg';
 import tidebound from './assets/tidebound.svg';
 
-type UiIcon = ItemId
+type UiIcon = ItemId | import('@mmo/shared').SkillId
   | 'fire-bolt' | 'frost-spell' | 'arcane-shield' | 'arcane-burst'
   | 'charged-strike' | 'guard' | 'battle-fury' | 'dodge' | 'armor-break' | 'repel' | 'target' | 'jump'
   | 'head' | 'chest' | 'hands' | 'mainHand' | 'offHand' | 'legs' | 'feet'
@@ -50,7 +50,7 @@ const QUATERNIUS_WEAPON_ITEMS: readonly ItemId[] = [
   'shield_1', 'shield_2', 'shield_3',
   'blade_6', 'axe_6', 'hammer_6', 'blade_7', 'axe_7', 'hammer_7', 'shield_4', 'shield_5',
 ];
-const QUATERNIUS_OUTFIT_ITEMS = ITEM_IDS.filter((id) => ITEMS[id].material && !ITEMS[id].craftLevel && ITEMS[id].quality !== 'legendary');
+const QUATERNIUS_OUTFIT_ITEMS = ITEM_IDS.filter((id) => ITEMS[id].material && ITEMS[id].material !== 'mail' && !ITEMS[id].craftLevel && ITEMS[id].quality !== 'legendary');
 const ADVANCED_OUTFIT_ICON: Partial<Record<ItemId, ItemId>> = {
   cloth_hands_3: 'cloth_hands_2', leather_feet_3: 'leather_feet_2', plate_head_3: 'plate_head_2',
   cloth_chest_4: 'cloth_chest_2', leather_chest_4: 'leather_chest_2', plate_chest_4: 'plate_chest_2',
@@ -82,7 +82,7 @@ export function itemIcon(item: ItemId): HTMLElement {
     icon.append(art);
     return icon;
   }
-  if (source.startsWith('mage_staff_')) {
+  if (source.startsWith('mage_staff_') || source.startsWith('bow_') || source.startsWith('mail_')) {
     const art = document.createElement('img');
     art.className = 'quaternius-pistol-art';
     art.src = `${import.meta.env.BASE_URL}ui/${source}.webp`;
@@ -138,7 +138,8 @@ export function itemNote(item: ItemId, enhance = 0): string {
   const focus = def.staffWeapon ?? def.mageWeapon;
   const enchantment = weaponEnchantment(item);
   return [
-    isTwoHandedMelee(def) ? '双手 · 不能搭配盾牌' : def.weapon?.kind === 'axe' || def.weapon?.kind === 'hammer' ? '单手' : '',
+    def.classOnly && CLASS_NAMES[def.classOnly],
+    isTwoHanded(def) ? '双手 · 不能搭配盾牌' : def.weapon ? '单手' : '',
     def.weapon && `攻击力 +${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}`,
     focus && `法伤 +${Number(((focus.spellPower + bonus.spellPower) * 100).toFixed(1))}%`,
     enchantment && `附魔 · ${enchantment.name}`,
