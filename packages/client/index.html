@@ -82,13 +82,22 @@
             </div>
             <div id="audio-levels" role="group" aria-label="音量调节"></div>
             <div class="menu-camera" role="group" aria-labelledby="menu-camera-label">
-              <span id="menu-camera-label">镜头</span>
+              <div class="menu-camera-heading">
+                <span id="menu-camera-label">镜头</span>
+                <span id="camera-pitch"></span>
+                <output id="camera-distance" for="camera-zoom"></output>
+              </div>
               <div class="menu-camera-actions">
                 <button type="button" id="camera-left" class="menu-action">左转</button>
                 <button type="button" id="camera-right" class="menu-action">右转</button>
                 <button type="button" id="camera-up" class="menu-action">抬高</button>
                 <button type="button" id="camera-down" class="menu-action">降低</button>
                 <button type="button" id="camera-reset" class="menu-action">回正</button>
+              </div>
+              <div class="menu-camera-zoom">
+                <button type="button" id="camera-near" class="menu-action">拉近</button>
+                <input type="range" id="camera-zoom" step="any" aria-label="镜头距离" />
+                <button type="button" id="camera-far" class="menu-action">拉远</button>
               </div>
             </div>
           </div>
@@ -258,7 +267,7 @@
               <dt>战斗</dt>
               <dd>电脑按 Tab 可选中最近的可攻击目标。默认 WASD 模式下，鼠标左键和右键各有一个战斗槽位，默认都是普通攻击；点击敌人先选中再出手，按住可连续攻击，目标远时需自己跑近。可在动作栏给鼠标键改绑技能；点击空地只释放动作，不会移动或取消目标。切换到鼠标走位模式后，右键点击敌人会追击并自动攻击，左键可手动攻击，右键点地面会取消目标并移动。没有目标时普通攻击可朝点击方向空挥或空射，村外空射消耗弹药但不造成伤害。手枪移动射击伤害降低 20%，移动中仍可换弹。站定且没有手动目标时，会主动攻击射程内无遮挡的怪物，可在系统设置中关闭。按 Esc 可取消目标；手机点地面也可取消，点目标会追击并自动出手。本村只庇护本阵营，守方可攻击村内入侵者并保持保护，但不能从本村攻击村外玩家；入侵敌方村庄不会获得保护。</dd>
               <dt>镜头</dt>
-              <dd>电脑版按住中键，或按住 Alt 再用右键拖动，可左右旋转 360° 并上下调整俯角；双击中键或快速按两下 Alt 可平滑回正。滚轮或双指捏合调远近，系统设置也可调整镜头。</dd>
+              <dd>电脑版按住中键，或按住 Alt 再用右键拖动，可左右旋转 360° 并上下调整俯角。双击中键或快速按两下 Alt 平滑回正，恢复 45° 俯角并保留远近。滚轮、双指或「系统设置」里的镜头滑条可调节距离，点「拉近」「拉远」每次调整 2 米。</dd>
               <dt>背包与聊天</dt>
               <dd>数字键 1–0 使用十格快捷栏，B 打开背包，M 打开世界地图，点击动作栏的「音效」切换全部声音。拖动快捷格可换位，恢复用品可从背包拖到快捷栏；右键快捷格或点「快捷栏」设置技能和用品，触屏也可在背包详情中选「放入快捷栏」。鼠标悬停物品查看属性，右键打开快捷操作；背包拖动整格换位，触屏用「调整位置」。按 Enter 或点「聊天」输入，回车发送，空行回车收起，Esc 保留草稿返回游戏。附近发言显示头顶气泡，点玩家名字或目标头像可跨阵营私聊；「系统」频道只读，可单独回看公告。</dd>
             </dl>

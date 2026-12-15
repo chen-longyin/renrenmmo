@@ -467,7 +467,7 @@ export class Hud {
   }
 
   setCamera(camera: CameraRig | null): void {
-    this.menu.camera = camera;
+    this.menu.setCamera(camera);
   }
 
   show(): void {

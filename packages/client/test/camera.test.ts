@@ -228,6 +228,66 @@ describe('CameraRig', () => {
     expect(distanceOf(rig)).toBeCloseTo(before);
   });
 
+  it('设置按米调整缩放终点，连续点按、滚轮与回正保留同一份距离', () => {
+    const rig = new CameraRig(dom, 16 / 9, 44);
+    expect(rig.pitchDegrees).toBe(45);
+    expect(rig.zoomRange).toEqual({ min: 16, max: 60, value: 44 });
+    rig.zoomTo(rig.zoomRange.value - 2);
+    rig.zoomTo(rig.zoomRange.value - 2);
+    expect(rig.zoomRange.value).toBeCloseTo(40);
+    expect(distanceOf(rig)).toBeCloseTo(44);
+    rig.update(0, 0, .02);
+    expect(distanceOf(rig)).toBeGreaterThan(40);
+    expect(distanceOf(rig)).toBeLessThan(44);
+    rig.zoomBy(1.25);
+    rig.rotateBy(15, 5);
+    rig.resetAngles();
+    expect(rig.pitchDegrees).toBe(45);
+    expect(rig.zoomRange.value).toBeCloseTo(50);
+    settle(rig);
+    expect(distanceOf(rig)).toBeCloseTo(50);
+  });
+
+  it.each([16 / 9, 390 / 844])('画幅 %f 的距离控件按实际可见范围限幅，压低俯角后仍能拉近', aspect => {
+    const rig = new CameraRig(dom, aspect);
+    rig.zoomTo(1000);
+    const far = rig.zoomRange.max;
+    expect(far).toBeCloseTo(aspect < 1 ? 88 : 60);
+    rig.rotateBy(0, -15);
+    const limit = rig.zoomRange.max;
+    expect(limit).toBeLessThan(far);
+    expect(rig.zoomRange.value).toBeCloseTo(limit);
+    rig.zoomTo(limit + 2);
+    rig.resetAngles();
+    expect(rig.zoomRange.value).toBeCloseTo(far);
+    rig.rotateBy(0, -15);
+    rig.zoomTo(rig.zoomRange.value - 2);
+    settle(rig);
+    expect(distanceOf(rig)).toBeCloseTo(limit - 2);
+    rig.zoomTo(0);
+    rig.zoomTo(NaN);
+    rig.zoomTo(Infinity);
+    settle(rig);
+    expect(distanceOf(rig)).toBeCloseTo(16 * rig.viewScale);
+    expect(rig.zoomRange.value).toBeCloseTo(rig.zoomRange.min);
+  });
+
+  it('转屏和平滑回正会刷新设置，单纯跟随角色时不刷新', () => {
+    const rig = new CameraRig(dom, 16 / 9);
+    const updates: number[] = [];
+    rig.onViewChange = () => updates.push(rig.zoomRange.value);
+    rig.resize(390 / 844);
+    expect(updates.at(-1)).toBeCloseTo(34 * rig.viewScale);
+    rig.rotateBy(0, -15);
+    expect(updates.at(-1)).toBeCloseTo(rig.zoomRange.max);
+    rig.smoothResetAngles();
+    rig.update(0, 0, .5);
+    expect(updates.at(-1)).toBeCloseTo(34 * rig.viewScale);
+    const previous = updates.length;
+    rig.update(3, 8, .1);
+    expect(updates).toHaveLength(previous);
+  });
+
   it('竖屏时能拉到的最远距离比“横屏最远 × 竖屏倍数”近，免得看到视野外面', () => {
     const wide = new CameraRig(dom, 16 / 9);
     wide.zoomBy(1000);
@@ -275,17 +335,46 @@ describe('CameraRig', () => {
     expect(distanceOf(rig)).toBeCloseTo(limit * 0.9);
   });
 
-  it('横屏时拉到最远再转成竖屏，会收回到竖屏允许的最远处', () => {
+  it('横屏拉到最远再转竖屏，从转屏首帧起就不超过 88 米', () => {
     const rig = new CameraRig(dom, 16 / 9);
     rig.zoomBy(1000);
     settle(rig);
     rig.resize(390 / 844);
+    expect(rig.zoomRange.value).toBeCloseTo(88);
+    expect(rig.camera.position.length()).toBeCloseTo(88);
     settle(rig);
     expect(distanceOf(rig)).toBeCloseTo(88);
     // 之后还能正常拉近。
     rig.zoomBy(0.5);
     settle(rig);
     expect(distanceOf(rig)).toBeCloseTo(44);
+  });
+
+  it('拉近途中转为竖屏，镜头从新上限平滑移向原定距离', () => {
+    const rig = new CameraRig(dom, 844 / 390, 60);
+    rig.zoomTo(34);
+    rig.update(0, 0, .02);
+    rig.resize(390 / 844);
+    const target = 34 * rig.viewScale;
+    expect(rig.zoomRange.value).toBeCloseTo(target);
+    let previous = rig.camera.position.length();
+    expect(previous).toBeCloseTo(88);
+    for (let frame = 0; frame < 60; frame++) {
+      rig.update(0, 0, 1 / 60);
+      const current = rig.camera.position.length();
+      expect(current).toBeLessThan(previous);
+      expect(current).toBeGreaterThan(target);
+      previous = current;
+    }
+    settle(rig);
+    expect(distanceOf(rig)).toBeCloseTo(target);
+  });
+
+  it('极窄画幅下最小距离乘以竖屏补偿也不超过 88 米', () => {
+    const rig = new CameraRig(dom, 1);
+    rig.resize(1 / 8);
+    expect(rig.zoomRange).toEqual({ min: 88, max: 88, value: 88 });
+    expect(rig.camera.position.length()).toBeCloseTo(88);
   });
 
   it('拉近和拉远都有限度，不正常的倍数不起作用', () => {

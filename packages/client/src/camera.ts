@@ -34,7 +34,8 @@ const MAX_VIEW_DISTANCE = 88;
 
 /** 这个宽高比下，镜头要比正常远多少倍。 */
 export function narrowScreenScale(aspect: number): number {
-  return aspect > 0 ? Math.max(1, MIN_ASPECT / aspect) : 1;
+  // 转屏时画幅可能短暂变得极窄，最近一档也不能被放大到视野上限之外。
+  return aspect > 0 ? THREE.MathUtils.clamp(MIN_ASPECT / aspect, 1, MAX_VIEW_DISTANCE / MIN_DISTANCE) : 1;
 }
 
 /**
@@ -43,6 +44,8 @@ export function narrowScreenScale(aspect: number): number {
  */
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
+  /** 仅通知视角、缩放或画幅变化，跟随角色移动不触发。 */
+  onViewChange?: () => void;
   /** 屏幕上方在世界里的方向，供头顶标签留出间距。 */
   readonly screenUp = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
@@ -84,6 +87,27 @@ export class CameraRig {
     return this.yaw;
   }
 
+  get pitchDegrees(): number {
+    return this.pitch;
+  }
+
+  /** 设置面板以米显示平滑缩放的终点，包含窄屏补偿和当前俯角的可见范围。 */
+  get zoomRange() {
+    const limit = Math.min(this.maxDistance(), this.pitchDistanceLimit());
+    return {
+      min: MIN_DISTANCE * this.scale,
+      max: limit * this.scale,
+      value: Math.min(this.targetDistance, limit) * this.scale,
+    };
+  }
+
+  /** 从当前可见的目标距离调整，避免低俯角下先消耗被临时限制的远近。 */
+  zoomTo(metres: number): void {
+    if (!Number.isFinite(metres)) return;
+    const { min, max, value } = this.zoomRange;
+    this.zoomBy(THREE.MathUtils.clamp(metres, min, max) / value);
+  }
+
   /** 角度以度为单位。水平角只保留圈内的位置，避免连续旋转时数值一直增大。 */
   rotateBy(yawDegrees: number, pitchDegrees: number): void {
     if (!Number.isFinite(yawDegrees) || !Number.isFinite(pitchDegrees)) return;
@@ -91,6 +115,7 @@ export class CameraRig {
     this.yaw = THREE.MathUtils.euclideanModulo(this.yaw + yawDegrees, 360);
     this.pitch = THREE.MathUtils.clamp(this.pitch + pitchDegrees, MIN_PITCH, MAX_PITCH);
     this.apply();
+    this.onViewChange?.();
   }
 
   resetAngles(): void {
@@ -98,6 +123,7 @@ export class CameraRig {
     this.yaw = DEFAULT_YAW;
     this.pitch = DEFAULT_PITCH;
     this.apply();
+    this.onViewChange?.();
   }
 
   /** 沿水平最短方向缓入缓出地回正。玩家再次旋转时会立即接管镜头。 */
@@ -117,6 +143,7 @@ export class CameraRig {
       this.targetDistance = Math.min(this.targetDistance, limit);
     }
     this.targetDistance = THREE.MathUtils.clamp(this.targetDistance * factor, MIN_DISTANCE, this.maxDistance());
+    this.onViewChange?.();
   }
 
   /** 玩家最远能调到多远。竖屏时实际距离要乘上 scale，所以能调的范围相应地小一些。 */
@@ -170,15 +197,19 @@ export class CameraRig {
       this.pitch = DEFAULT_PITCH;
       this.angleReset = null;
     }
+    this.onViewChange?.();
   }
 
   resize(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.scale = narrowScreenScale(aspect);
-    // 横屏时拉得很远、再转成竖屏：收回到竖屏允许的最远处。
-    this.targetDistance = Math.min(this.targetDistance, this.maxDistance());
+    // 新画幅从首帧起生效，分别限制当前距离与缩放终点，保留范围内的平滑过渡。
+    const limit = this.maxDistance();
+    this.distance = Math.min(this.distance, limit);
+    this.targetDistance = Math.min(this.targetDistance, limit);
     this.apply();
+    this.onViewChange?.();
   }
 
   private apply(): void {

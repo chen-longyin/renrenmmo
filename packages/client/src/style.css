@@ -2044,11 +2044,18 @@ button.bag-cell { cursor: pointer; }
 .menu-toggle, .menu-volume { display: flex; align-items: center; gap: 12px; min-height: 39px; font-size: 14px; }
 .menu-toggle { justify-content: space-between; cursor: pointer; }
 .menu-toggle input { width: 21px; height: 21px; margin: 0; accent-color: #c5a56a; cursor: pointer; }
-.menu-volume input { flex: 1; min-width: 0; accent-color: #d4b476; cursor: pointer; }
+.menu-volume input { flex: 1; }
 .menu-volume output { flex: 0 0 4.6ch; color: #ebd19d; text-align: right; font-variant-numeric: tabular-nums; }
-.menu-camera { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 8px 0; font-size: 14px; }
-.menu-camera-actions { display: grid; flex: 1 1 205px; grid-template-columns: repeat(5, 1fr); gap: 3px; }
-.menu-camera-actions .menu-action { padding-inline: 2px; }
+.menu-camera { display: grid; gap: 6px; padding: 9px 0; }
+.menu-camera-heading {
+  display: flex; align-items: baseline; gap: 12px;
+  color: #ebd19d; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#menu-camera-label { margin-right: auto; color: var(--cream); font-size: 14px; }
+.menu-camera-actions, .menu-camera-zoom { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+.menu-camera .menu-action { padding-inline: 2px; touch-action: manipulation; }
+.menu-camera-zoom { align-items: center; }
+#camera-zoom { grid-column: span 3; width: auto; justify-self: stretch; margin-inline: 6px; }
 .menu-pref fieldset { position: relative; margin: 0; padding: 8px 0; min-width: 0; border: 0; }
 .menu-pref fieldset legend { float: left; display: flex; align-items: center; height: 32px; font-size: 14px; }
 .menu-segments { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; width: 66%; margin-left: auto; }
@@ -2168,13 +2175,12 @@ button.bag-cell { cursor: pointer; }
     width: max(100%, calc(44px / var(--hud-scale))); height: max(100%, calc(44px / var(--hud-scale)));
   }
   .target-context-action { min-height: 44px; }
-  .game-menu :is(.panel-close, .menu-action, .menu-tabs button, .menu-toggle, .menu-volume input, .menu-segments label) { min-height: 44px; }
+  .game-menu :is(.panel-close, .menu-action, .menu-tabs button, .menu-toggle, input[type=range], .menu-segments label) { min-height: 44px; }
   .game-menu .panel-close { min-width: 44px; }
   .password-reveal { min-height: 44px; }
   .menu-pref fieldset legend { height: 44px; }
   .menu-segments { min-width: 138px; grid-template-columns: repeat(3, minmax(44px, 1fr)); }
   .menu-segments.space-actions { grid-template-columns: repeat(2, minmax(44px, 1fr)); }
-  .menu-camera-actions { flex-basis: 232px; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
   .menu-about-links > div { min-height: 44px; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
@@ -2190,6 +2196,8 @@ button.bag-cell { cursor: pointer; }
 
 @media (max-width: 359px) and (orientation: portrait) {
   #hud { --action-columns: 4; }
+  .game-menu { padding-inline: 8px; }
+  .menu-pref { padding-inline: 6px; }
 }
 
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 600px) {
@@ -3647,17 +3655,17 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 #audio-levels { padding: 5px 0; }
 .menu-volume:has(input:disabled) { opacity: .58; }
-.menu-volume input:disabled { cursor: default; }
+.game-menu input[type=range]:disabled { cursor: default; }
 .menu-volume label { min-width: 4em; color: #ddd3bb; }
-.menu-volume input {
-  margin: 0; appearance: none; height: 32px;
-  background: linear-gradient(90deg,#d9ad61 var(--volume),#464737 var(--volume)) center / 100% 4px no-repeat;
+.game-menu input[type=range] {
+  min-width: 0; margin: 0; appearance: none; height: 32px; cursor: pointer; accent-color: #d4b476;
+  background: linear-gradient(90deg,#d9ad61 var(--range-fill),#464737 var(--range-fill)) center / 100% 4px no-repeat;
 }
-.menu-volume input::-webkit-slider-thumb {
+.game-menu input[type=range]::-webkit-slider-thumb {
   appearance: none; width: 14px; height: 14px; border-radius: 50%;
   border: 2px solid #624821; background: #ffe1a2; box-shadow: 0 0 0 1px #c5a05b;
 }
-.menu-volume input::-moz-range-thumb { background: #ffe1a2; border: 2px solid #856833; }
+.game-menu input[type=range]::-moz-range-thumb { background: #ffe1a2; border: 2px solid #856833; }
 @media (max-width: 760px), (max-height: 620px) {
   #login-sound { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); }
   .menu-audio-switches { column-gap: 16px; }

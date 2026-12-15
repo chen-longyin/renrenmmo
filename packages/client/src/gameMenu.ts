@@ -8,10 +8,16 @@ import { setPortraitImage } from './portraits';
 import { PasswordForm } from './passwordForm';
 
 const CAMERA_STEP = 5;
+const ZOOM_STEP_METRES = 2;
 type MenuPage = 'account' | 'system' | 'about' | 'confirm' | 'password';
 
 export class GameMenu {
-  camera: Pick<CameraRig, 'rotateBy' | 'resetAngles'> | null = null;
+  private camera: CameraRig | null = null;
+  private readonly zoom: HTMLInputElement;
+  private readonly near: HTMLButtonElement;
+  private readonly far: HTMLButtonElement;
+  private readonly distance: HTMLOutputElement;
+  private readonly pitch: HTMLElement;
   onClose?: () => void;
   onLogout?: () => void;
   onEditAppearance?: () => void;
@@ -106,7 +112,7 @@ export class GameMenu {
         input.valueAsNumber = settings[key];
         percent.value = settings[key] + '%';
         input.setAttribute('aria-valuetext', percent.value);
-        input.style.setProperty('--volume', percent.value);
+        input.style.setProperty('--range-fill', percent.value);
       };
     });
     this.showStats = element.querySelector('input[name="showStats"]')!;
@@ -129,7 +135,39 @@ export class GameMenu {
     this.button('#camera-up').onclick = () => this.camera?.rotateBy(0, CAMERA_STEP);
     this.button('#camera-down').onclick = () => this.camera?.rotateBy(0, -CAMERA_STEP);
     this.button('#camera-reset').onclick = () => this.camera?.resetAngles();
+    this.zoom = element.querySelector('#camera-zoom')!;
+    this.distance = element.querySelector('#camera-distance')!;
+    this.pitch = element.querySelector('#camera-pitch')!;
+    this.near = this.button('#camera-near');
+    this.far = this.button('#camera-far');
+    this.near.onclick = () => this.camera?.zoomTo(this.camera.zoomRange.value - ZOOM_STEP_METRES);
+    this.far.onclick = () => this.camera?.zoomTo(this.camera.zoomRange.value + ZOOM_STEP_METRES);
+    this.zoom.oninput = () => this.camera?.zoomTo(this.zoom.valueAsNumber);
     this.button('#menu-defaults').onclick = () => this.onChange?.(DEFAULT_SETTINGS);
+  }
+
+  setCamera(camera: CameraRig | null): void {
+    if (this.camera) this.camera.onViewChange = undefined;
+    this.camera = camera;
+    if (camera) camera.onViewChange = () => {
+      if (this.element.open && !this.element.querySelector<HTMLElement>('#menu-system')!.hidden) this.updateCamera();
+    };
+  }
+
+  private updateCamera(): void {
+    if (!this.camera) return;
+    const { min, max, value } = this.camera.zoomRange;
+    const metres = Number(value.toFixed(1)) + ' 米';
+    this.pitch.textContent = `俯角 ${Math.round(this.camera.pitchDegrees)}°`;
+    this.distance.value = '距离 ' + metres;
+    this.zoom.min = String(min);
+    this.zoom.max = String(max);
+    this.zoom.valueAsNumber = value;
+    this.zoom.setAttribute('aria-valuetext', metres);
+    this.zoom.style.setProperty('--range-fill', (max > min ? (value - min) / (max - min) * 100 : 0) + '%');
+    this.zoom.disabled = max <= min;
+    this.near.disabled = value <= min + 1e-6;
+    this.far.disabled = value >= max - 1e-6;
   }
 
   setCharacter(name: string, { faction, appearance }: CharacterProfile): void {
@@ -187,6 +225,7 @@ export class GameMenu {
 
   private page(page: MenuPage): void {
     this.password.reset();
+    if (page === 'system') this.updateCamera();
     const id = 'menu-' + page;
     for (const section of this.element.querySelectorAll('section')) section.hidden = section.id !== id;
     this.element.querySelector<HTMLElement>('.menu-tabs')!.hidden = page === 'confirm' || page === 'password';
