@@ -91,8 +91,8 @@ import type { CrowdMember } from './crowd';
 import type { QualityMode, SpaceAction } from './settings';
 import type { MouseSlot } from './mouseSkills';
 import { WorldScene } from './scene';
-import { distanceVolume, inventoryFeedbackDelta, inventorySound } from './sound';
-import type { SoundPlayer } from './sound';
+import { distanceVolume, HEARING_DISTANCE, inventoryFeedbackDelta, inventorySound } from './sound';
+import type { SoundGroup, SoundPlayer } from './sound';
 import { ValleyAudio, meleeCue, stepCue, rangedImpactCue, SPELL_CUES, region } from './valleyAudio';
 import type { Cue } from './valleyAudio';
 import { Targeting } from './targeting';
@@ -618,6 +618,8 @@ export class Game {
           this.mageEffects.remove(id); this.castVersions.delete(id);
           this.sound?.cancel?.('cast-' + id);
           this.sound?.cancel?.('warning-' + id);
+          this.sound?.cancel?.('fall-' + id);
+          this.sound?.cancelImpactsFor?.(id);
           if (id === this.selfId) { this.mageCast = null; this.hud.setCast(null); this.frostUntil = 0; this.castRequestedUntil = 0; this.selfView?.setMageCast(null, this.net.serverNow()); }
           if (id === this.selectedId) {
             if (this.mageCast) {
@@ -651,7 +653,8 @@ export class Game {
           }
         }
         break;
-      case 'snap':
+      case 'snap': {
+        let falls: { id: number; remote: Remote; own: boolean; distance: number }[] | undefined;
         for (const [id, x, z, state, hp] of msg.entities) {
           if (id === this.selfId) {
             this.onSelfState(x, z, state, hp, undefined, msg.time);
@@ -666,14 +669,22 @@ export class Game {
           remote.hp = hp;
           remote.view.setHp(hp);
           if (id === this.selectedId) this.hud.setTargetHp(hp, remote.maxHp);
-          if (this.setRemoteDead(remote, state === STATE_DEAD) && remote.dead) {
-            const cue: Cue = remote.monsterKind ? `${remote.monsterKind}Death`
-              : remote.kind === 'monster' ? 'monsterDeath' : 'playerDeath';
-            // 自己正在打的那只倒下时，声音不按距离减小。
-            this.playAt(cue, x, z, id === this.targeting.targetId);
+          if (!this.setRemoteDead(remote, state === STATE_DEAD)) continue;
+          if (!remote.dead) {
+            this.sound.cancel('fall-' + id);
+            continue;
           }
+          const distance = Math.hypot(x - this.local.x, z - this.local.z);
+          if (distance < HEARING_DISTANCE)
+            (falls ??= []).push({ id, remote, own: id === this.targeting.targetId, distance });
+        }
+        // 同批倒地先发锁定和近处的声音，避免远处的声音挤掉它们。
+        if (falls) {
+          falls.sort((a, b) => Number(b.own) - Number(a.own) || a.distance - b.distance);
+          for (const { id, remote, own } of falls) this.playFall(id, remote, own);
         }
         break;
+      }
       case 'moveStopped':
         if (!this.selfDead) this.local.confirmStop(msg.seq, msg.time, msg.x, msg.z);
         break;
@@ -1193,6 +1204,15 @@ export class Game {
     return true;
   }
 
+  /** 死亡只由快照确认。等最后一次命中最多 350ms，没有命中通知也能播放。 */
+  private playFall(id: number, remote: Remote, own: boolean): void {
+    const { view, kind, monsterKind, x, z } = remote;
+    const cue: Cue = kind === 'player' ? 'otherPlayerDeath' : monsterKind ? `${monsterKind}Death` : 'monsterDeath';
+    const impact = Math.min(.35, Math.max(this.sparks.timeToImpact(view.root), this.sound.pendingImpactDelay(id)));
+    const contact = kind === 'player' ? view.deathContactTime : 0;
+    this.playAt(cue, x, z, own, 'fall-' + id, Math.max(impact, contact));
+  }
+
   private onHit(from: number, to: number, damage: number, shot?: Extract<ServerMsg, { t: 'hit' }>['shot'], skillFx?: SkillHitFx): void {
     if (to === this.selfId) { this.attackerId = from; this.attackerUntil = performance.now() + 6000; }
     const attacker = this.viewOf(from);
@@ -1248,19 +1268,21 @@ export class Game {
     }
     const staffBolt = shot?.staff || (attacker?.weaponKind === 'staff' &&
       (skillFx?.spell === 'fireBolt' || skillFx?.spell === 'frostBolt'));
+    const flight = staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : 0;
+    if (!melee) {
+      // 飞行音效交给音频时钟。等到渲染帧再响会晚于已排程的倒地声。
+      const group = flight ? { from, to } : undefined;
+      const impact = rangedImpactCue(skillFx, staffBolt);
+      if (impact) this.playAt(impact, x, z, own, group, flight);
+      if (skillFx?.crit && own) this.playAt('crit', x, z, true, group, flight);
+      if (to === this.selfId && damage > 0)
+        this.playAt(damage >= this.selfMaxHp * .2 ? 'wound' : 'hurt', x, z, true, group, flight);
+    }
     this.sparks.hit({
       target: target.root, attacker: attacker?.root, height: target.height,
       from: attacker?.root.position, kind: shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
-      contactTime: staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : swing ? attacker?.meleeContactTime : undefined,
+      contactTime: swing ? attacker?.meleeContactTime : flight,
       onImpact: () => {
-        if (!melee) {
-          const pos = target.root.position;
-          const impact = rangedImpactCue(skillFx, staffBolt);
-          if (impact) this.playAt(impact, pos.x, pos.z, own);
-          if (skillFx?.crit && own) this.playAt('crit', pos.x, pos.z, true);
-          if (to === this.selfId && damage > 0)
-            this.playAt(damage >= this.selfMaxHp * .2 ? 'wound' : 'hurt', pos.x, pos.z, true);
-        }
         if (skillFx) this.skillEffects.impact(from, to, attacker ?? undefined, target, skillFx, this.net.serverNow());
         if (from === this.selfId && (skillFx?.armorBreak || skillFx?.repel)) this.combatFeedback?.trigger(performance.now());
         target.flash();
@@ -1300,11 +1322,11 @@ export class Game {
    * 别的按离自己多远变小，太远就不响。左右的位置跟着它在画面上的位置走。
    * 声音都是从已有的消息和状态里推出来的，不为它加消息；hit 和 heal 积压时会被丢掉，那一下就没有声音。
    */
-  private playAt(id: Cue, x: number, z: number, own: boolean, group?: string): void {
+  private playAt(id: Cue, x: number, z: number, own: boolean, group?: SoundGroup, delaySeconds = 0): void {
     const volume = own ? 1 : OTHERS_VOLUME * distanceVolume(Math.hypot(x - this.local.x, z - this.local.z));
     if (volume <= 0) return;
     const onScreen = this.projected.set(x, 0, z).project(this.rig.camera);
-    this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH, own, group);
+    this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH, own, group, delaySeconds);
   }
 
   private onHeal(id: number, amount: number, source?: 'potion' | 'lifesteal'): void {

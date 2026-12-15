@@ -6,8 +6,8 @@
       "bytes": 80684
     },
     "cues.json": {
-      "sha256": "f2d5ab4e0995afc8d9d880f6b7397d66a9bb89d209fc0262560e17b51fa819ba",
-      "bytes": 9278
+      "sha256": "47dcedeaa3367427704983872b519b6a23a0e0ee5f817107fc79bd3e7f2726b6",
+      "bytes": 11200
     },
     "dragon-0.mp3": {
       "sha256": "ba8381321699e0dd490a9e41fb9c476517106309e72b5d950f23cc52deacf9e1",
@@ -146,8 +146,8 @@
       "bytes": 162476
     },
     "sfx.mp3": {
-      "sha256": "4eb84339a38cdd30f8117d69835abd883cfd34a5eb919b82b443682845d81f13",
-      "bytes": 479804
+      "sha256": "8968bf1b4bf2f662ab4bd5455c70cc5c68503b626249571f5131325ce194afec",
+      "bytes": 605804
     },
     "stonewatch-0.mp3": {
       "sha256": "7081b912e5214109af7270a7cfae64a6bd3df4017ff1050022012b7775a9446c",

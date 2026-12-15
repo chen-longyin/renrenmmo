@@ -16,6 +16,7 @@ export const HEARING_DISTANCE = 30;
 const MAX_VOICES = 14;
 /** 同一种声音两次之间至少隔这么久。一群人围着打的时候，同时到的几下只响一下。 */
 const MIN_REPEAT_MS = 45;
+const FALLS = cues.foley.falls;
 
 /** 每种声音播放时的音量，以及每次播放时音高随机浮动的幅度（让连续的几下听起来不完全一样）。 */
 const MIX: Record<SoundId, { gain: number; jitter: number }> = {
@@ -28,7 +29,7 @@ const MIX: Record<SoundId, { gain: number; jitter: number }> = {
   forge: { gain: .4, jitter: .03 },
   campfire: { gain: .12, jitter: .08 },
   ...cues.foley.mix,
-  monsterDeath: { gain: 0.6, jitter: 0.1 },
+  monsterDeath: FALLS.monster,
   playerDeath: { gain: 0.6, jitter: 0 },
   respawn: { gain: 0.5, jitter: 0 },
   // 金币的声音很短、很尖，同样的幅度听起来比一声长音轻得多，所以比别的捡东西的声音开得大。
@@ -97,13 +98,17 @@ export class SoundThrottle {
   private readonly last = new Map<Cue, { at: number; volume: number }>();
   private active = 0;
 
+  full(important: boolean): boolean {
+    return this.active >= MAX_VOICES - (important ? 0 : 4);
+  }
+
   /**
    * 现在能不能再响一个 id。能的话记一笔，等它响完要调用 finish。
    * 刚响过同一种声音时，只有比刚才那一下更响的才放行：
    * 远处别人的一拳不能把紧跟着的自己的一拳挡掉，反过来则没关系。
    */
-  tryStart(id: Cue, now: number, volume = 1, own = true): boolean {
-    if (this.active >= MAX_VOICES - (own ? 0 : 4)) return false;
+  tryStart(id: Cue, now: number, volume = 1, own = true, replacing = false): boolean {
+    if (!replacing && this.full(own)) return false;
     const last = this.last.get(id);
     if (last && now - last.at < MIN_REPEAT_MS) {
       if (volume <= last.volume) return false;
@@ -123,7 +128,7 @@ export class SoundThrottle {
 
 const UI = new Set<Cue>(['click','equip','unequip','trade','coin','rare','drink','pickup','chestUnlock',
   'chestOpen','forge','forgeDown','forgeHold','rune']);
-const IMPORTANT = new Set<Cue>(['breath','slam','roar']);
+const IMPORTANT = new Set<Cue>(['breath','slam','roar','ancientDragonDeath']);
 type Bank = 'sfx' | 'events';
 const PRIORITY: Partial<Record<Cue, number>> = {
   discover: 1, levelUp: 2, chapter: 3, legendary: 4, victory: 5, fallen: 6,
@@ -156,6 +161,15 @@ export function variant(count: number, previous: number | undefined, random = Ma
 }
 
 type Settings = Pick<GameSettings,'muted' | 'volume' | 'musicVolume' | 'combatVolume' | 'ambientVolume' | 'uiVolume'>;
+/** 字符串标识互斥的连续音效。飞行中的法术可同时命中，按双方实体撤销。 */
+export type SoundGroup = string | { from: number; to: number };
+interface Voice {
+  group?: SoundGroup;
+  when: number;
+  volume: number;
+  distantCombat: boolean;
+  fall: boolean;
+}
 const LEVELS: Partial<Record<Cue, number>> = {
   land: .36, roll: .37, jump: .31, anvil: .13, breath: .78, slam: .76, roar: .58, crit: .26,
   charge: .19, shield: .32, absorb: .24, burst: .55, channel: .33, block: .48, fallen: .91, victory: 1,
@@ -172,7 +186,7 @@ export class SoundPlayer {
   private requests = new Map<Bank, AbortController>();
   private buffers = new Map<SoundId,AudioBuffer>();
   private last = new Map<Cue,number>();
-  private playing = new Map<AudioBufferSourceNode,string | undefined>();
+  private readonly playing = new Map<AudioBufferSourceNode, Voice>();
   private throttle = new SoundThrottle();
   private event?: { source: AudioBufferSourceNode; priority: number };
   private failed = false;
@@ -194,6 +208,11 @@ export class SoundPlayer {
 
   setSettings(settings: Settings): void {
     this.settings = settings;
+    if (!settings.combatVolume) {
+      for (const [source, { group }] of this.playing)
+        if (typeof group === 'object' || group?.startsWith('fall-')) this.stopSource(source);
+    }
+    if (!settings.musicVolume && this.event) this.stopSource(this.event.source);
     if (this.quiet) this.silence();
     else {
       this.wake();
@@ -213,10 +232,33 @@ export class SoundPlayer {
   }
 
   cancel(key: string): void {
-    for (const [source, group] of this.playing) if (key === group) source.stop();
+    for (const [source, { group }] of this.playing) if (key === group) this.stopSource(source);
   }
 
-  play(id: Cue, volume = 1, pan = 0, own = true, group?: string): void {
+  cancelImpactsFor(id: number): void {
+    if (!this.ctx) return;
+    for (const [source, { group, when }] of this.playing) {
+      if (typeof group === 'object' && (group.from === id || group.to === id) && when > this.ctx.currentTime)
+        this.stopSource(source);
+    }
+  }
+
+  /** 用音频设备实际排好的时刻兜底，避免两条消息之间的主线程耗时让倒地声抢先。 */
+  pendingImpactDelay(target: number): number {
+    if (!this.ctx) return 0;
+    let latest = 0;
+    for (const { group, when } of this.playing.values())
+      if (typeof group === 'object' && group.to === target) latest = Math.max(latest, when);
+    return Math.max(0, latest - this.ctx.currentTime);
+  }
+
+  private stopSource(source: AudioBufferSourceNode): void {
+    source.stop();
+    if (this.event?.source === source) this.event = undefined;
+    if (this.playing.delete(source)) this.throttle.finish();
+  }
+
+  play(id: Cue, volume = 1, pan = 0, own = true, group?: SoundGroup, delaySeconds = 0): void {
     const ctx = this.ctx;
     const channel = channelFor(id);
     if (this.quiet || !ctx || !this.buses || ctx.state !== 'running' || !(volume > .01) ||
@@ -228,10 +270,34 @@ export class SoundPlayer {
     const bank = this.banks.get(channel === 'music' ? 'events' : 'sfx');
     const clips = bank && sheet[id];
     const buffer = clips ? bank : base && this.buffers.get(base);
-    if (!buffer || !this.throttle.tryStart(id,performance.now(),volume,own || IMPORTANT.has(id))) return;
+    if (!buffer) return;
+    const important = own || IMPORTANT.has(id);
+    const fall = base === 'monsterDeath' && id !== 'ancientDragonDeath';
+    let replace: AudioBufferSourceNode | undefined;
+    if (base === 'monsterDeath') {
+      // 倒地声已满两组时只能替换另一组。总声道满时也可让更远的普通战斗声让位。
+      let falls = 0, quietFall = volume, quietCombat = volume;
+      let replaceFall: AudioBufferSourceNode | undefined;
+      for (const [source, voice] of this.playing) {
+        if (voice.fall) {
+          falls++;
+          if (voice.volume < quietFall) { replaceFall = source; quietFall = voice.volume; }
+        }
+        if (voice.distantCombat && voice.volume < quietCombat) { replace = source; quietCombat = voice.volume; }
+      }
+      if (fall && falls >= 2) {
+        if (!replaceFall) return;
+        replace = replaceFall;
+      } else if (!this.throttle.full(important)) {
+        replace = undefined;
+      }
+    }
+    // 替换沿用原名额，仍先做重复声检查。未获准的声音不能打断正在播放的声音。
+    if (!this.throttle.tryStart(id, performance.now(), volume, important, !!replace)) return;
+    if (replace) this.stopSource(replace);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    const mix = base && MIX[base];
+    const mix = id === 'otherPlayerDeath' || id === 'ancientDragonDeath' ? FALLS[id] : base && MIX[base];
     const jitter = channel === 'music' ? 0 : (mix?.jitter ?? .022);
     source.playbackRate.value = 1 + (Math.random()*2-1)*jitter;
     const gain = ctx.createGain();
@@ -249,20 +315,25 @@ export class SoundPlayer {
       this.event?.source.stop();
       this.event = { source, priority };
     }
-    if (group) this.cancel(group);
-    this.playing.set(source,group);
+    if (typeof group === 'string') this.cancel(group);
     source.onended = () => {
       if (source === this.event?.source) this.event = undefined;
       if (this.playing.delete(source)) this.throttle.finish();
       last.disconnect();
       source.disconnect();
     };
+    // 让音频时钟负责排程。图集里的人物撞地前有一小段衣料声，备用低响则直接对齐触地。
+    const delay = id === 'victory' ? FALLS.victoryDelaySeconds :
+      id === 'otherPlayerDeath' && clips ? Math.max(0, delaySeconds - FALLS.playerLeadSeconds) : delaySeconds;
+    const when = delay > 0 ? ctx.currentTime + delay : 0;
+    this.playing.set(source, { group, when, volume, fall, distantCombat: !important && channel === 'combat' });
     if (clips) {
       const index = variant(clips.length,this.last.get(id));
       this.last.set(id,index);
       const [offset, duration] = clips[index];
-      source.start(0,offset,duration);
-    } else source.start();
+      source.start(when,offset,duration);
+    } else if (when) source.start(when);
+    else source.start();
   }
 
   private mix(): void {

@@ -1,5 +1,6 @@
 import type { MageCast, MageSpell } from '@mmo/shared';
 import * as THREE from 'three';
+import cues from './assets/audio/cues.json';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -515,6 +516,7 @@ export class EntityView {
   private reducedDetail = false;
   private trail: WeaponTrail | null = null;
   private death: THREE.AnimationAction | null = null;
+  private deathStartedAt?: number;
   private current: THREE.AnimationAction | null = null;
   private overlay: THREE.AnimationAction | null = null;
   private moving = false;
@@ -533,6 +535,10 @@ export class EntityView {
   private punching = false;
   private contactTime?: number;
   get meleeContactTime(): number | undefined { return this.contactTime; }
+  get deathContactTime(): number {
+    const name = this.death?.getClip().name;
+    return name === 'Death01' || name === 'Death02' ? cues.foley.falls.impactSeconds[name] : 0;
+  }
   private flashLeft = 0;
   private talkLeft = 0;
   private idleElapsed = 0;
@@ -1097,6 +1103,7 @@ export class EntityView {
   setDead(dead: boolean, instant = false): void {
     if (dead === this.dead) return;
     this.dead = dead;
+    this.deathStartedAt = dead && this.remotePlayer && !instant ? performance.now() : undefined;
     this.contacts?.reset();
     if (dead) {
       this.combatStance = false;
@@ -1735,6 +1742,13 @@ export class EntityView {
       return;
     }
     this.animationElapsed = 0;
+    // 主循环截断超过 100ms 的帧。倒地是一次性动作，慢帧按实际经过时间追上，
+    // 跨过触地时仍显示一次接触姿势。只推进动画，不改变位置或复活时间。
+    if (this.deathStartedAt !== undefined && this.death && this.current === this.death) {
+      const elapsed = (performance.now() - this.deathStartedAt) / 1000;
+      const limit = this.death.time < this.deathContactTime ? this.deathContactTime : this.death.getClip().duration;
+      dt = Math.max(dt, Math.min(limit, elapsed) - this.death.time);
+    }
     const edge = this.trail && this.weapon ? this.itemAssets[this.weapon]?.held?.edge : undefined;
     // 低帧率时在两帧之间也求几次挥击姿势，否则快速划过的弧线会被拉成直线。
     const steps = this.punching && this.trail?.sampling && edge ? Math.max(1, Math.ceil(dt * 60)) : 1;

@@ -78,6 +78,29 @@ function fixture(creature = false, skeleton?: THREE.Object3D) {
 }
 
 describe('角色单次动作衔接', () => {
+  it.each([[2, .933], [3, 1.133]])('慢帧下远端玩家 %i 的倒地动作追上音频时钟，保留触地帧', (id, contact) => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { assets } = fixture();
+    const view = new EntityView({ id, kind: 'player', name: '远端测试', hp: 1, maxHp: 1 }, false, assets, {});
+    views.push(view);
+    view.installPendingOutfit();
+    // 测试用的定姿动作默认只有一秒，按真实倒地动作留出收尾时间。
+    const action = view['death']!;
+    action.getClip().duration = 2.4;
+    view.setDead(true);
+    expect(view.deathContactTime).toBe(contact);
+    now = 750; view.update(.1);
+    expect(action.time).toBeCloseTo(.75);
+    now = 1600; view.update(.1);
+    expect(action.time).toBeCloseTo(contact);
+    now = 1700; view.update(.1);
+    expect(action.time).toBeCloseTo(1.7);
+    view.setDead(false);
+    view.setDead(true, true);
+    expect(action.time).toBe(2.4);
+  });
+
   it('松开 W 后坐标向后补差，角色保持前进朝向，站定仍可面向选中目标', () => {
     const { view } = fixture(), keys = new KeyboardMovement();
     keys.press('KeyW');

@@ -178,7 +178,7 @@ const burstSize: Record<WeaponKind, number> = { hammer: 1.2, axe: 1.04, blade: 0
 export class HitSparks {
   private readonly geometry = sparkGeometry();
   private readonly bursts: Burst[] = [];
-  private readonly pending: (Contact & { yaw: number; delay: number; expiresAt: number })[] = [];
+  private readonly pending: (Contact & { yaw: number; flight: boolean; delay: number; impactAt: number })[] = [];
   private sequence = 0;
 
   constructor(private readonly scene: THREE.Scene, private readonly now: () => number = () => performance.now()) {}
@@ -187,7 +187,7 @@ export class HitSparks {
     const { position } = contact.target;
     const yaw = from ? Math.atan2(from.x - position.x, from.z - position.z) : 0;
     const delay = contactTime ?? (swing ? CONTACT_TIME : 0);
-    this.pending.push({ ...contact, yaw, delay, expiresAt: this.now() + (delay + BURST_LIFETIME) * 1000 });
+    this.pending.push({ ...contact, yaw, flight: !swing && delay > 0, delay, impactAt: this.now() + delay * 1000 });
   }
 
   cancelFor(actor: THREE.Object3D): void {
@@ -195,6 +195,18 @@ export class HitSparks {
     for (const contact of this.pending)
       if (contact.target !== actor && contact.attacker !== actor) this.pending[waiting++] = contact;
     this.pending.length = waiting;
+  }
+
+  /** 快照有时早于挥击接触或星辉弹落点。用与命中特效相同的时间轴，慢帧也不延后接触。 */
+  timeToImpact(target: THREE.Object3D): number {
+    const now = this.now();
+    let remaining = 0;
+    for (const hit of this.pending) {
+      if (hit.target !== target) continue;
+      const seconds = (hit.impactAt - now) / 1000;
+      remaining = Math.max(remaining, Math.min(hit.delay, seconds));
+    }
+    return remaining;
   }
 
   private emit({ target, height, kind }: Contact, yaw: number, age: number): void {
@@ -228,8 +240,10 @@ export class HitSparks {
     let waiting = 0;
     for (const contact of this.pending) {
       // 动画 dt 会被截断；用实际经过时间丢弃后台期间错过的接触，避免恢复后补播。
-      if (now >= contact.expiresAt || !contact.target.parent || (contact.attacker && !contact.attacker.parent)) continue;
-      contact.delay -= dt;
+      const remaining = (contact.impactAt - now) / 1000;
+      if (remaining <= -BURST_LIFETIME || !contact.target.parent || (contact.attacker && !contact.attacker.parent)) continue;
+      // 挥击随骨骼动画推进。弹道按真实时间飞行，慢帧下第一帧经过落点即可闪光。
+      contact.delay = contact.flight ? remaining : contact.delay - dt;
       if (contact.delay > 0) {
         this.pending[waiting++] = contact;
       } else {

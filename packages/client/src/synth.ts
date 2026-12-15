@@ -173,14 +173,9 @@ const RECIPES: Record<SoundId, Layer[]> = {
     ...[.17, .43, .81].map(at => ({ type: 'noise' as const, pass: 'high' as const, from: 2600, at, duration: .035, attack: .002, decay: .009, gain: .05 })),
   ],
   ...cues.foley.layers as Record<keyof typeof cues.foley.layers, Layer[]>,
-  // 怪物倒下：越来越低的呻吟，最后是身体倒地的一声。
-  monsterDeath: [
-    { type: 'saw', from: 150, to: 48, lowpass: 800, vibrato: [22, 0.06], duration: 0.6, attack: 0.03, decay: 0.22, gain: 0.7 },
-    { type: 'saw', from: 226, to: 70, lowpass: 1000, duration: 0.5, attack: 0.03, decay: 0.18, gain: 0.3 },
-    { type: 'noise', pass: 'low', from: 500, to: 150, at: 0.42, duration: 0.25, decay: 0.07, gain: 0.8 },
-    { type: 'sine', from: 90, to: 45, at: 0.42, duration: 0.2, decay: 0.06, gain: 0.7 },
-  ],
-  // 玩家倒下：四个一路往下走的音。
+  // 图集还未就绪时，怪物和其他玩家只响一声低沉的落地声。
+  monsterDeath: cues.foley.falls.fallback as Layer[],
+  // 本人倒下专用的四个下行音。
   playerDeath: [
     ...arpeggio('triangle', [392, 311, 233, 196], 0.16, { duration: 0.4, attack: 0.01, decay: 0.16, gain: 0.6 }),
     ...arpeggio('sine', [196, 156, 117, 98], 0.16, { duration: 0.4, attack: 0.01, decay: 0.16, gain: 0.3 }),

@@ -436,7 +436,8 @@ describe('法杖弹道与反馈', () => {
     game['onHit'](1, 2, 8, undefined, { set });
     expect(attack).toHaveBeenCalledTimes(melee ? 1 : 0);
     expect(hit).toHaveBeenCalledOnce();
-    expect(playAt.mock.calls.map(([id]) => id)).toEqual(melee ? ['slash'] : []);
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(melee ? ['slash'] : ['fireHit']);
+    if (!melee) expect(playAt.mock.calls[0][5]).toBeCloseTo((STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000);
     expect(spawn.mock.calls.map(call => call[3])).toEqual(['-40', '-8']);
   });
 
@@ -463,16 +464,20 @@ describe('法杖弹道与反馈', () => {
 
   it('星辉弹命中时先起手，弹道结束再触发受击和命中音效', () => {
     const game: Game = Object.create(Game.prototype);
-    const scene = new THREE.Scene(), sparks = new HitSparks(scene, () => 10);
+    let now = 0;
+    const scene = new THREE.Scene(), sparks = new HitSparks(scene, () => now);
     const caster = Object.assign(actor(scene), { weaponKind: 'staff', shoot: vi.fn() });
     const target = Object.assign(actor(scene, 5), { flash: vi.fn(), reactToHit: vi.fn() });
     const playAt = vi.fn();
     Object.assign(game, { selfId: 1, viewOf: (id: number) => id === 1 ? caster : target,
       mageEffects: { release: vi.fn() }, floating: { spawn: vi.fn() }, net: { serverNow: () => 0 }, playAt, sparks });
     game['onHit'](1, 2, 9, { staff: true, interval: 1250, origin: { x: 0, z: 0 }, target: { x: 5, z: 0 } });
+    now += STAFF_RELEASE_MS;
     sparks.update(STAFF_RELEASE_MS / 1000);
-    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['spellCast']);
+    expect(playAt.mock.calls.map(([id]) => id)).toEqual(['spellCast', 'spellImpact']);
+    expect(playAt.mock.calls[1].slice(4)).toEqual([{ from: 1, to: 2 }, (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000]);
     expect(target.flash).not.toHaveBeenCalled();
+    now += STAFF_FLIGHT_MS + 1;
     sparks.update((STAFF_FLIGHT_MS + 1) / 1000);
     expect(target.flash).toHaveBeenCalledOnce();
     expect(playAt.mock.calls.map(([id]) => id)).toEqual(['spellCast', 'spellImpact']);
