@@ -240,7 +240,7 @@ export class Game {
   /** Tab 主动取消后暂停空闲自动索敌，直到玩家再次明确选敌。 */
   private tabClearedTarget = false;
   private manualTarget = false;
-  /** 键盘移动接管后保留目标，但松键不会把玩家重新送回怪物身边。 */
+  /** 左键锁定或键盘接管时由玩家走位，是否自动出手由 manualTarget 单独控制。 */
   private chaseSuspended = false;
   /** 只在追击下达的移动尚未被其他输入接管时，目标被拒绝才需要停步。 */
   private chaseMoveActive = false;
@@ -1814,7 +1814,11 @@ export class Game {
       this.headingToShop = null; this.headingToWarehouse = null; this.quest?.interrupt(); this.interactions.close();
     }
     const sent = this.net.send({ t: 'skill', skill, ...((skill === 'dodge' || skill === 'jump' || skill === 'backstep') ? { direction: { x: Math.sin(yaw), z: Math.cos(yaw) } } : {}) });
-    if ((skill === 'arcaneBurst' || skill === 'starfall') && sent) this.castRequestedUntil = now + 1500;
+    if ((skill === 'arcaneBurst' || skill === 'starfall') && sent) {
+      this.castRequestedUntil = now + 1500;
+      // 自动普攻无需续报。继续发送旧的按下会被服务端当成新攻击，打断刚开始的读条。
+      if (this.targeting.targetId && !this.manualTarget) this.releaseHeldAttack();
+    }
     if (skill === 'jump' && sent) {
       this.local.display.prepare(yaw, now, this.relics.carriedUntil ? RELIC.speed : 1);
       this.selfView.startJumpPrediction(now);
@@ -2120,9 +2124,12 @@ export class Game {
       return true;
     }
     if (picked && !this.canAttack(remote)) { this.showVillageAttackProblem(remote); return false; }
-    // 右键已锁定的目标保持自动攻击；左键可以额外尝试出手，不把它改回手动模式。
-    if (this.targeting.targetId !== id || (picked !== 0 && this.selectedId !== id))
-      this.selectTarget(id, remote, false, assist ? 'movingAttack' : 'manual');
+    // 左键明确点中敌人时接管手动目标和空闲索敌，保留已有的右键追击。
+    const mode = assist ? 'movingAttack' : slot === 0 && picked !== 0 ? 'lock' : 'manual';
+    const takeOver = mode === 'lock' && (this.manualTarget || this.autoAttack.active);
+    if (this.targeting.targetId !== id || this.selectedId !== id || takeOver) {
+      this.selectTarget(id, remote, false, mode);
+    }
     if (!this.canAttack(remote)) { this.showVillageAttackProblem(remote); return false; }
     const dx = remote.x - this.local.x, dz = remote.z - this.local.z;
     const distance = Math.hypot(dx, dz);
@@ -2155,6 +2162,12 @@ export class Game {
   private sendAttack(pressed: boolean): void {
     this.net.send({ t: 'attack', pressed, ...(pressed && this.attackDirection ? { direction: this.attackDirection } : {}) });
     if (!pressed) this.attackDirection = undefined;
+  }
+
+  /** 停止鼠标走位的左键普攻或 WASD 的普攻槽位，直到下次按下。 */
+  private releaseHeldAttack(): void {
+    this.input?.cancelAttack();
+    if (this.mouseAttackSlot != null) this.onMouseRelease(this.mouseAttackSlot);
   }
 
   /** 模式二：鼠标键点到敌人先选中再释放槽位动作；点到场景对象仍走普通交互。 */
@@ -2199,14 +2212,14 @@ export class Game {
   }
 
   /** 自动与手动选敌共用目标栏；手动再次点中同一只怪也必须接管并更新指令序号。 */
-  private selectTarget(id: number, remote: Remote, automatic: boolean, mode: 'chase' | 'manual' | 'movingAttack' = 'chase'): void {
+  private selectTarget(id: number, remote: Remote, automatic: boolean, mode: 'chase' | 'lock' | 'manual' | 'movingAttack' = 'chase'): void {
     this.tabClearedTarget = false;
     this.input?.cancelAttack();
-    const manual = mode !== 'chase';
-    this.chaseSuspended = manual;
+    // 左键锁定和追击都允许服务端在射程内自动普攻，只有追击会主动下达移动。
+    this.chaseSuspended = mode !== 'chase';
     // 跑动普攻只补选目标，保留玩家的点地路线、键盘方向和落地续跑。
     const stopMove = mode !== 'movingAttack' && (this.local.cancelJumpRun() ||
-      (manual && !this.movementActive && this.local.hasMovement && this.targeting.targetId !== id));
+      (this.chaseSuspended && !this.movementActive && this.local.hasMovement && this.targeting.targetId !== id));
     if (stopMove && !this.movementActive) this.local.stopMovement();
     const attackId = this.canAttack(remote) ? id : 0;
     if (mode !== 'movingAttack' && (stopMove || attackId || this.targeting.targetId)) {
@@ -2222,7 +2235,7 @@ export class Game {
     if (!attackId) this.showVillageAttackProblem(remote);
     const wasAttacking = this.targeting.targetId !== 0;
     this.targeting.set(attackId);
-    this.manualTarget = manual && attackId !== 0;
+    this.manualTarget = (mode === 'manual' || mode === 'movingAttack') && attackId !== 0;
     if (!attackId) {
       // 转去查看队友时，停下上一次追击已下达的移动。
       this.ring.hide();
@@ -2404,7 +2417,7 @@ export class Game {
 
   /** 放弃当前的目标。notify 为 false 时不通知服务器（服务器自己已经清掉了，比如玩家死亡）。 */
   private clearTarget(notify: boolean, input?: 'manual' | 'stop'): void {
-    this.input?.cancelAttack();
+    this.releaseHeldAttack();
     this.manualTarget = false;
     this.chaseSuspended = false;
     this.chaseMoveActive = false;

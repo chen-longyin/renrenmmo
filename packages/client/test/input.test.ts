@@ -817,24 +817,48 @@ it('切换操作模式会丢弃未完成的鼠标技能与地面导航，旧默�
   input.dispose();
 });
 
+function attackControls(mode: 'mouse' | 'wasd') {
+  const canvas = makeCanvas();
+  const send = vi.fn().mockReturnValue(true);
+  const game = Object.create(Game.prototype) as Game;
+  Object.assign(game, {
+    selfName: '法师', selfView: { root: { rotation: { y: 0 } } }, selfDead: false, mouseAttackSlot: null,
+    local: { inCombatMotion: false }, targeting: { targetId: 7 }, manualTarget: false,
+    hud: { panelOpen: false, mouseAction: () => ({ kind: 'attack' }) },
+    net: { send }, onAttackPick: () => true,
+  });
+  const input = new Input(canvas, new PerspectiveCamera(), () => {}, undefined, undefined, undefined, undefined,
+    undefined, (px, py) => game['onAttackPick'](px, py), pressed => game['sendAttack'](pressed),
+    (slot, px, py) => game['onMouseSkill'](slot, px, py),
+    slot => game['onMouseRelease'](slot),
+    slot => game['onMouseHold'](slot));
+  input.controlMode = mode;
+  Object.assign(game, { input });
+  return { canvas, input, game, send };
+}
+
+it.each(['mouse', 'wasd'] as const)('%s 自动普攻时开始读条，停止旧按键续报，允许再次按下普攻', mode => {
+  const { canvas, input, game, send } = attackControls(mode);
+  mouse(canvas, 'pointerdown', 50, 50, 0, 1);
+  game['useSkill']('arcaneBurst');
+  input.update(performance.now() + 600);
+  mouse(canvas, 'pointerup', 50, 50, 0, 0);
+  expect(send.mock.calls).toEqual([
+    [{ t: 'attack', pressed: true }],
+    [{ t: 'skill', skill: 'arcaneBurst' }],
+    [{ t: 'attack', pressed: false }],
+  ]);
+  expect(game['targeting'].targetId).toBe(7);
+  mouse(canvas, 'pointerdown', 50, 50, 0, 1);
+  expect(send).toHaveBeenLastCalledWith({ t: 'attack', pressed: true });
+  input.dispose();
+});
+
 it('WASD 鼠标长按普通攻击持续续报，切键、抬起和失焦及时停止', (context) => {
   let now = 1000;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
   context.onTestFinished(() => clock.mockRestore());
-  const canvas = makeCanvas();
-  const send = vi.fn();
-  const game = Object.create(Game.prototype) as Game;
-  Object.assign(game, {
-    selfView: {}, selfDead: false, mouseAttackSlot: null,
-    hud: { panelOpen: false, mouseAction: () => ({ kind: 'attack' }) },
-    net: { send }, pickAt: () => 0, onAttackPick: () => true,
-  });
-  const input = new Input(canvas, new PerspectiveCamera(), () => {}, undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined,
-    (slot, px, py) => game['onMouseSkill'](slot, px, py),
-    slot => game['onMouseRelease'](slot),
-    slot => game['onMouseHold'](slot));
-  input.controlMode = 'wasd';
+  const { canvas, input, send } = attackControls('wasd');
   mouse(canvas, 'pointerdown', 50, 50, 0, 1);
   expect(send).toHaveBeenLastCalledWith({ t: 'attack', pressed: true });
   for (let step = 1; step <= 5; step++) {
