@@ -564,15 +564,19 @@ node tools/models/build-portraits.mjs --chromium /path/to/chromium
 
 ### 四职业素材与专项验证
 
-职业模型和动作由素材库的 `scripts/professions.mjs`、`src/lib/professionPose.ts` 维护。重建游戏的七阶弓、箭袋、男女锁甲、缩略图与动作后，在素材库导入预览，再做双向核对。按实际路径设置两个仓库的位置。
+职业模型、动作与分件接缝由素材库的 `scripts/professions.mjs`、`src/lib/professionPose.ts`、`src/lib/skinSeams.ts` 维护。重建游戏的七阶弓、箭袋、男女锁甲、缩略图与动作后，在素材库导入预览，再做双向核对。按实际路径设置两个仓库的位置。
 
 ```bash
 GAME="$PWD"
 VIEWER=/root/workspace/renrenmmo-3dview
 MATERIAL_VIEWER="$VIEWER" node tools/models/build-professions.mjs
 MATERIAL_VIEWER="$VIEWER" node tools/models/build-professions.mjs --check
+pnpm --filter @mmo/server exec tsx ../../tools/models/export-atlas.mts
+pnpm --filter @mmo/server exec tsx ../../tools/models/export-atlas.mts --check
 (cd "$VIEWER" && npm run generate:preview -- "$GAME" && npm run generate:preview -- "$GAME" --check)
 ```
+
+装备快照由 `tools/models/export-atlas.mts` 读取共享物品表和客户端穿戴逻辑生成，使用工作区已有的 tsx 和模型工具依赖。产物为本地 `local-assets/atlas/manifest.json` 和青铜剑图标。更新职业归属、套装、模型、图标、握点或穿戴变换后重新导出并在图鉴中校验。快照覆盖六种体型、24 套职业防具、258 件不同物品及所需的发布文件摘要。预览不需要访问游戏服务器或连接数据库。
 
 只在使用 dev schema 和 Redis 1 的独立测试服执行四职业混合压测。每两名机器人轮换一次职业，带 30 级装备入场，使用普通攻击与对应技能。脚本只处理本轮新建的开发账号。
 

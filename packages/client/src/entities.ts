@@ -22,10 +22,11 @@ import { bestSetGlow, SetGlow } from './setVisuals';
 import { tintOutfitMaterial } from './outfitMaterials';
 import { loadModelSource } from './modelSources';
 import { ModelSubscriptions } from './modelSubscriptions';
+import { skinSeams } from './skinSeams';
 import { disposeSkeletons, equipmentBindings } from './skinnedEquipment';
 import { factionCrest } from './ui';
 import { WeaponTrail } from './meleeEffects';
-import { motionStyle, STAFF_BOLT_MS, WeaponMotions } from './weaponMotions';
+import { handScale, motionStyle, quiverTransform, STAFF_BOLT_MS, WeaponMotions } from './weaponMotions';
 import type { MotionStyle } from './weaponMotions';
 import { FootContacts } from './footprints';
 import runGaits from './runGaits.json';
@@ -468,6 +469,7 @@ export class EntityView {
   private readonly lowerRuns = new Map<THREE.AnimationAction, THREE.AnimationAction>();
   private runningTurn: -1 | 0 | 1 = 0;
   private runDirection: keyof typeof RUN_BEARING = 'forward';
+  private seams?: ReturnType<typeof skinSeams>;
   private stridePose: StridePose | null = null;
   private strideTarget = 0;
   private strideAngle = 0;
@@ -842,6 +844,7 @@ export class EntityView {
         if (skin?.map) skinMap = skin.map;
       });
       this.applyBodyMaterials(model, skinMap);
+      if (this.player) this.seams = skinSeams(model);
       this.root.add(model);
       this.model = model;
       this.mountedAppearance = this.appearance;
@@ -1243,17 +1246,14 @@ export class EntityView {
       tip.position.set(0, 1.08, 0);
       weapon.add(tip);
     }
-    weapon.scale.multiplyScalar(Math.max(0.88, bodyScale));
-    if (ITEMS[item].classOnly === 'knight') weapon.scale.multiplyScalar(.85);
+    weapon.scale.multiplyScalar(handScale(item, bodyScale));
     if (this.weaponKind === 'bow' && this.itemAssets[item]?.held) {
       const spine = this.model?.getObjectByName('spine_02');
       const rest = this.bindPose?.getObjectByName('spine_02');
       if (spine && rest) void loadQuiver().then(bag => {
         if (this.disposed || this.weaponObject !== weapon) return;
         rest.getWorldQuaternion(bag.quaternion).invert();
-        bag.position.set(-.04,.045,-.21).applyQuaternion(bag.quaternion);
-        bag.rotateZ(.41);
-        bag.scale.setScalar(Math.max(.85, bodyScale));
+        quiverTransform(bag, bodyScale);
         bag.visible = !this.relicBag;
         this.quiver = bag;
         spine.add(bag);
@@ -1414,6 +1414,7 @@ export class EntityView {
         material.visible = !hidden.has(material.name as BodyLayer);
       }
     }
+    this.seams?.update(hidden);
     if (this.hairAnchor) this.hairAnchor.visible = !this.worn.has('head');
   }
 
@@ -1853,6 +1854,8 @@ export class EntityView {
     this.worn.clear();
     this.npcOutfit = null;
     this.bindPose = null;
+    this.seams?.dispose();
+    this.seams = undefined;
     if (this.model) disposeSkeletons(this.model);
     this.model?.removeFromParent();
     this.model = null;

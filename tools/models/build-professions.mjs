@@ -23,6 +23,10 @@ const clientCode = materialOutput(root, path.join(client,'src'));
 if (check) {
   if (!fs.readFileSync(clientCode.file('professionPose.ts')).equals(pose)) throw Error('职业动作与素材库不一致');
 } else clientCode.write('professionPose.ts',pose);
+const seams = fs.readFileSync(path.join(library,'src/lib/skinSeams.ts'));
+if (check) {
+  if (!fs.readFileSync(clientCode.file('skinSeams.ts')).equals(seams)) throw Error('服装接缝与素材库不一致');
+} else clientCode.write('skinSeams.ts',seams);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hash = file => sha(fs.readFileSync(file));
 const catalogPath = path.join(client, 'src/outfitCatalog.json');

@@ -4,7 +4,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { ITEMS } from '@mmo/shared';
 import type { DropInfo, EquipSlot, ItemId } from '@mmo/shared';
-import { equipmentTint, isOutfitSkinMaterial, itemModelRef } from './equipmentModels';
+import { equipmentArt, equipmentTint, isOutfitSkinMaterial, itemModelRef } from './equipmentModels';
 import { weaponEnchantment } from './enchantments';
 import { tintOutfitMaterial } from './outfitMaterials';
 import { loadModelSource } from './modelSources';
@@ -88,11 +88,12 @@ const ITEM_LOOKS: Partial<Record<ItemId, ItemLook>> = {
   battle_sigil: quaterniusLook(3.4, FINE_GLOW, 0.22),
 };
 
-function itemLook(id: ItemId): ItemLook {
+export function itemLook(id: ItemId): ItemLook {
   const original = ITEM_LOOKS[id];
   if (original) return original;
   const def = ITEMS[id];
-  const held = def.weapon ? { grip: 0, scale: 1 } : undefined;
+  // 同一成品的握点也必须复用，尤其是黎明和巨龙法杖。品质与染色仍取当前物品。
+  const held = def.weapon ? ITEM_LOOKS[equipmentArt(id)]?.held ?? { grip: 0, scale: 1 } : undefined;
   return { scale: def.weapon ? 1.2 : def.slot === 'chest' || def.slot === 'offHand' ? 1.6 : 2.8,
     tint: equipmentTint(id), color: { common: COMMON_GLOW, fine: FINE_GLOW, rare: RARE_GLOW, legendary: 0xffaf42 }[def.quality],
     tilt: def.weapon ? 0.94 : 0.16, held };

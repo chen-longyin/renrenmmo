@@ -146,20 +146,35 @@ export class WeaponMotions {
 
   /** 模型沿 +Y。只修正手持副本，沿用七阶木杖、盾牌与掉落各自的原始坐标。 */
   mount(weapon: THREE.Object3D, kind: WeaponKind): void {
-    if (this.style === 'staff') {
-      weapon.scale.setScalar(.84 * this.scale);
-      weapon.quaternion.identity();
-      weapon.position.set(0, -.18, .007).multiplyScalar(weapon.scale.x);
-    } else {
-      // 游戏内双刃斧、双手锤使用同一套 1.18 米的导出尺寸，原点在全长的 28% 处。
-      const axe = kind === 'axe';
-      weapon.scale.setScalar((axe ? 1.01 : .97) / 1.18 * this.scale);
-      weapon.quaternion.copy(bladeRotation);
-      if (axe) weapon.quaternion.multiply(new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(-.0287, 1, 0).normalize(), up));
-      weapon.position.set(axe ? -.0053 : -.0002, axe ? .21 : .197, 0)
-        .multiplyScalar(weapon.scale.x).applyQuaternion(weapon.quaternion);
-    }
+    applyMotionMount(weapon, this.style, kind, this.scale);
     this.socket.add(weapon);
   }
+}
+
+/** 预览导出和客户端共同使用动作包定义的局部坐标系。 */
+export function applyMotionMount(weapon: THREE.Object3D, style: MotionStyle, kind: WeaponKind, scale: number): void {
+  if (style === 'staff') {
+    weapon.scale.setScalar(.84 * scale);
+    weapon.quaternion.identity();
+    weapon.position.set(0, -.18, .007).multiplyScalar(weapon.scale.x);
+  } else {
+    // 游戏内双刃斧、双手锤使用同一套 1.18 米的导出尺寸，原点在全长的 28% 处。
+    const axe = kind === 'axe';
+    weapon.scale.setScalar((axe ? 1.01 : .97) / 1.18 * scale);
+    weapon.quaternion.copy(bladeRotation);
+    if (axe) weapon.quaternion.multiply(new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(-.0287, 1, 0).normalize(), up));
+    weapon.position.set(axe ? -.0053 : -.0002, axe ? .21 : .197, 0)
+      .multiplyScalar(weapon.scale.x).applyQuaternion(weapon.quaternion);
+  }
+}
+
+export function handScale(item: keyof typeof ITEMS, bodyScale: number): number {
+  return Math.max(.88, bodyScale) * (ITEMS[item].classOnly === 'knight' ? .85 : 1);
+}
+
+export function quiverTransform(bag: THREE.Object3D, bodyScale: number): void {
+  bag.position.set(-.04, .045, -.21).applyQuaternion(bag.quaternion);
+  bag.rotateZ(.41);
+  bag.scale.setScalar(Math.max(.85, bodyScale));
 }
