@@ -93,7 +93,7 @@ fi
 
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=部署测试', '-c', 'user.email=deployment@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, stdio: 'pipe' });
   git('init', '-q'); git('add', '.'); git('commit', '-qm', '部署测试夹具');
-  const run = (extra: Record<string, string> = {}) => spawnSync('bash', [join(repo, 'deploy/deploy.sh')], {
+  const run = (extra: Record<string, string> = {}, ref = 'HEAD') => spawnSync('bash', [join(repo, 'deploy/deploy.sh'), ref], {
     cwd: repo, encoding: 'utf8', timeout: 10_000,
     env: { ...process.env, PATH: bin + ':' + process.env.PATH, DEPLOY_TEST_STATE: state, ...extra },
   });
@@ -138,8 +138,37 @@ touch "$DEPLOY_TEST_STATE/verified"
     writeFileSync(join(previous, '019_mage_class.sql'), '');
     writeFileSync(join(previous, '023_expand_world.sql'), '');
   };
-  return { run, active, enabled, events, app, oldApp, envDir, oldEnvDir, units, config, oldRelease, addManaMigration, addCompactMigration };
+  return { repo, git, run, active, enabled, events, app, oldApp, envDir, oldEnvDir, units, config, oldRelease, addManaMigration, addCompactMigration };
 }
+
+it('发布新玩法要递增小版本号，重发、仅补说明和回退保留版本号', () => {
+  const f = installation();
+  const shared = join(f.repo, 'packages/shared/src');
+  mkdirSync(shared, { recursive: true });
+  const setVersion = (version: string) =>
+    writeFileSync(join(shared, 'constants.ts'), "export const GAME_VERSION = '" + version + "';\n");
+  const commit = (title: string) => {
+    f.git('add', '.');
+    f.git('commit', '-qm', title);
+  };
+  setVersion('1.9.0');
+  commit('发布原版本');
+  expect(f.run().status).toBe(0);
+  expect(f.run().status).toBe(0);
+  writeFileSync(join(f.repo, 'README.md'), '补记上线时间');
+  commit('仅更新文档');
+  expect(f.run().status).toBe(0);
+  const before = realpathSync(join(f.app, 'current'));
+  writeFileSync(join(shared, 'military.ts'), 'export const level = 15;');
+  commit('增加军衔');
+  expect(f.run().stderr).toContain('递增游戏小版本号');
+  expect(realpathSync(join(f.app, 'current'))).toBe(before);
+  expect(f.active('renrenmmo')).toBe(true);
+  setVersion('1.10.0');
+  commit('递增小版本号');
+  expect(f.run().status).toBe(0);
+  expect(f.run({}, 'HEAD~2').status).toBe(0);
+});
 
 it('更名复用线上配置，验证构建后交接端口，并保留跨目录的旧资源', () => {
   const f = installation(), result = f.run();

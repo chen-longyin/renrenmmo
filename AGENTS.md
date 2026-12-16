@@ -323,6 +323,8 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 
 ## 线上环境
 
+每次发布新版本都要递增 `packages/shared/src/constants.ts` 的 `GAME_VERSION` 小版本号（例如 v1.1.0 → v1.2.0），同步 `README.md` 的当前版本，在 `docs/RELEASE_NOTES.md` 顶部新增对应版本的玩家说明。保留历次发布记录，写清玩法、数值和老角色需要做的事。版本号和说明在部署前提交，健康检查通过后按北京时间补记实际上线时间。重发同一版本或回退时沿用原版本号。协议、地图和存档版本各自按需更新。
+
 这台开发机同时也是线上环境，改代码之前要知道：
 
 - 线上版本是 systemd 服务 `renrenmmo`，代码在 `/opt/renrenmmo/current`（某个提交的副本），配置在 `/etc/renrenmmo/env`，监听 `[::1]:5173`，玩家通过预览域名访问。工作区里的改动不会影响它，直到执行 `deploy/deploy.sh`。发布命令和文件权限见 [README 的部署说明](README.md#部署)。
@@ -371,7 +373,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - 施法动画用 `build.mjs --complete --mage-only` 从 UAL Pro 原素材重定向，输出六份动画包到 `models/mage/`；保持原身体包不变，按职业延迟加载，并检查异步结果的模型身份。法力药水用 `build-advanced-items.mjs ... --mage-only` 导出，不使用程序化替代模型。
 - 专项压测 `pnpm capacity --count 50 --duration 60 --mages --local-cleanup`，只对开发服本次新建账号准备法师装备，结束自动清理。必须检查法术完成、法术命中和 fractionalManaUpdates 大于 0，未知实体、failedFlushes 和 skippedTicks 为 0。
 
-## 军衔与军功（协议 42）
+## 军衔与军功（v1.2.0，协议 42）
 
 - 规则见 [军衔与军功](docs/MILITARY_RANKS.md)。军功、护运积分、原功勋各自独立。15 级授衔，非击杀军功最多补到 880。少校起只有敌方阵营的有效主攻击杀增加军功。客户端只发查榜与按周领取意图，排名和奖励由服务端判定。
 - 主攻按最近 15 秒有效扣血计，普通、反甲、套装三条伤害路径都要记录。保留最后一击者的战利品归属。奖励、补给与原玩法事务共同写入迁移 030 的军功记录，数据库确认后才发布。巨龙军功按击败时的资格和周键随整场结算，离场时保留判定所需的角色信息，补领个人奖励不再记分。

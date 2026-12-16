@@ -191,6 +191,27 @@ git -C "$REPO_DIR" archive --format=tar "$commit" | tar -x -C "$release"
 echo "$commit" > "$release/REVISION"
 rollback_target="$previous"
 if [ "$migrating" = 1 ]; then rollback_target="$legacy_current"; fi
+# 游戏内容有变动时检查小版本号。同一提交、回退到祖先提交和单独补记上线时间沿用原版本号。
+version_file=packages/shared/src/constants.ts
+if [ -n "$rollback_target" ] && [ -f "$rollback_target/REVISION" ] && [ -f "$rollback_target/$version_file" ]; then
+  prior_commit="$(cat "$rollback_target/REVISION")"
+  if git -C "$REPO_DIR" cat-file -e "$prior_commit^{commit}" &&
+     ! git -C "$REPO_DIR" merge-base --is-ancestor "$commit" "$prior_commit" &&
+     ! git -C "$REPO_DIR" diff --quiet "$prior_commit" "$commit" -- packages package.json pnpm-lock.yaml \
+       ':(exclude)packages/*/test/**' ':(exclude)packages/*/scripts/**' ':(exclude)**/*.md'; then
+    node --input-type=module - "$rollback_target/$version_file" "$release/$version_file" <<'JS' || die "请递增游戏小版本号，并同步 README.md 和 docs/RELEASE_NOTES.md。"
+import { readFileSync } from 'node:fs';
+function version(path) {
+  const match = readFileSync(path, 'utf8').match(/^export const GAME_VERSION\s*=\s*['"](\d+)\.(\d+)\.\d+['"]/m);
+  if (!match) throw Error('无法读取 GAME_VERSION');
+  return [Number(match[1]), Number(match[2])];
+}
+const [oldMajor, oldMinor] = version(process.argv[2]);
+const [major, minor] = version(process.argv[3]);
+if (major < oldMajor || (major === oldMajor && minor <= oldMinor)) process.exit(1);
+JS
+  fi
+fi
 compact_migration=packages/server/migrations/027_compact_valley.sql
 backup_world=0
 backup_version=027
