@@ -85,6 +85,7 @@ export interface Player extends EntityBase {
   assets: import('@mmo/shared').VillageAssets;
   /** 套装触发状态的服务器权威计时；不落库，重登和死亡时重置。 */
   setRuntime: SetRuntime;
+  military?: import('@mmo/shared').MilitaryBadge;
   publishedHonor: string;
   publishedMerit: { balance: number; earned: number };
   awaitingWarehouse?: true;

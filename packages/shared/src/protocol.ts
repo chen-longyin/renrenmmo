@@ -1,3 +1,4 @@
+import type { MilitaryBadge, MilitaryMessage, MilitaryRequest } from './military';
 import { isCharacterClass } from './classes';
 import type { CharacterClass, MageCast, MageSpell } from './classes';
 import { MERIT_OFFERS, validWarehouse } from './relics';
@@ -87,6 +88,7 @@ export interface CharacterInfo {
   mageCast?: MageCast;
   relicUntil?: number;
   honor?: string;
+  military?: MilitaryBadge;
   motion?: CombatMotion;
   /** 进场时恢复装填进度，避免从头播放。 */
   reloadUntil?: number;
@@ -231,6 +233,7 @@ export function readChatText(value: unknown): string | null {
 export type ClientMsg =
   | DuelRequest
   | VillageMessage
+  | MilitaryRequest
   | { t: 'reload' }
   | { t: 'interact'; id: string }
   | { t: 'cancelInteraction' }
@@ -307,6 +310,7 @@ export type ServerMsg =
   | { t: 'relicCarrier'; id: number; until: number }
   | { t: 'relicChannel'; action: RelicChannel | null; until: number }
   | { t: 'villageHint'; text: string }
+  | MilitaryMessage
   | { t: 'warehouseState'; bank: Bag }
   | { t: 'merit'; balance: number; earned: number }
   | { t: 'honor'; id: number; title: string }
@@ -424,6 +428,11 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'duelSurrender':
       return Object.keys(m).length === 2 && Number.isSafeInteger(m.duelId) && (m.duelId as number) > 0
         ? { t: m.t, duelId: m.duelId as number } : null;
+    case 'claimMilitary':
+      return Object.keys(m).length === 2 && typeof m.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.week) &&
+        Number.isFinite(Date.parse(m.week)) && new Date(m.week).toISOString().slice(0, 10) === m.week &&
+        new Date(m.week).getUTCDay() === 1 ? { t: m.t, week: m.week } : null;
+    case 'militaryBoard':
     case 'openWarehouse':
     case 'buyWarehouseSlot': return Object.keys(m).length === 1 ? { t: m.t } : null;
     case 'warehouse': {

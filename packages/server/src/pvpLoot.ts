@@ -1,3 +1,4 @@
+import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { VillageAssets } from '@mmo/shared';
@@ -43,7 +44,7 @@ export interface SavedLootStack extends LootStack {
   reservedFor?: { characterId: number; until: number };
 }
 
-export type LootTransfer =
+export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'dragon'; worldKey: string; encounter: number; stacks: readonly LootStack[] }
   | { kind: 'chest'; worldKey: string; objectId: string; generation: number; cooldownMs: number; stacks: readonly LootStack[] }
   | { kind: 'inventory' }
@@ -51,7 +52,7 @@ export type LootTransfer =
   | { kind: 'relic'; change: RelicChange; assets?: VillageAssets }
   | { kind: 'discard'; stacks: readonly LootStack[] }
   | { kind: 'death'; stacks: readonly LootStack[] }
-  | { kind: 'pickup'; key: string; before: number; count: number };
+  | { kind: 'pickup'; key: string; before: number; count: number });
 
 interface TransferResult {
   id: string;
@@ -129,6 +130,12 @@ export async function writeLootTransfer(
        WHERE world_key = $21 AND encounter = $22 AND character_id = $2 AND EXISTS (SELECT 1 FROM saved)
      ), picked AS (
        UPDATE pvp_drops SET count = $10::int WHERE id IN (SELECT id FROM reserved) AND EXISTS (SELECT 1 FROM saved)
+     ), military_saved AS (
+       INSERT INTO military_events (transfer_id,character_id,faction,week,at_ms,source,points,opponent,supply_rank)
+       SELECT $1, m.id, m.faction, m.week, m.at, m.source, m.points, m.opponent, m."supplyRank"
+       FROM jsonb_to_recordset($34::jsonb) AS m(id int, faction text, week text, at bigint, source text,
+         points int, opponent int, "supplyRank" smallint)
+       CROSS JOIN saved
      )
      SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM applied
      UNION ALL
@@ -147,6 +154,7 @@ export async function writeLootTransfer(
       JSON.stringify(readRunePouch(state.runes)),
       assets?.bank.capacity ?? null,
       JSON.stringify(readEnhanceMap(state.equipmentEnhance, readEquipment(state.equipment, state.weapon))), state.focus ?? 100,
+      transfer.military?.length ? JSON.stringify(transfer.military.filter(paysMilitary)) : '[]',
     ],
   );
   const settledAt = result.rows[0]?.settled_at;

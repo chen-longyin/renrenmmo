@@ -1,3 +1,5 @@
+import type { MilitaryEvent, Results } from './military';
+import { saveResults } from './militaryStore';
 import { readFocus, isCharacterClass, maxMana, readMana } from '@mmo/shared';
 import { copyBag } from '@mmo/shared';
 import type { VillageAssets } from '@mmo/shared';
@@ -99,7 +101,7 @@ interface QueuedBattle {
   confirm: (settledAt: number | null) => void;
 }
 
-type QueuedAction = (QueuedLoot | QueuedBattle | { id: string; relic: RelicChange; confirm: () => void }) & { queuedAt: number };
+type QueuedAction = (QueuedLoot | QueuedBattle | { id: string; standings: Results; confirm: () => void } | { id: string; relic: RelicChange; confirm: () => void }) & { queuedAt: number };
 
 /** 只隔离数据库确定拒绝的数据。连接中断、未知提交结果、世界轮次冲突仍交给原有恢复流程。 */
 function isRowError(error: unknown): boolean {
@@ -109,6 +111,7 @@ function isRowError(error: unknown): boolean {
 
 /** 两个角色也可能在操作同一个对象。掉落只在创建事务确认后才可拾取。 */
 function sharedResource(action: QueuedAction): string | undefined {
+  if ('standings' in action) return 'military:' + action.standings.week;
   if ('relic' in action) return 'relic:' + action.relic.key;
   if ('battle' in action) return 'dragon:' + action.battle.worldKey;
   const t = action.transfer;
@@ -141,7 +144,7 @@ function copyState(state: CharacterState): CharacterState {
  * 写失败时数据留在内存里，下一次 flush 再试。
  */
 export class CharacterStore {
-  onChestConflict: ((characterId: number, worldKey: string, objectId: string) => void) | undefined;
+  onChestConflict: ((characterId: number, worldKey: string, objectId: string, discarded: MilitaryEvent[]) => void) | undefined;
   /** 还没开始写的最新状态。 */
   private readonly dirty = new Map<number, CharacterState>();
   /** 正在写的那一批。 */
@@ -178,7 +181,7 @@ export class CharacterStore {
       this.appearances, this.flushingAppearances]) {
       for (const id of states.keys()) ids.add(id);
     }
-    return ids.size + (this.lootQueue.some(action => 'battle' in action || 'relic' in action) ? 1 : 0);
+    return ids.size + (this.lootQueue.some(action => !('transfer' in action)) ? 1 : 0);
   }
 
   get pendingLootCount(): number {
@@ -215,6 +218,10 @@ export class CharacterStore {
     this.vitals.delete(characterId);
     this.lootQueue.push(action);
     this.latestLootSave.set(characterId, action);
+  }
+
+  queueResults(standings: Results, confirm: () => void): void {
+    this.lootQueue.push({ id: randomUUID(), queuedAt: performance.now(), standings, confirm });
   }
 
   queueRelic(relic: RelicChange, confirm: () => void): void {
@@ -341,6 +348,7 @@ export class CharacterStore {
 
   private async writePending(): Promise<void> {
     const blocked = new Set<number>();
+    const blockedMilitary = new Set<number>();
     const resources = new Set<string>();
     let failure: unknown;
     const remember = (error: unknown) => { failure ??= error; };
@@ -350,7 +358,11 @@ export class CharacterStore {
       const action = this.lootQueue[i];
       const characterId = 'characterId' in action ? action.characterId : undefined;
       const key = sharedResource(action);
-      if ((characterId === undefined || !blocked.has(characterId)) && (!key || !resources.has(key))) {
+      // 战败存档属于被击败者，得分者可能还在另一笔战败、护运或巨龙结算中。
+      const military = 'transfer' in action ? action.transfer.military : 'battle' in action ? action.battle.military : undefined;
+      const waiting = military?.some(e => blockedMilitary.has(e.id) ||
+        (e.opponent !== undefined && blockedMilitary.has(e.opponent)));
+      if (!waiting && (characterId === undefined || !blocked.has(characterId)) && (!key || !resources.has(key))) {
         let confirm: (() => void) | undefined;
         try {
           confirm = await this.writeAction(action);
@@ -374,6 +386,10 @@ export class CharacterStore {
       }
       if (characterId !== undefined) blocked.add(characterId);
       if (key) resources.add(key);
+      for (const e of military ?? []) {
+        blockedMilitary.add(e.id);
+        if (e.opponent !== undefined) blockedMilitary.add(e.opponent);
+      }
       i++;
     }
 
@@ -387,6 +403,10 @@ export class CharacterStore {
   }
 
   private async writeAction(action: QueuedAction): Promise<() => void> {
+    if ('standings' in action) {
+      await saveResults(this.db, action.standings);
+      return action.confirm;
+    }
     if ('relic' in action) {
       await writeRelicChange(this.db, action.id, action.relic);
       return action.confirm;
@@ -401,13 +421,17 @@ export class CharacterStore {
 
   private rejectChest(characterId: number, chest: Extract<LootTransfer, { kind: 'chest' }>): void {
     // 这些快照依赖尚未提交的钥匙消耗，不能把失败的操作经普通保存写回。
+    const discarded: MilitaryEvent[] = [];
     for (let i = this.lootQueue.length - 1; i >= 0; i--) {
       const queued = this.lootQueue[i];
-      if ('characterId' in queued && queued.characterId === characterId) this.lootQueue.splice(i, 1);
+      if ('characterId' in queued && queued.characterId === characterId) {
+        if (queued.transfer.military) discarded.push(...queued.transfer.military);
+        this.lootQueue.splice(i, 1);
+      }
     }
     this.latestLootSave.delete(characterId); this.dirty.delete(characterId); this.vitals.delete(characterId);
     this.flushCount++;
-    this.onChestConflict?.(characterId, chest.worldKey, chest.objectId);
+    this.onChestConflict?.(characterId, chest.worldKey, chest.objectId, discarded);
   }
 
   /** 正常仍是一条批量 SQL。只有确定整条 SQL 因数据错误被拒时，才对半拆分定位坏行。 */

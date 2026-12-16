@@ -274,6 +274,9 @@ wss.on('connection', (ws) => {
         // 预览没有账号库：私聊查不到收件人，其余频道照常投递。
         if (id !== null) void world.chat.send(id, id, msg, now, async () => undefined);
         break;
+      case 'militaryBoard': case 'claimMilitary':
+        if (id !== null) world.militaryAction(id, msg);
+        break;
       case 'relic': case 'warehouse': case 'openWarehouse': case 'meritExchange':
         if (id !== null) world.villageAction(id, msg, now);
         break;

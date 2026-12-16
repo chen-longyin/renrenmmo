@@ -3,6 +3,7 @@ import { ANCIENT_DRAGON, DRAGON_LEGENDARIES, dragonLegendaryPercent, dragonStats
 import { BattleContributions } from './contributions';
 import type { Affix, BossStatus, ItemId } from '@mmo/shared';
 import type { LootStack } from './pvpLoot';
+import type { MilitaryEvent, Participant } from './military';
 
 const RARE_EQUIPMENT = [
   ['blade_5', 'axe_5', 'hammer_5', 'mage_staff_5', 'knight_blade_5', 'knight_hammer_5', 'bow_5'],
@@ -49,6 +50,7 @@ export interface DragonBattle {
   /** 击败时的墙钟时间，必须随本场凭据固定，不能用数据库确认时间代替。 */
   defeatedAt: number;
   rewards: DragonReward[];
+  military?: MilitaryEvent[];
   /** 本场掉落的装备：结算确认后落地，按队伍模式分配，不进任何人的背包。 */
   equipment: ItemId;
   equipmentAffixes: readonly Affix[];
@@ -120,13 +122,13 @@ export class DragonChallenge {
     this.contributions.hit(characterId, amount, now, { story });
   }
 
-  leave(characterId: number, story: boolean): void {
-    this.contributions.leave(characterId, story);
+  leave(characterId: number, story: boolean, player?: Participant): void {
+    this.contributions.leave(characterId, story, player);
   }
 
   /** 达标、额外材料和装备候选均在击杀瞬间冻结，重试只读本次结果。 */
   finish(now: number, random: () => number, currentStory: (characterId: number) => boolean | undefined,
-    defeatedAt: number): DragonBattle {
+    defeatedAt: number, award?: (id: number, departed?: Participant) => MilitaryEvent[]): DragonBattle {
     const { level } = this.status;
     const stats = dragonStats(level);
     const { active, total } = this.contributions.freeze(stats.maxHp, now);
@@ -162,9 +164,11 @@ export class DragonChallenge {
       }
       rewards[best]!.embers++;
     }
+    const military = award ? eligible.flatMap(entry => award(entry.characterId, entry.departed)) : [];
     this.contributions.clear();
     this.status = { level, defeats: this.defeats, phase: 'settling' };
     return { worldKey: this.worldKey, encounter, defeatedAt, rewards, equipment, equipmentAffixes,
+      ...(military.length && { military }),
       candidates: candidates.map(entry => ({ characterId: entry.characterId, damage: entry.damage, score: entry.score })),
       contributors: entries.map(entry => ({ characterId: entry.characterId, damage: entry.recentHit ? entry.damage : 0, score: entry.score })),
       ownerCharacterId: null, drop: null, mageDrop: null };

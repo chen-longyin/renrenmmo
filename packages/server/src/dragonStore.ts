@@ -59,6 +59,11 @@ export async function writeDragonBattle(db: Queryable, id: string, battle: Drago
         r."equipmentAffixes" FROM stamped,
         jsonb_to_recordset($4::jsonb) AS r("characterId" int, xp int, gold int, sigils int, embers int,
           items jsonb, story boolean, equipment text, "equipmentAffixes" jsonb)
+    ), military_saved AS (
+      INSERT INTO military_events(transfer_id,character_id,faction,week,at_ms,source,points)
+      SELECT $3, m.id, m.faction, m.week, m.at, 'dragon', m.points
+      FROM stamped CROSS JOIN jsonb_to_recordset($7::jsonb) AS m(id int, faction text, week text, at bigint, points int)
+      WHERE m.points > 0
     ), created AS (
       INSERT INTO pvp_drops(id, owner_id, item, count, x, z, affixes, enhance, settled_at, public_at, expires_at, party)
       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.enhance, stamped.settled_at,
@@ -77,7 +82,8 @@ export async function writeDragonBattle(db: Queryable, id: string, battle: Drago
       battle.defeatedAt,
       JSON.stringify(drops.map(({ stack, key }) => ({ ...stack, id: key, owner_id: stack.ownerId,
           affixes: stack.affixes ?? null, enhance: stack.enhance ?? 0, exclusive_ms: stack.exclusiveMs ?? 0,
-          lifetime_ms: stack.lifetimeMs, party: stack.party ?? null })))]);
+          lifetime_ms: stack.lifetimeMs, party: stack.party ?? null }))),
+      JSON.stringify(battle.military ?? [])]);
   if (rows.length) {
     const settledAt = rows[0]?.settled_at;
     if (typeof settledAt !== 'number') throw new Error('巨龙装备落库时间无效');

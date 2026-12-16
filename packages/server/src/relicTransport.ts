@@ -12,7 +12,8 @@ interface RelicHost {
   notice(text: string): void;
   carrier(p: Player, until: number): void;
   guard(point: Point): number;
-  save(change: RelicChange, p: Player | undefined, reward: boolean, confirm: () => void): void;
+  escorts(p: Player, now?: number): Player[];
+  save(change: RelicChange, p: Player | undefined, reward: boolean, confirm: () => void, escorts: Player[]): void;
 }
 interface Channel { p: Player; action: RelicChannel; cargo?: Cargo; until: number; at: Point }
 const pointOf = (p: Point): Point => ({ x: p.x, z: p.z });
@@ -24,6 +25,7 @@ export class RelicTransport {
   private readonly cargo = new Map<string, Cargo>();
   private readonly channels = new Map<number, Channel>();
   private readonly forcedDrops = new Map<number, Point>();
+  private readonly routes = new Map<string, { distance: number; passed: Set<number>; credits: Map<number, number> }>();
   private guardId = 0;
   private defeated = false;
   private writing = false;
@@ -122,6 +124,8 @@ export class RelicTransport {
     const op = { key: this.key, before: prev.revision, stock: prev.stock, guard: prev.guard, nextRefill: prev.nextRefill, ...change };
     this.writing = true;
     this.settlingPlayer = p;
+    const route = op.cargo && this.routes.get(op.cargo.id);
+    const escorts = p && reward && route ? this.host.escorts(p, this.now).filter(m => (route.credits.get(m.characterId) ?? 0) >= 2) : [];
     this.host.save(op, p, reward, () => {
       this.depot = { stock: op.stock, guard: op.guard, nextRefill: op.nextRefill, revision: op.before + 1 };
       if (op.cargo) {
@@ -136,10 +140,13 @@ export class RelicTransport {
               this.cancel(ch.p, op.remove ? '这份物资已经过期。' : '这份物资已被他人拾取。');
           }
         }
+        // 放下、过期或易手后，新一段运输不能继承前一段的检查线。
+        this.routes.delete(c.id);
         if (op.remove) this.cargo.delete(c.id);
         else {
           this.cargo.set(c.id, c);
           const carrier = c.owner ? this.host.character(c.owner) : undefined;
+          if (carrier) this.trackRoute(c, carrier);
           if (carrier) { carrier.relicId = c.id; carrier.relicUntil = c.expires; this.host.carrier(carrier, c.expires); }
         }
       }
@@ -149,7 +156,7 @@ export class RelicTransport {
       this.host.broadcast({ t: 'relicStatus', status: this.status() });
       if (op.notice) this.host.notice(op.notice);
       if (reward) p?.conn.send({ t: 'villageHint', text: '物资已交付，获得 60 金币、10 功勋。' });
-    });
+    }, escorts);
   }
   private finish(ch: Channel, now: number): void {
     const { p, action } = ch;
@@ -178,9 +185,32 @@ export class RelicTransport {
     const distance = (at: Point) => Math.hypot(p.x-at.x, p.z-at.z);
     return (regions.sort((a,b) => distance(a)-distance(b))[0]?.name ?? '河谷') + '附近';
   }
+  private now = 0;
+  private trackRoute(c: Cargo, p: Player): void {
+    const at = mentorPosition(this.map.size, c.faction);
+    const distance = Math.hypot(p.x - at.x, p.z - at.z);
+    const route = this.routes.get(c.id);
+    if (!route) {
+      this.routes.set(c.id, { distance, passed: new Set(), credits: new Map() });
+      return;
+    }
+    for (const line of [170, 105, 40]) {
+      if (route.distance <= line || distance > line || route.passed.has(line)) continue;
+      route.passed.add(line);
+      for (const mate of this.host.escorts(p)) {
+        route.credits.set(mate.characterId, (route.credits.get(mate.characterId) ?? 0) + 1);
+      }
+    }
+    route.distance = distance;
+  }
   tick(now: number): void {
+    this.now = now;
     const d = this.depot;
     if (!d) return;
+    for (const c of this.cargo.values()) {
+      const p = c.owner && this.host.character(c.owner);
+      if (p && !p.dead && p.disconnectedUntil === null) this.trackRoute(c, p);
+    }
     if (now >= this.nextMarkers) {
       this.nextMarkers = now + RELIC.markerMs;
       const markers: CarrierMarker[] = [];

@@ -1,3 +1,5 @@
+import { MilitaryPanel } from './militaryPanel';
+import { killPoints, MILITARY_LEVEL_GAP, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
@@ -106,6 +108,7 @@ interface Remote {
   relicUntil?: number;
   combatTargetId?: number;
   honor?: string;
+  military?: MilitaryBadge;
   restAt?: Point;
   view: EntityView;
   buffer: SnapshotBuffer;
@@ -288,6 +291,7 @@ export class Game {
   private readonly interactions: InteractionView;
   private quest: QuestView | null = null;
   private questState: QuestSnapshot | null = null;
+  private readonly military: MilitaryPanel;
   private selfView: EntityView | null = null;
   private selfName: string | null = null;
   private selfDead = false;
@@ -402,6 +406,9 @@ export class Game {
       (x,z) => this.requestMove(x,z), () => this.clearTarget(true, 'stop'), () => {
         this.headingToShop = null; this.headingToWarehouse = null; this.quest?.interrupt(); this.interactions.close();
       });
+    this.military = new MilitaryPanel(hud, msg => net.send(msg), () => this.relics.mentor('supply'));
+    this.relics.onSupply = () => { this.military.setNear(true); this.military.show('supply'); };
+    hud.onMilitary = () => this.military.show('career');
     this.interactions.onRelicBagReady = () => {
       if (this.relics.carriedUntil) this.showCarrier(this.selfId,this.relics.carriedUntil);
       for (const [id,r] of this.remotes) if (r.relicUntil) this.showCarrier(id,r.relicUntil);
@@ -584,9 +591,30 @@ export class Game {
         this.relics.panel.merit(msg.balance, msg.earned);
         this.hud.setOwnHonor([honorTitle(msg.earned), '功勋 ' + msg.balance].filter(Boolean).join(' · '));
         break;
+      case 'militaryStatus': {
+        this.military.update(msg.status, msg.notice);
+        if (msg.notice && !this.military.open) this.interactions.notify(msg.notice);
+        const target = this.remotes.get(this.selectedId);
+        if (target) this.targetHonor(target);
+        break;
+      }
+      case 'militaryError':
+        this.military.error(msg.text);
+        if (!this.military.open) this.interactions.notify(msg.text);
+        break;
+      case 'militaryBoard': this.military.ranking(msg.standings); break;
+      case 'militaryBadge': {
+        this.viewOf(msg.id)?.setMilitary(msg.badge);
+        const other = this.remotes.get(msg.id);
+        if (other) {
+          other.military = msg.badge;
+          if (msg.id === this.selectedId) this.targetHonor(other);
+        }
+        break;
+      }
       case 'honor': {
         const r = this.remotes.get(msg.id); if (r) r.honor = msg.title;
-        if (msg.id === this.selectedId) this.hud.setTargetHonor(msg.title);
+        if (r && msg.id === this.selectedId) this.targetHonor(r);
         break;
       }
       case 'chests': this.interactions.chests(msg.states); break;
@@ -779,7 +807,11 @@ export class Game {
         this.interactions.progression(msg.level);
         this.selfMaxHp = playerMaxHp(msg.level, this.selfClass);
         this.hud.setProgression(msg.level, msg.xp);
-        if (changed) this.relics.panel.levelChanged();
+        if (changed) {
+          this.relics.panel.levelChanged();
+          const target = this.remotes.get(this.selectedId);
+          if (target?.military) this.targetHonor(target);
+        }
         this.hud.setHp(this.selfHp, this.selfMaxHp);
         break;
       }
@@ -867,6 +899,7 @@ export class Game {
             view?.setMaxHp(msg.maxHp, remote.hp);
             if (msg.id === this.selectedId) {
               this.hud.setTargetHp(remote.hp, msg.maxHp);
+              if (remote.military) this.targetHonor(remote);
               if (remote.monsterKind) this.portraits.queue.bind('target', monsterPortraitRequest(remote.monsterKind, msg.level),
                 image => this.hud.setTargetPortrait(image));
             }
@@ -962,6 +995,8 @@ export class Game {
     this.hud.onBuy = null;
     this.hud.onSell = null;
     this.hud.onEditAppearance = null;
+    this.hud.onMilitary = undefined;
+    this.military.dispose();
     this.hud.setExternalPanel(false);
     this.appearanceEditor.dispose();
     this.hud.closePanels();
@@ -1033,11 +1068,13 @@ export class Game {
             this.pathfinder, (x, z) => { this.relics.interrupt(); return this.requestMove(x, z); }, () => this.selfView?.interact(),
             () => this.relics.level);
           this.quest.mountActivity(this.relics.journal);
+          this.quest.dialog.militaryButton.onclick = () => { this.quest?.dialog.close(); this.relics.onSupply?.(); };
           this.quest.dialog.meritButton.onclick = () => { this.quest?.dialog.close(); this.relics.mentor('exchange'); };
           this.quest.dialog.deliverButton.onclick = () => { this.quest?.dialog.close(); this.relics.mentor('deliver'); };
           if (this.questState) this.quest.setState(this.questState);
         }
       } else this.selfView.clearSpeech();
+      this.selfView.setMilitary(info.military);
       if (info.appearance) this.selfView.setAppearance(info.appearance);
       this.portraits.queue.bind('self', { kind: 'player', name: info.name, appearance: this.selfView.characterAppearance }, image => this.hud.setPlayerPortrait(image));
       this.relics.faction = info.faction; this.relics.level = info.level;
@@ -1082,6 +1119,8 @@ export class Game {
       this.world.scene.add(remote.view.root);
     }
     remote.honor = info.honor;
+    remote.military = info.military;
+    if (info.kind === 'player') remote.view.setMilitary(info.military);
     remote.combatTargetId = info.combatTargetId;
     this.showCarrier(info.id, info.relicUntil ?? 0);
     remote.restAt = info.restAt;
@@ -1195,6 +1234,7 @@ export class Game {
       this.input.enabled = !dead && !this.hud.panelOpen;
       this.joystick.setVisible(this.landscapeTouchQuery.matches && !dead && !this.hud.panelOpen);
       if (dead) {
+        this.military.close();
         // 倒在服务器说的位置，放下手头的一切。
         this.resetKeyboardState();
         this.local.place(x, z);
@@ -2246,6 +2286,17 @@ export class Game {
     this.showSelectedTarget(id, remote, automatic);
   }
 
+  private targetHonor(remote: Remote): void {
+    const badge = remote.military;
+    if (!badge) { this.hud.setTargetHonor(remote.honor ?? ''); return; }
+    const own = this.military.rank;
+    const enemy = remote.faction !== this.selfFaction;
+    const expected = own !== undefined && enemy && this.relics.level - remote.view.characterLevel <= MILITARY_LEVEL_GAP
+      ? '预计 +' + killPoints(own, badge.rank) + ' 军功' : '';
+    this.hud.setTargetHonor([MILITARY_RANKS[badge.rank].name, expected,
+      badge.title && MILITARY_TITLES[badge.title], remote.honor].filter(Boolean).join(' · '));
+  }
+
   /** 只更新查看的对象；单挑接受时显示对手，但不替玩家发出攻击或追击。 */
   private showSelectedTarget(id: number, remote: Remote, automatic = false): void {
     const changed = this.selectedId !== id;
@@ -2254,7 +2305,7 @@ export class Game {
       kind: 'player', id, faction: remote.faction, portrait: remote.view.portrait, hostile: remote.faction !== this.selfFaction,
       duelling: this.duelSession.opponentId === id,
     } : { kind: 'monster', monsterKind: remote.monsterKind }, automatic);
-    this.hud.setTargetHonor(remote.honor ?? '');
+    this.targetHonor(remote);
     this.showTargetAttacker(remote);
     if (changed) {
       this.resetThreat();
@@ -2655,11 +2706,15 @@ export class Game {
     this.updateMerchant(dt);
     this.updateWarehouse(dt);
     this.relics.update(this.local, this.local.hasMovement, this.selfDead, this.net.serverNow());
-    if (this.quest?.dialog.open && this.selfFaction) {
+    if ((this.quest?.dialog.open || this.military.open) && this.selfFaction) {
       const at = mentorPosition(this.map.size, this.selfFaction);
       const away = Math.hypot(at.x-this.local.x, at.z-this.local.z) > CLIENT_QUEST_INTERACTION_RANGE;
-      this.quest.dialog.meritButton.hidden = away;
-      this.quest.dialog.deliverButton.hidden = away || !this.relics.carriedUntil;
+      this.military.setNear(!away && !this.selfDead);
+      if (this.quest?.dialog.open) {
+        this.quest.dialog.meritButton.hidden = away;
+        this.quest.dialog.militaryButton.hidden = away;
+        this.quest.dialog.deliverButton.hidden = away || !this.relics.carriedUntil;
+      }
     }
     this.quest?.update(this.local.x, this.local.z, now, this.selfDead, dt, this.local.hasMovement || this.jumpInput === 'pending');
     this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail);

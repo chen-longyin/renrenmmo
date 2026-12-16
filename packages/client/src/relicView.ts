@@ -11,7 +11,7 @@ function button(text: string, run: () => void): HTMLButtonElement {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = run; return b;
 }
 interface Crate extends Point { id: number; cargo?: string; root: THREE.Group; model?: THREE.Object3D }
-type Visit = { at: Point; action: 'take' | 'deliver' | 'pickup' | 'exchange' | 'warehouse'; cargo?: string };
+type Visit = { at: Point; action: 'take' | 'deliver' | 'pickup' | 'exchange' | 'supply' | 'warehouse'; cargo?: string };
 export class RelicView {
   readonly journal = document.createElement('details');
   readonly crates = new Map<string, Crate>();
@@ -86,7 +86,8 @@ export class RelicView {
     this.visit({ at: crate, action: crate.cargo ? 'pickup' : 'take', cargo: crate.cargo });
     return true;
   }
-  mentor(action: 'deliver' | 'exchange'): void {
+  onSupply?: () => void;
+  mentor(action: 'deliver' | 'exchange' | 'supply'): void {
     if (this.faction) this.visit({ at: mentorPosition(this.map.size, this.faction), action });
   }
   /** 仓库只从安全区的仓库管理员进入，面板打开前先走到他身边。 */
@@ -147,6 +148,7 @@ export class RelicView {
     if (!this.near(v.at)) return;
     // 停在服务端当前位置，先撤销在途寻路，再让同一连接发起交互。
     this.stop();
+    if (v.action === 'supply') { this.onSupply?.(); return; }
     if (v.action === 'exchange') { this.panel.open('merit'); return; }
     if (v.action === 'take' && this.state?.guard) { this.props.notify('先击败北二桥遗迹守卫，再开启物资箱。'); return; }
     const msg: RelicRequest = v.action === 'pickup' ? { t: 'relic', action: 'pickup', cargo: v.cargo! } : { t: 'relic', action: v.action };

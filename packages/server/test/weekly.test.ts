@@ -167,6 +167,7 @@ describe('每周悬赏', () => {
     const merit = p.assets.merit;
     expect(world.weekly(id, 'turnIn', last.id)).toBe(true);
     expect(p.quests.weekly.clearClaimed).toBe(true);
+    expect(conn.messages.filter(m => m.t === 'militaryStatus').at(-1)?.status.total).toBe(8);
     expect(p.assets.merit).toBe(merit + last.merit + WEEKLY_CLEAR_MERIT);
     expect(world.getPlayer(id)!.items.dragon_ember ?? 0).toBeGreaterThanOrEqual(WEEKLY_CLEAR_EMBER);
   });

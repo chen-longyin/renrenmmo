@@ -1,3 +1,4 @@
+import { loadMilitary } from './militaryStore';
 import { CHARACTER_CLASSES, type CharacterClass, type ReshapeOffer } from '@mmo/shared';
 import { planReshape, confirmReshape, claimParcel } from './reshape';
 import { isRelicConflict, loadRelics, relicWorldKey } from './relicStore';
@@ -137,12 +138,14 @@ async function main(): Promise<void> {
       });
       scheduleSave(0);
     },
+    results(result, confirm) { characters.queueResults(result, confirm); scheduleSave(0); },
     relic(change, confirm) { characters.queueRelic(change, confirm); scheduleSave(0); },
     settleDragon(battle, confirm) {
       characters.queueDragonBattle(battle, settledAt => confirm(settledAt === null ? null : settledAt - performance.timeOrigin));
       scheduleSave(0);
     },
   }, compute, undefined, undefined, undefined, undefined, Math.random);
+  world.military.ledger.restore(await loadMilitary(pool));
   const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
     (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
   world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
@@ -173,7 +176,8 @@ async function main(): Promise<void> {
   }
 
   const chestRecoveryTimers = new Map<string, NodeJS.Timeout>();
-  characters.onChestConflict = (characterId, worldKey, objectId) => {
+  characters.onChestConflict = (characterId, worldKey, objectId, discarded) => {
+    world.military.ledger.cancel(discarded);
     // 真正的条件冲突不是网络失败：丢弃依赖快照并断开该角色，重进时从数据库恢复。
     const player = [...online.values()].find(p => p.characterId === characterId);
     if (player) {
@@ -397,6 +401,7 @@ async function main(): Promise<void> {
     // 背包和手里的武器不受死亡和位置的影响，存档里有就原样带进去。
     const playerId = world.join(session.name, client.conn, performance.now(), spawn, hp, saved.items, saved.weapon,
       { characterId: session.characterId, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
+        respawning: saved.hp === 0,
         focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,
         equipmentEnhance: saved.equipmentEnhance,
@@ -619,6 +624,10 @@ async function main(): Promise<void> {
           break;
         case 'discard':
           if (client.player) world.discard(client.player.playerId, msg, now);
+          break;
+        case 'militaryBoard':
+        case 'claimMilitary':
+          if (client.player) world.militaryAction(client.player.playerId, msg);
           break;
         case 'relic':
         case 'warehouse':

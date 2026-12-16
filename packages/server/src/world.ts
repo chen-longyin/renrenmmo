@@ -1,3 +1,6 @@
+import { MilitaryService } from './militaryService';
+import type { Results } from './military';
+import { militarySupplyItems, type MilitaryRequest } from '@mmo/shared';
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
@@ -265,6 +268,7 @@ export interface PlayerState {
 }
 
 interface PlayerProfile extends CharacterProfile {
+  respawning?: boolean;
   mana?: number;
   focus?: number;
   assets?: VillageAssets;
@@ -279,6 +283,7 @@ interface PlayerProfile extends CharacterProfile {
 }
 
 export interface WorldPersistence {
+  results?(result: Results, confirm: () => void): void;
   relic?(change: RelicChange, confirm: () => void): void;
   save(characterId: number, state: CharacterState): void;
   settleDragon?(battle: DragonBattle, confirm: (settledAt: number | null) => void): void;
@@ -334,6 +339,7 @@ export class World {
   private dragonWarned = false;
   readonly interactions: WorldInteractions;
   readonly relics: RelicTransport;
+  readonly military: MilitaryService;
   private relicGuard?: Monster;
   readonly chat: WorldChat;
   readonly map: GameMap;
@@ -462,6 +468,23 @@ export class World {
         this.checkpoint(p);
       },
     });
+    this.military = new MilitaryService({
+      find: id => this.characters.get(id),
+      players: () => this.players.values(),
+      badge: (p, badge) => this.broadcastNear(p.id, { t: 'militaryBadge', id: p.id, badge }),
+      notice: (faction, text) => {
+        const msg = this.chat.systemNotice(text);
+        for (const p of this.players.values()) if (p.faction === faction && p.disconnectedUntil === null) p.conn.send(msg);
+      },
+      save: (result, done) => this.persistence?.results ? this.persistence.results(result, done) : done(),
+      nearMentor: p => !!p.faction && this.nearQuestPoint(p, mentorPosition(this.map.size, p.faction)),
+      supply: (p, bag, rank, military) => {
+        p.bag = bag;
+        this.transferLoot(p, { kind: 'inventory', military }, this.clock, () => {
+          for (const [item, count] of militarySupplyItems(rank)) this.growth.produced(p, 'military', item, count);
+        });
+      },
+    }, this.wallClock);
     this.relics = new RelicTransport(map, {
       character: id => this.characters.get(id),
       near: (p, at) => this.nearQuestPoint(p, at),
@@ -469,8 +492,14 @@ export class World {
       notice: text => this.broadcastAll(this.chat.systemNotice(text)),
       carrier: (p, until) => this.broadcastNear(p.id, { t: 'relicCarrier', id: p.id, until }),
       guard: point => this.spawnRelicGuard(point),
-      save: (change, p, reward, confirm) => {
-        if (p) this.transferLoot(p, { kind: 'relic', change, ...(reward && { assets: p.assets }) }, this.clock, () => {
+      escorts: (p, now) => this.parties.members(p.characterId).filter(m => m !== p && m.faction === p.faction &&
+        !m.dead && m.disconnectedUntil === null && Math.hypot(m.x - p.x, m.z - p.z) <= 25 &&
+        (now === undefined || this.parties.shareReady(p.characterId, m.characterId, now))),
+      save: (change, p, reward, confirm, escorts) => {
+        const at = this.wallClock();
+        const military = p && reward ? [...this.military.ledger.reserve(p, 'delivery', at),
+          ...escorts.flatMap(m => this.military.ledger.reserve(m, 'escort', at))] : [];
+        if (p) this.transferLoot(p, { kind: 'relic', change, ...(reward && { assets: p.assets, military }) }, this.clock, () => {
           if (reward) {
             this.growth.gold(p, 'relic', RELIC.gold);
             this.publishMerit(p);
@@ -725,6 +754,7 @@ export class World {
     this.characters.set(characterId, player);
     this.chat.add(player);
     this.entities.set(id, player);
+    if (profile?.respawning) this.military.respawn(player, now);
     this.sendWelcome(player, now);
     this.addToView(player);
     this.parties.online(player, now);
@@ -864,6 +894,7 @@ export class World {
     this.interactions.welcome(p);
     this.relics.welcome(p);
     p.conn.send({ t: 'merit', ...p.publishedMerit });
+    this.military.publish(p, undefined, true);
     if (this.boss) p.conn.send({ t: 'bossStatus', status: this.dragon.status });
   }
 
@@ -873,7 +904,7 @@ export class World {
     this.keyboardSteps.delete(player);
     this.duels.interrupt(id, 'disconnected', this.clock);
     this.parties.offline(player, this.clock);
-    this.dragon.leave(player.characterId, onDragonChapter(player));
+    this.dragon.leave(player.characterId, onDragonChapter(player), player);
     this.characters.delete(player.characterId);
     this.interactions.cancel(player);
     this.relics.lose(player);
@@ -1334,12 +1365,14 @@ export class World {
     const p = this.players.get(id);
     if (!this.weeklyPlayer(p, offerId)) return false;
     const weekly = p.quests.weekly;
-    refreshWeeklyState(weekly, p.level);
+    // 交付资格和全清军功必须使用同一时刻，避免周一零点跨到下一份悬赏。
+    const at = this.wallClock();
+    refreshWeeklyState(weekly, p.level, at);
     refreshWeeklyBoard(weekly, p.characterId, p.level);
     this.interactions.cancel(p); this.cancelReload(p);
     if (action === 'accept') return this.acceptWeekly(p, offerId);
     if (action === 'abandon') return this.abandonWeekly(p, offerId);
-    return this.turnInWeekly(p, offerId);
+    return this.turnInWeekly(p, offerId, at);
   }
 
   private acceptWeekly(p: Player, offerId: number): boolean {
@@ -1373,7 +1406,7 @@ export class World {
     return true;
   }
 
-  private turnInWeekly(p: Player, offerId: number): boolean {
+  private turnInWeekly(p: Player, offerId: number, at: number): boolean {
     const weekly = p.quests.weekly;
     const acceptedIndex = weekly.accepted.findIndex((entry) => entry.offerId === offerId);
     const carriedIndex = weekly.carried.findIndex((entry) => entry.offerId === offerId);
@@ -1413,7 +1446,8 @@ export class World {
     this.addXp(p, reward.xp, 'weekly');
     p.questUpdatePending = true;
     // 功勋、经验、任务和背包随同一笔事务确认；确认前不能显示可花费的奖励。
-    this.transferLoot(p, { kind: 'village', assets: p.assets }, this.clock, () => {
+    const military = clear ? this.military.ledger.reserve(p, 'weekly', at) : [];
+    this.transferLoot(p, { kind: 'village', assets: p.assets, ...(military.length && { military }) }, this.clock, () => {
       if (merit > 0) this.publishMerit(p);
       this.publishLevel(p);
       this.sendProgression(p);
@@ -2268,10 +2302,11 @@ export class World {
     return true;
   }
 
-  /**
-   * 活着、离商人够近才能买卖。用的是服务器算出来的位置，客户端说自己在哪不算数。
-   * 现在商人周围都是安全区，没有人会倒在那里；判断死活是为了以后挪动商人或者改了安全区也不出错。
-   */
+  militaryAction(id: number, msg: MilitaryRequest): void {
+    const p = this.players.get(id);
+    if (p && p.disconnectedUntil === null) this.military.request(p, msg);
+  }
+
   villageAction(id: number, msg: VillageMessage, now = this.clock): void {
     const p = this.players.get(id);
     if (!p?.faction || p.dead || p.disconnectedUntil !== null) return;
@@ -2621,6 +2656,7 @@ export class World {
     if (now - this.clock > TICK_MS + .001) this.skipKeyboardTime(now - TICK_MS);
     this.clock = now;
     this.tickCount++;
+    if (this.tickCount % 20 === 1) this.military.roll(now);
     this.duels.tick(now);
     this.parties.tick(now);
     for (const m of this.monsters) {
@@ -3617,7 +3653,10 @@ export class World {
     if (attacker === this.boss) this.engageDragon(now);
     if (target.kind === 'player') target.lastCombatAt = now;
     if (attacker.kind === 'player' && target.kind === 'player') {
-      if (!duel) attacker.lastPvpAt = target.lastPvpAt = now;
+      if (!duel) {
+        attacker.lastPvpAt = target.lastPvpAt = now;
+        this.military.hit(attacker, target, amount, now);
+      }
       target.lastAttacker = attacker.id;
       target.attackedAt = now;
       this.pinPlayer(target, attacker);
@@ -3699,7 +3738,10 @@ export class World {
     if (attacker.kind === 'player') attacker.lastCombatAt = now;
     if (source.kind === 'player') source.lastCombatAt = now;
     if (attacker.kind === 'player' && source.kind === 'player') {
-      if (!duel) attacker.lastPvpAt = source.lastPvpAt = now;
+      if (!duel) {
+        attacker.lastPvpAt = source.lastPvpAt = now;
+        this.military.hit(source, attacker, dealt, now);
+      }
       attacker.lastAttacker = source.id;
       attacker.attackedAt = now;
       this.pinPlayer(attacker, source);
@@ -3742,6 +3784,7 @@ export class World {
       target.lastCombatAt = now;
       if (!duel) {
         attacker.lastPvpAt = target.lastPvpAt = now;
+        this.military.hit(attacker, target, dealt, now);
       }
       target.lastAttacker = attacker.id;
       target.attackedAt = now;
@@ -3852,6 +3895,7 @@ export class World {
    * 用“离开再进入”实现：周围的人和玩家自己都按普通的 leave、enter 处理，不需要专门的传送消息。
    */
   private respawn(p: Player, now: number): void {
+    this.military.respawn(p, now);
     p.focus = 100;
     p.mana = maxMana(p.classId, p.level); this.sendMana(p);
     this.removeFromView(p, true);
@@ -3919,10 +3963,14 @@ export class World {
   }
 
   private settleDragon(boss: Monster, now: number): void {
+    const defeatedAt = this.wallClock();
     const battle = this.dragon.finish(now, this.lootRandom, characterId => {
       const p = this.characters.get(characterId);
       return p && onDragonChapter(p);
-    }, this.wallClock());
+    }, defeatedAt, (id, departed) => {
+      const actor = this.characters.get(id) ?? departed;
+      return actor ? this.military.ledger.reserve(actor, 'dragon', defeatedAt) : [];
+    });
     battle.ownerCharacterId = this.lootOwner(this.lootCandidates(battle.candidates, [battle.equipment]),
       this.ownerPartyMode(battle.contributors));
     battle.drop = this.dragonEquipmentStack(boss, battle);
@@ -3942,6 +3990,7 @@ export class World {
       const nextSpawnAt = this.dragonNextSpawnAt > 0
         ? this.dragonNextSpawnAt : this.toWorldTime(nextDragonSpawnAt(this.wallClock()));
       this.dragon.confirm(battle.encounter, nextSpawnAt);
+      if (battle.military) this.military.confirm(battle.military);
       this.broadcastAll({ t: 'bossStatus', status: this.dragon.status });
       this.dropDragonEquipment(battle, settledAt);
       this.dropDragonMageWeapon(battle, settledAt);
@@ -4035,6 +4084,9 @@ export class World {
     for (const { item, count } of reward.items) give(item, count);
     if (reward.story && onDragonChapter(p)) p.quests.storyCount++;
     if (reward.equipment) give(reward.equipment, 1, reward.equipmentAffixes);
+    // 军功已随击败场次结算。补领只处理个人奖励，旧版装备凭据不推进悬赏。
+    const hasPersonalReward = reward.xp > 0 || reward.gold > 0 || reward.sigils > 0 ||
+      reward.embers > 0 || reward.items.length > 0;
     this.transferLoot(p, { kind: 'dragon', worldKey: reward.worldKey, encounter: reward.encounter, stacks: overflow },
       now, (id, settledAt) => {
         overflow.forEach((stack, index) => this.restoreLoot({
@@ -4043,9 +4095,6 @@ export class World {
         }));
         this.dragon.claimed(reward);
         p.dragonClaims.delete(reward);
-        // 旧版仅有装备资格的凭据也要确认。按凭据中的个人奖励判断，满级时实际所得经验可能为零。
-        const hasPersonalReward = reward.xp > 0 || reward.gold > 0 || reward.sigils > 0 ||
-          reward.embers > 0 || reward.items.length > 0;
         if (hasPersonalReward && this.creditWeekly(p, 'dragon')) p.questUpdatePending = true;
         if (!p.dragonClaims.size) {
           this.publishLevel(p);
@@ -4116,6 +4165,7 @@ export class World {
   private publishLevel(p: Player): void {
     if (p.level === p.publishedLevel || p.dragonClaims.size) return;
     p.publishedLevel = p.level;
+    if (!p.military) this.military.publish(p, '已授予列兵军衔，在角色装备页查看军衔与军需。');
     this.broadcastNear(p.id, { t: 'level', id: p.id, level: p.level, maxHp: p.maxHp });
   }
 
@@ -4300,7 +4350,8 @@ export class World {
       stacks.push({ item, count, ownerId, x, z });
     }
     victim.bag = loss.bag;
-    this.transferLoot(victim, { kind: 'death', stacks }, now, (id, settledAt) => {
+    const military = this.military.defeat(victim, now);
+    this.transferLoot(victim, { kind: 'death', stacks, ...(military.length && { military }) }, now, (id, settledAt) => {
       stacks.forEach((stack, index) => this.restoreLoot({
         ...stack, key: lootKey(id, stack.item, index), settledAt,
         publicAt: settledAt + PVP_LOOT_EXCLUSIVE_MS,
@@ -4322,6 +4373,7 @@ export class World {
     p.lootWrites++;
     const confirm = (id: string, settledAt: number): void => {
       onCommit(id, settledAt);
+      if (change.military) this.military.confirm(change.military);
       p.lootWrites--;
       if (p.lootWrites > 0) return;
       p.lootPendingSince = undefined;
@@ -4892,6 +4944,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
     if (e.mageCast) out.mageCast = e.mageCast;
     if (e.relicId) out.relicUntil = e.relicUntil;
     if (e.publishedHonor) out.honor = e.publishedHonor;
+    if (e.military) out.military = e.military;
     if (e.firearm.reloadUntil !== null) out.reloadUntil = e.firearm.reloadUntil;
     if (e.targetId) out.combatTargetId = e.targetId;
     if (e.combatStanceUntil !== undefined && carriesTwoHandedAxe(e)) out.combatStance = true;

@@ -1,7 +1,9 @@
 import { MONSTER_CONTRIBUTION_WINDOW_MS, TANK_CREDIT_CAP } from '@mmo/shared';
 import type { CharacterClass } from '@mmo/shared';
+import type { Participant } from './military';
 
 interface RecordEntry {
+  departed?: Participant;
   /** 精锐按伤害第一名的职业选池，不依赖击杀时是否在线。 */
   classId?: CharacterClass;
   damage: number;
@@ -12,6 +14,7 @@ interface RecordEntry {
 }
 
 export interface Contribution {
+  departed?: Participant;
   characterId: number;
   classId?: CharacterClass;
   damage: number;
@@ -52,9 +55,12 @@ export class BattleContributions {
     e.lastTaken = now;
   }
 
-  leave(id: number, story: boolean): void {
+  leave(id: number, story: boolean, player?: Participant): void {
     const e = this.byCharacter.get(id);
-    if (e) e.story = story;
+    if (!e) return;
+    e.story = story;
+    // 只保留达标结算所需的字段，不持有已经离场的实体和连接。
+    if (player) e.departed = { characterId: id, name: player.name, level: player.level, faction: player.faction };
   }
 
   /** 分母为整场总分。超时的人退出候选，不能靠等别人过期把末击的占比变成 100%。 */
@@ -66,7 +72,7 @@ export class BattleContributions {
       const score = e.damage + Math.min(e.tanked, maxHp * TANK_CREDIT_CAP);
       total += score;
       if (score > 0 && Math.max(e.lastHit, e.lastTaken) >= since) {
-        active.set(characterId, { characterId, classId: e.classId, damage: e.damage, score,
+        active.set(characterId, { characterId, classId: e.classId, damage: e.damage, score, departed: e.departed,
           recentHit: e.lastHit >= since, story: e.story });
       }
     }

@@ -61,6 +61,7 @@ function button(className: string, label: string, click: () => void): HTMLButton
 
 export class BagPanel {
   readonly element = block('bag game-panel armory');
+  onMilitary?: () => void;
   onShortcut?: (item: ItemId) => void;
   onUse?: (item: ItemId, index: number) => void;
   onEquip?: (item: ItemId, index: number, requestId: number) => boolean;
@@ -137,7 +138,8 @@ export class BagPanel {
     const close = button('panel-close', '', () => this.onClose?.());
     close.ariaLabel = '关上背包';
     close.append(uiIcon('close'));
-    header.append(title, coins, close);
+    const military = button('armory-action military-open', '军衔', () => this.onMilitary?.());
+    header.append(title, military, coins, close);
     for (const [id, text] of [
       ['character', '人物'],
       ['pack', '背包'],

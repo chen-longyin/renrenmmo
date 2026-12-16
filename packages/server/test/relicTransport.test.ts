@@ -64,6 +64,37 @@ describe('北二桥遗迹物资', () => {
     expect(notices(resumed)).toHaveLength(0);
     expect(latest(resumed,'relicStatus').status.ground).toEqual([]);
   });
+  it('两条不同检查线及交付时在附近才算护送；易手清空记录，交付者不重复领奖', () => {
+    const { world, join } = setup();
+    const a = join('交付','stonewatch'), b = join('随行','stonewatch'), c = join('等候','stonewatch');
+    for (const peer of [b,c]) {
+      world.party(a.id, {t:'partyInvite', targetId:peer.id}, 0);
+      const invite = latest(peer.messages,'partyInvite');
+      world.party(peer.id,{t:'partyReply',inviteId:invite.invitation.inviteId,accept:true}, 0);
+    }
+    const home = mentorPosition(map.size,'stonewatch');
+    world.villageAction(a.id,{t:'relic',action:'take'},0);
+    world.tick(RELIC.takeMs);
+    const cargo = a.p.relicId!;
+    Object.assign(a.p,home); Object.assign(c.p,home);
+    world.tick(21000);
+    world.villageAction(a.id,{t:'relic',action:'drop'},21500);
+    world.tick(21500);
+    world.villageAction(a.id,{t:'relic',action:'pickup',cargo},22000);
+    world.tick(25000);
+    for (const [i,distance] of [120,95,110,90,30,0].entries()) {
+      Object.assign(a.p, { x: home.x + distance, z: home.z });
+      Object.assign(b.p, { x: home.x + distance, z: home.z });
+      world.tick(30000 + i*1000);
+    }
+    world.villageAction(a.id,{t:'relic',action:'deliver'},36000);
+    world.tick(39000);
+    expect(latest(a.messages,'militaryStatus').status).toMatchObject({total:4, current:{transport:4}});
+    expect(latest(b.messages,'militaryStatus').status).toMatchObject({total:2, current:{transport:2}});
+    expect(latest(c.messages,'militaryStatus').status.total).toBe(0);
+    expect(b.p.assets.merit).toBe(0);
+  });
+
   it('携带者经过东、南边界时，两阵营收到的标记取剩余格子的中心', () => {
     const { world, join } = setup(2, false, undefined, generateMap(20261127));
     const carrier = join('运送者', 'stonewatch'), watcher = join('观察者', 'tidebound');

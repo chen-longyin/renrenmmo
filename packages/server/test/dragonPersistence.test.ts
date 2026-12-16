@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
-import { ANCIENT_DRAGON, DROP_LIFETIME_MS, PARTY_LOOT_PRIORITY_MS, readQuestState } from '@mmo/shared';
+import { ANCIENT_DRAGON, DROP_LIFETIME_MS, PARTY_LOOT_PRIORITY_MS, readQuestState, weekKey } from '@mmo/shared';
 import { CharacterStore } from '../src/characters';
 import { dragonDropKey } from '../src/dragonChallenge';
 import type { DragonBattle } from '../src/dragonChallenge';
@@ -29,6 +29,8 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     // 固定为提交前的时间，确认数据库保存的是击败时刻而非异步写入时刻。
     const defeatedAt = Date.now() - 5_000;
     const battle: DragonBattle = { worldKey: key, encounter: 1, defeatedAt, rewards: [reward],
+      military: [{ id: c.id, name: key, faction: 'stonewatch', source: 'dragon', at: defeatedAt,
+        week: weekKey(defeatedAt), points: 4 }],
       equipment: 'blade_5', equipmentAffixes: [],
       candidates: [{ characterId: c.id as number, damage: 1, score: 1 }],
       contributors: [{ characterId: c.id as number, damage: 1, score: 1 }], ownerCharacterId: null,
@@ -54,6 +56,9 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     } });
     const durable = new CharacterStore(reader);
     const pending = async () => (await loadDragonRewards(reader)).filter(row => row.worldKey === key);
+    const points = async () => (await reader.query(
+      'SELECT week, at_ms::float8 AS at, points FROM military_events WHERE character_id=$1 AND source=$2',
+      [c.id, 'dragon'])).rows;
     store.queueDragonBattle(battle, () => acknowledgements.push(-1));
     store.queueLoot(c.id, state, claim, (_id, at) => acknowledgements.push(at));
     await expect(store.flush()).rejects.toThrow('模拟确认丢失');
@@ -61,6 +66,7 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     expect(cycle.defeats).toBe(1);
     expect(cycle.defeatedAt).toBeCloseTo(defeatedAt, 0);
     expect(await pending()).toEqual([reward]);
+    expect(await points()).toEqual([{ week: weekKey(defeatedAt), at: defeatedAt, points: 4 }]);
     // 场次已经提交而回执丢失时，装备仍须在同一笔事务中可恢复。
     const committed = (await loadLootStacks(reader, Date.now())).filter(row => row.key === dragonDropKey(battle));
     expect(committed).toMatchObject([{ item: 'blade_5', count: 1, partyEligibleIds: [c.id] }]);
@@ -76,6 +82,7 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     expect(await durable.load(c.id)).toMatchObject({ xp: 1200, items: state.items, quests: { storyCount: 1 } });
     await store.flush();
     expect(store.pendingCount).toBe(0);
+    expect(await points()).toHaveLength(1);
     expect(await loadDragonCycle(reader, key)).toEqual(cycle);
     const drops = (await loadLootStacks(reader, Date.now())).filter(row => row.ownerId === c.id);
     expect(drops).toContainEqual(expect.objectContaining({ key: dragonDropKey(battle), item: 'blade_5' }));
@@ -87,7 +94,7 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     await expect(writeLootTransfer(reader, randomUUID(), c.id, { ...state, xp: 5000 }, claim)).rejects.toBeInstanceOf(DragonConflictError);
     expect(await durable.load(c.id)).toMatchObject({ xp: 1200 });
 
-    const second = { ...battle, encounter: 2, rewards: [{ ...reward, encounter: 2 }] };
+    const second = { ...battle, encounter: 2, military: [], rewards: [{ ...reward, encounter: 2 }] };
     const battleId = randomUUID(), claimId = randomUUID();
     await retryBeforeCommit(writer, reader, db => writeDragonBattle(db, battleId, second));
     await retryBeforeCommit(writer, reader, db => writeLootTransfer(db, claimId, c.id, state, { ...claim, encounter: 2 }));
@@ -100,12 +107,13 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('整场击杀与个人领取各自�
     expect(await durable.load(c.id)).toMatchObject({ xp: 1200 });
 
     // 无人达标仍要推进击败次数和保存地面装备，重试不能多出掉落或个人凭据。
-    const equipmentOnly = { ...battle, encounter: 3, rewards: [], mageDrop: null };
+    const equipmentOnly = { ...battle, encounter: 3, military: [], rewards: [], mageDrop: null };
     const nextId = randomUUID();
     const at = await writeDragonBattle(writer, nextId, equipmentOnly);
     expect(at).not.toBeNull();
     expect(await writeDragonBattle(reader, nextId, equipmentOnly)).toBe(at);
     expect((await loadDragonCycle(reader, key)).defeats).toBe(3);
+    expect(await points()).toHaveLength(1);
     expect(await pending()).toEqual([]);
     const gear = (await loadLootStacks(reader, Date.now())).filter(row => row.key === dragonDropKey(equipmentOnly));
     expect(gear).toMatchObject([{ item: 'blade_5', settledAt: at, partyEligibleIds: [c.id] }]);

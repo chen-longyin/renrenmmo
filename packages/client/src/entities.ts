@@ -1,3 +1,5 @@
+import { rankLabel } from './militaryBadge';
+import type { MilitaryBadge } from '@mmo/shared';
 import type { MageCast, MageSpell } from '@mmo/shared';
 import * as THREE from 'three';
 import cues from './assets/audio/cues.json';
@@ -384,6 +386,7 @@ export class EntityView {
   get headY(): number { return this.root.position.y + this.height; }
   private readonly label: CSS2DObject;
   private readonly labelName: Text;
+  private militaryLabel?: HTMLSpanElement;
   private readonly baseName: string;
   private level: number;
   private speech?: SpeechBubble;
@@ -1097,6 +1100,12 @@ export class EntityView {
   }
 
   get characterLevel(): number { return this.level; }
+
+  setMilitary(badge?: MilitaryBadge): void {
+    this.militaryLabel?.remove();
+    this.militaryLabel = badge && rankLabel(badge);
+    if (this.militaryLabel) this.labelName.before(this.militaryLabel);
+  }
 
   setLevel(level: number): void {
     if (level === this.level) return;

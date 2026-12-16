@@ -499,6 +499,7 @@ export class Hud {
     this.chat.setHudVisible(false);
   }
 
+  set onMilitary(fn: (() => void) | undefined) { this.bag.onMilitary = fn; }
   setOwnHonor(text: string): void { this.bag.setHonor(text); }
   setSetState(view: SetStateView, serverNow: number): void {
     this.setStatus.setState(view);
@@ -506,7 +507,7 @@ export class Hud {
   }
   flashSetFx(effect: SetFxKind, amount?: number): void { this.setStatus.flash(effect, amount); }
   setTargetHonor(text: string): void { this.targetHonor.textContent = text; this.targetHonor.hidden = !text; }
-  private readonly targetHonor = uiText('target-faction', '');
+  private readonly targetHonor = uiText('target-honor', '');
   setCarrierMarkers(markers: import('@mmo/shared').CarrierMarker[]): void { this.minimap.setCarriers(markers); }
 
   setMap(map: GameMap, atlases?: import('./prepareMap').MapAtlases): void {
