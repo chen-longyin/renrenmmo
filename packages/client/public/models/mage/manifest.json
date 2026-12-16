@@ -1,7 +1,9 @@
 {
   "generatedBy": "tools/models/build.mjs --complete --mage-only",
-  "source": "Universal Animation Library[Pro]/Unreal-Godot/UAL1.glb",
-  "sourceSha256": "d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d",
+  "input": "Universal Animation Library[Pro]/Unreal-Godot/UAL1.glb",
+  "inputSha256": "d1cb4537efa4c06a953ca951e5935062f88c2580ac68e45045592d587bddb43d",
+  "source": "动作/UAL1.glb",
+  "sourceSha256": "04defee413ca3bc35611b6d40cd48a4a486adf0e99ade3ce064a0bb542a29b99",
   "license": "CC0-1.0",
   "assets": [
     {

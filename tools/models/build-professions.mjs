@@ -9,17 +9,22 @@ import { dedup, join, mergeDocuments, prune, quantize, unpartition } from '@gltf
 import sharp from 'sharp';
 import { weaponIcon } from './weapon-icons.mjs';
 import { outfitIcon } from './outfit-icons.mjs';
-import { materialOutput } from './material-store.mjs';
+import { materialBatch, openMaterialStore } from './material-store.mjs';
 
 const library = path.resolve(process.env.MATERIAL_VIEWER || path.join(import.meta.dirname,'../../../renrenmmo-3dview'));
 const recipe = path.join(library,'scripts/professions.mjs');
 const { root, bows, quiver, weave, mailParts } = await import(pathToFileURL(recipe));
 const client = path.join(import.meta.dirname,'../../packages/client');
-const out = materialOutput(root, path.join(client,'public'));
 const check = process.argv.includes('--check');
+const index = process.argv.indexOf('--output');
+const destination = index === -1 ? client : process.argv[index + 1];
+if (!destination || destination.startsWith('--')) throw Error('--output 需要独立客户端输出目录');
+const store = openMaterialStore(root);
+const batch = materialBatch(root);
+const out = batch.output(path.join(destination,'public'));
 const poseFile = 'src/lib/professionPose.ts';
 const pose = fs.readFileSync(path.join(library, poseFile));
-const clientCode = materialOutput(root, path.join(client,'src'));
+const clientCode = batch.output(path.join(destination,'src'));
 if (check) {
   if (!fs.readFileSync(clientCode.file('professionPose.ts')).equals(pose)) throw Error('职业动作与素材库不一致');
 } else clientCode.write('professionPose.ts',pose);
@@ -39,9 +44,9 @@ function emit(file, bytes) {
   } else out.write(file, bytes);
 }
 async function read(name) {
-  const file = path.join(root,name);
-  manifest.sources[name]=hash(file);
-  return io.read(file);
+  const { data, origin } = store.readOutput(name);
+  manifest.sources[name] = origin.sourceSha256;
+  return io.readBinary(data);
 }
 async function save(doc, id, output) {
   await doc.transform(dedup(), prune(), unpartition(), quantize({quantizePosition:14, quantizeNormal:10, quantizeWeight:10}), prune());
@@ -143,4 +148,5 @@ for (const gender of ['male','female']) {
   }
 }
 emit('models/professions-manifest.json', JSON.stringify(manifest,null,2)+'\n');
+if (!check) batch.commit();
 console.log(check?'职业素材比对通过':'已生成职业素材',manifest.assets.length);

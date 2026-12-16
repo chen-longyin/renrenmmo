@@ -422,8 +422,7 @@ Quaternius 的人物、基础动作、怪物、自然模型、三维道具和装
 | [TextureCan：Mink Fur Coat](https://www.texturecan.com/details/399/) / [Fur Texture of Animals](https://www.texturecan.com/details/266/) | 狼的长毛、蛮牛的短毛颜色与微表面细节，烘焙到原有模型 | CC0 1.0 |
 | [Ultimate Monsters](https://quaternius.com/packs/ultimatemonsters.html) | 软泥与带刺软泥、菇怪与菇王、两种幽魂、恶魔与蓝色恶魔、幼龙与进化巨龙及其骨骼动作 | CC0 1.0 |
 | [Old Parchment Paper（cron）](https://opengameart.org/content/old-parchment-paper) | 世界地图的磨损纸边、折痕和底纹。将透明版 `parchment_alpha.png` 转为本地 `map-parchment.webp` | CC0 1.0 |
-| [Fantasy Props MegaKit（Pro）](https://quaternius.com/packs/fantasypropsmegakit.html) | 31 个真实营地、宝箱与商铺道具，保留宝箱开合动画。纸张笔触贴图 `T_Page_Noise.png` 用于世界地图的 `map-wash.webp` | CC0 1.0（随包许可证） |
-| [Fantasy Props MegaKit（Standard）](https://quaternius.com/packs/fantasypropsmegakit.html) | 30 种物品（含初始青铜剑、战技徽记）和冒险者告示牌 | CC0 1.0 |
+| [Fantasy Props MegaKit（Pro）](https://quaternius.com/packs/fantasypropsmegakit.html) | 30 种物品、冒险者告示牌，以及 31 个营地、宝箱与商铺道具，保留宝箱开合动画。纸张笔触贴图 `T_Page_Noise.png` 用于世界地图的 `map-wash.webp` | CC0 1.0（随包许可证） |
 | [Ultimate Gun Pack](https://quaternius.com/packs/ultimategun.html) | Pistol_1–6 源模型，映射为游侠七档普通手枪、七档魔铳和巨龙传奇手铳 | CC0 1.0 |
 | [Quaternius Staff（Poly Pizza）](https://poly.pizza/m/PnGRvO4Lwd) | 七阶法杖的源木杖，烘平节点缩放后缩到 1.9 米、按阶染色并输出 GLB 和图标 | CC0 1.0 |
 | [Ultimate RPG Pack](https://quaternius.com/packs/ultimaterpg.html) | 八件补给与材料的真实 OBJ/MTL 模型 | CC0 1.0 |
@@ -523,13 +522,53 @@ npm run generate:preview -- /root/workspace/default --check
 - [ ] 在游戏和查看器中用相同的体型、装备、动作和画质对照受影响的效果。记录两仓文件、执行命令、结果和待验证项。仍有差异时说明原因并处理，未验证的改动不得标记为已同步。
 - [ ] 分别检查两个仓库的变更，提交时各自包含相关源码、受跟踪的生成物、清单和文档。图鉴的基础库、扩展包、`.material-work/` 和游戏的 `local-assets/` 保持在 Git 之外。
 
+### 核对游戏模型基准
+
+图鉴维护 `generated/game-baseline.json`。本版以游戏 v1.2.0 已使用的文件为准，登记 166 个公开模型、12 份独立持械动作和 10 个旧路径兼容模型。兼容模型只核对摘要。图鉴的 `material-store/` 仍是只读的原始素材库。游戏成品和原件可以有不同的网格、材质和挂点。
+
+先安装两仓依赖、[模型工具依赖](#从素材库重建)、基础库和持械动作包。第一步比对游戏文件、清单和专用动作来源。图鉴还会调用游戏的 `build-items.mjs`，在游戏的 `test/` 下从 Pro 原件独立生成未校准烛台，重新计算并核对法线差异。第二步需要另行安装原始工程，路径按本机调整。它将模型、图标和相关清单重建到 `test/`，逐字节比对。两步都会清理各自的临时目录，保留原有基准和发布文件。
+
+```bash
+VIEWER=/root/workspace/renrenmmo-3dview
+npm --prefix "$VIEWER" run baseline -- "$PWD" --check
+MATERIAL_ORIGINALS=/root/workspace/material-archive-20261213 node tools/models/check-baseline.mjs
+```
+
+- 身体工具从原始工程中读取 `Hairstyles/Origin at 0` 的静态发型。静态版和骨骼绑定版在整理库里共用同一路径，需要按原始输入和依赖摘要区分。单独运行 `build.mjs --complete` 且未设置 `MATERIAL_ORIGINALS` 时，从匹配的图鉴扩展包恢复 32 份成品，核对扩展清单、基础库版本和游戏模型摘要。只有从原始工程构建才能验收重建流程。仅更新身体仍可用 `--bodies-only`。
+- 普通物品默认读取基础库的 Fantasy Props MegaKit Pro。黄铜烛台保留游戏原有的 11 处顶点法线，输入或输出摘要变化时中止。五个盾牌使用图鉴从游戏导入的完整精度握点，重建测量值偏差须小于 0.1 毫米。
+- 法师动作、怪物与告示牌、场景道具、建筑和普通物品的清单同时记录 `input`、`inputSha256`、`source`、`sourceSha256`。前一对对应原始包的入口文件，后一对对应工具读取的基础库文件。分离式 glTF 的缓冲区及贴图另查基础库清单的 `dependencies`。
+- 需要接受新的模型时，先核对具体差异，同步两边的源数据与制作规则，再按图鉴 README 的「游戏模型基准」更新记录、预览和两份对照表。不要用重新登记代替差异排查。
+
+#### 试做和采用新发型
+
+修改静态发型来源或制作规则后，先在游戏仓库根目录生成候选。候选模式核对当前基础库清单、原始 glTF、缓冲区和贴图，允许结果与旧基准不同。它只写入独立目录下的 `hair/`，其中已有文件时会中止。普通构建仍要求匹配原基准。
+
+```bash
+VIEWER=/root/workspace/renrenmmo-3dview
+export MATERIAL_ORIGINALS=/root/workspace/material-archive-20261213
+mkdir -p test
+WORK=$(mktemp -d "$PWD/test/hair.XXXXXXXX")
+node tools/models/build.mjs "$VIEWER/material-store" "$WORK" --hair-candidate
+diff -qr packages/client/public/models/hair "$WORK/hair"
+```
+
+检查差异并预览候选，确认要采用后，在同一终端执行下一条命令。工具会从原始工程再次生成全部 32 份发型，核对候选文件名和每个文件的内容。缺失、多出或有任何字节不同时，游戏文件保持原样。
+
+```bash
+node tools/models/build.mjs "$VIEWER/material-store" "$WORK" --accept-hair
+```
+
+采用后只更新游戏发型。按图鉴 README 的「游戏模型基准」登记新摘要，更新预览、扩展包和对照表，再独立重建核对。两种模式都必须指定原始工程，不能从扩展包恢复候选。
+
 ### 从素材库重建
 
-在游戏仓库根目录安装一次工具依赖，按需选择下面的命令。以下八个脚本默认读取只读基础库，可通过 `MATERIAL_ROOT` 或第一个路径参数指定基础库，命令行路径优先。第二个路径参数指定输出目录，应放在基础库和扩展包之外。省略输出目录会更新游戏发布资源，持械动作单独输出到本机并更新仓库里的清单。
+在游戏仓库根目录安装一次工具依赖，按需选择下面的命令。以下九个脚本默认读取只读基础库，可通过 `MATERIAL_ROOT` 或第一个路径参数指定基础库，命令行路径优先。第二个路径参数指定输出目录，应放在基础库和扩展包之外。省略输出目录会更新游戏发布资源，持械动作单独输出到本机并更新仓库里的清单。
 
-身体、持械动作、地表和音频工具还会从基础库的父目录查找图鉴项目文件。单独使用 `build-professions.mjs` 时，`MATERIAL_VIEWER` 指向图鉴项目根目录。
+身体、普通道具、持械动作、地表和音频工具还会从基础库的父目录查找图鉴项目文件。使用 `build-professions.mjs` 时，`MATERIAL_VIEWER` 指向图鉴项目根目录。`--output test/职业重建` 将客户端的 public 和 src 产物写入独立目录。
 
 写入前工具会检查目录和文件的实际路径，拒绝经符号链接写回基础库或覆盖有多个硬链接的文件。项目和输出路径可含中文、空格和 `#`，在命令行中请用引号包住路径。
+
+人物与法师动作、怪物、建筑、场景道具、普通物品、武器和职业预览工具会将单次运行的写入和旧文件清理放在同一批次。来源、产物和目标路径全部通过校验后才开始写盘。写入过程中捕获到错误时会尝试还原这一批文件，若还原失败会明确报错。
 
 ```bash
 npm --prefix tools/models install --no-package-lock
@@ -540,6 +579,7 @@ node tools/models/build-creatures.mjs      # 怪物、形态和告示牌
 node tools/models/build-nature.mjs         # 树木、岩石和植被
 node tools/models/build-village.mjs        # 房屋与室内陈设
 node tools/models/build-props.mjs          # 营地、商铺与铁匠铺等交互道具
+node tools/models/build-items.mjs          # 30 种普通物品和图标
 node tools/models/build-effects.mjs        # 粒子贴图及其许可证
 
 # 仅在临时目录验证贴图，不更新游戏发布资源
@@ -548,7 +588,7 @@ node tools/models/build-effects.mjs "/root/workspace/renrenmmo-3dview/material-s
 
 五款盾牌可以直接从游戏现有 GLB 重新测量握把。运行 `node tools/models/build-weapons.mjs --shield-grips` 会逐款校验，按量化后的模型顶点更新场景中的 `shieldGrip` 和资源清单，保留网格、材质和地面姿态。守桥鸢盾和遗迹塔盾各有独立握点。可选的第二个参数是已有五个盾牌模型和 `weapons-manifest.json` 的工作目录。
 
-原先按分离式 glTF 或 OBJ/MTL 编写的物品、装备及服装脚本仍记录已有资源的加工方式。它们的输入格式与库内 GLB 不同，不能将上述目录直接传给这些脚本。
+中世纪装备、手枪、高阶补给和服装工具仍读取原始工程中的分离式 glTF 或 OBJ/MTL。请把原始工程目录作为第一个参数。普通物品的 `build-items.mjs` 另兼容旧版 Standard 和 Pro 原包，当前来源清单按基础库生成。完整验收见[核对游戏模型基准](#核对游戏模型基准)。
 
 ### 持械动作包
 

@@ -1,18 +1,19 @@
 {
   "generatedBy": "tools/models/build-items.mjs",
-  "sourcePack": "Fantasy Props MegaKit[Standard]",
+  "sourcePack": "Fantasy Props MegaKit[Pro]",
   "license": {
-    "file": "Fantasy Props MegaKit[Standard]/License_Standard.txt",
-    "sha256": "edad12240087a33e08fc031e4e66c2b2b4b2a6d4f086339bde04f741b385fbda",
+    "file": "资料/道具/License_Pro.txt",
+    "sha256": "bdd51501e0008b82df9ec0ecea6484289ef79761d9e817ef2583c70562ebf477",
     "id": "CC0-1.0"
   },
   "assets": [
     {
       "id": "gold",
       "output": "item_gold.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Coin_Pile.gltf",
-      "gltfSha256": "aec9db3acc8a8011e0287e9a4b29b6d7ff25234f12387ba8899a6622d52487bd",
-      "bufferSha256": "e18ad9b7cfe2304f2476662b43079f2f2d273fc845aa5ca0b41a6f84bd0f3a20",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Coin_Pile.gltf",
+      "inputSha256": "aec9db3acc8a8011e0287e9a4b29b6d7ff25234f12387ba8899a6622d52487bd",
+      "source": "道具/杂物/Coin_Pile.glb",
+      "sourceSha256": "ae84e72eec958fa2055acdf93212e362baaee7f28982f75c9a1dc596c372e7a6",
       "license": "CC0-1.0",
       "triangles": 960,
       "bytes": 36572
@@ -20,9 +21,10 @@
     {
       "id": "potion",
       "output": "item_potion.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Potion_2.gltf",
-      "gltfSha256": "42d889170fdad73d6f3f38070ecb0ae1b928de96ce71d78856dcebdbec7d3a15",
-      "bufferSha256": "f1eb3a0b72839076d0836f6fd0ae28c79a2b7759ba5aec09260aae1dccfc5d33",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Potion_2.gltf",
+      "inputSha256": "42d889170fdad73d6f3f38070ecb0ae1b928de96ce71d78856dcebdbec7d3a15",
+      "source": "道具/书卷与药剂/Potion_2.glb",
+      "sourceSha256": "8b7483c29388a18ec4429d14dadddfcf2047400679b84114ac8bfe6ba0ff91ee",
       "license": "CC0-1.0",
       "triangles": 472,
       "bytes": 16204
@@ -30,9 +32,10 @@
     {
       "id": "sword",
       "output": "item_sword.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Sword_Bronze.gltf",
-      "gltfSha256": "fcfbcee736bc6b0408e49922a2eefc11d9131f60777e6053e92d262c1ea37a98",
-      "bufferSha256": "01a7a7136344687330f4f2c6109b13a229092e105a4245114f2b68733381645c",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Sword_Bronze.gltf",
+      "inputSha256": "fcfbcee736bc6b0408e49922a2eefc11d9131f60777e6053e92d262c1ea37a98",
+      "source": "道具/工具/Sword_Bronze.glb",
+      "sourceSha256": "6d35a3fcbf259e6b2218e15e9cb1fd9b8c96c1b7d5b1f68ea6266608945457b5",
       "license": "CC0-1.0",
       "triangles": 1540,
       "bytes": 53300
@@ -40,9 +43,10 @@
     {
       "id": "greater_potion",
       "output": "item_greater_potion.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Potion_4.gltf",
-      "gltfSha256": "1040842ccc81da5f3204ed14bbae38e84e73c63abc899ab0e43a29e969bfdd2d",
-      "bufferSha256": "e656d1279c6e010cf6330f1b690f8de083c90255d945aa69cfd7506881ab3050",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Potion_4.gltf",
+      "inputSha256": "1040842ccc81da5f3204ed14bbae38e84e73c63abc899ab0e43a29e969bfdd2d",
+      "source": "道具/书卷与药剂/Potion_4.glb",
+      "sourceSha256": "62f53922db19e6383d9bdd95b06acdc8211f397bb6560d351479c5f893a6d3ab",
       "license": "CC0-1.0",
       "triangles": 536,
       "bytes": 18324
@@ -50,9 +54,10 @@
     {
       "id": "carrot",
       "output": "item_carrot.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Carrot.gltf",
-      "gltfSha256": "7554921323c16180f3fdc35891042a031e1a671eb34e005213370f8330d6b20b",
-      "bufferSha256": "a551591fc5f300e4fc9df6b872492860ade722d1c585ae899f9441b77ec865ab",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Carrot.gltf",
+      "inputSha256": "7554921323c16180f3fdc35891042a031e1a671eb34e005213370f8330d6b20b",
+      "source": "道具/杂物/Carrot.glb",
+      "sourceSha256": "d991d9c47f1d60bc29d024395932452c42a3fd93460d029b305812aa5981a7fa",
       "license": "CC0-1.0",
       "triangles": 634,
       "bytes": 18288
@@ -60,9 +65,10 @@
     {
       "id": "iron_key",
       "output": "item_iron_key.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Key_Metal.gltf",
-      "gltfSha256": "e77faacb776d80829be581e6238724dc57b210d2185f1198769b6858dfbd7767",
-      "bufferSha256": "18ba4046bfb0c97a99b36be0ac28ce5fd104b66c96d20c796532c104b4261c99",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Key_Metal.gltf",
+      "inputSha256": "e77faacb776d80829be581e6238724dc57b210d2185f1198769b6858dfbd7767",
+      "source": "道具/杂物/Key_Metal.glb",
+      "sourceSha256": "5ca574a521e94a9b3774a513247c9689d6b5ed44b950c3beeca99276e834f541",
       "license": "CC0-1.0",
       "triangles": 546,
       "bytes": 18916
@@ -70,9 +76,10 @@
     {
       "id": "old_book",
       "output": "item_old_book.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Book_5.gltf",
-      "gltfSha256": "10b082a9984c355bb68e288362bb5e39c62d037ae5a24e3fcec2a5ded4a3b1ec",
-      "bufferSha256": "32060c5c94d297a4409a02f93c73fc86b221311bfa0bee627626e050023836f5",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Book_5.gltf",
+      "inputSha256": "10b082a9984c355bb68e288362bb5e39c62d037ae5a24e3fcec2a5ded4a3b1ec",
+      "source": "道具/书卷与药剂/Book_5.glb",
+      "sourceSha256": "da71cf1ee24cafef9d8c8f27ba1cf416d28a9c2478e1293247a2fa6d3df27a24",
       "license": "CC0-1.0",
       "triangles": 96,
       "bytes": 5844
@@ -80,9 +87,10 @@
     {
       "id": "scroll",
       "output": "item_scroll.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Scroll_1.gltf",
-      "gltfSha256": "f8b03860718121bfe6975b31996a0bb36e978e208a7df5a52fe4b0f3efbb14aa",
-      "bufferSha256": "884fe80cb3075c274acbac22d44e1cb6dba63ac3e62d7df167ccbf52f8f35308",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Scroll_1.gltf",
+      "inputSha256": "f8b03860718121bfe6975b31996a0bb36e978e208a7df5a52fe4b0f3efbb14aa",
+      "source": "道具/书卷与药剂/Scroll_1.glb",
+      "sourceSha256": "0a87b2fdf6ceb3c46371964d95b00ff5caa90b50b81d2587a9d4b2142782f8f5",
       "license": "CC0-1.0",
       "triangles": 512,
       "bytes": 17356
@@ -90,9 +98,10 @@
     {
       "id": "bottle",
       "output": "item_bottle.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Bottle_1.gltf",
-      "gltfSha256": "d23c52823303be9d7bbe068b069b8c470294f5c5a40986948ff35bc0d0d48d60",
-      "bufferSha256": "9f4147c9184b86c92f7cc290e525815ad5728141b59bb2a02dc4f0547273c68d",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Bottle_1.gltf",
+      "inputSha256": "d23c52823303be9d7bbe068b069b8c470294f5c5a40986948ff35bc0d0d48d60",
+      "source": "道具/容器/Bottle_1.glb",
+      "sourceSha256": "d61491cc3cc5f9178d24272e7ff948376b30e593a0af95dc4a63a3291202916a",
       "license": "CC0-1.0",
       "triangles": 312,
       "bytes": 11904
@@ -100,9 +109,10 @@
     {
       "id": "pouch",
       "output": "item_pouch.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Pouch_Large.gltf",
-      "gltfSha256": "9af4639dfbf39f07142e3491e62e80161164ec0729dc92e9cb0d00abc50d3358",
-      "bufferSha256": "e83904bdef5ea9b4038f0005a76d5e47367900b4af2bdd44e9869af6e042967b",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Pouch_Large.gltf",
+      "inputSha256": "9af4639dfbf39f07142e3491e62e80161164ec0729dc92e9cb0d00abc50d3358",
+      "source": "道具/容器/Pouch_Large.glb",
+      "sourceSha256": "dd1dc57110a31dd82d863cfb74cb779a64904f514c377674991fd3c61863482b",
       "license": "CC0-1.0",
       "triangles": 730,
       "bytes": 25776
@@ -110,9 +120,10 @@
     {
       "id": "rope",
       "output": "item_rope.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Rope_1.gltf",
-      "gltfSha256": "b4722ec5baf1313b654d2500ba36e2a2b512bbd9b037f304b94b6665d2286313",
-      "bufferSha256": "950d7977e2dcd8fa40c6103f7cd6d4bc9eb93dbc2da37bd3a3b092868efd61c4",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Rope_1.gltf",
+      "inputSha256": "b4722ec5baf1313b654d2500ba36e2a2b512bbd9b037f304b94b6665d2286313",
+      "source": "道具/杂物/Rope_1.glb",
+      "sourceSha256": "a56286d382c3d110a8beae7bc47780e59e924ae5beddfe7e02fe03a17602a0bd",
       "license": "CC0-1.0",
       "triangles": 1748,
       "bytes": 39312
@@ -120,9 +131,10 @@
     {
       "id": "whetstone",
       "output": "item_whetstone.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Whetstone.gltf",
-      "gltfSha256": "ec0f5173ac53dba3bf112b384b7c88efb6e8814f22b4092cafd1c38345f3001c",
-      "bufferSha256": "c3aae752f1a92cc58d8ca0ca033c8d5d9f90b00238c0e369f835198c0f9cbb6a",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Whetstone.gltf",
+      "inputSha256": "ec0f5173ac53dba3bf112b384b7c88efb6e8814f22b4092cafd1c38345f3001c",
+      "source": "道具/工具/Whetstone.glb",
+      "sourceSha256": "1bce04f6b2173c99aad7ec2c1bbeef8ab14b91c13c7bd1c6423ed41a0f1d333f",
       "license": "CC0-1.0",
       "triangles": 1100,
       "bytes": 46600
@@ -130,9 +142,10 @@
     {
       "id": "candle",
       "output": "item_candle.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/CandleStick.gltf",
-      "gltfSha256": "f57eaff5b2b61bda1c3b17460295b9fc708e9700e5070aee6e3afd0c297131a3",
-      "bufferSha256": "45ad392961f6389aa7616f5efa03b5f7edf7285866743b1c704670d01f7284cd",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/CandleStick.gltf",
+      "inputSha256": "f57eaff5b2b61bda1c3b17460295b9fc708e9700e5070aee6e3afd0c297131a3",
+      "source": "道具/照明与炉火/CandleStick.glb",
+      "sourceSha256": "f450951e78f61ef4f02523e3d2665772661e76b3dce8984923f820524d7a189a",
       "license": "CC0-1.0",
       "triangles": 730,
       "bytes": 20880
@@ -140,9 +153,10 @@
     {
       "id": "wooden_bucket",
       "output": "item_wooden_bucket.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Bucket_Wooden_1.gltf",
-      "gltfSha256": "b4f93568d96d38dca162098e75fb3eb4ffaf5ff6e41f8f788476abd3be4984cf",
-      "bufferSha256": "be608473cd78557d466be9b9e2f6ff15f1edf1e4f5fcdd27be75d494f52578f2",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Bucket_Wooden_1.gltf",
+      "inputSha256": "b4f93568d96d38dca162098e75fb3eb4ffaf5ff6e41f8f788476abd3be4984cf",
+      "source": "道具/容器/Bucket_Wooden_1.glb",
+      "sourceSha256": "8bcd8c02c2e52156c322018e5e8fa9a3d39e6dacce2c848fff0029e7f1bb8226",
       "license": "CC0-1.0",
       "triangles": 976,
       "bytes": 31560
@@ -150,9 +164,10 @@
     {
       "id": "mug",
       "output": "item_mug.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Mug.gltf",
-      "gltfSha256": "73c4cb7e575685d0220a5d1dd40f1a68de9e64bfd34a54bcba6085b62a119a9d",
-      "bufferSha256": "bbf61011611387a248b9107b13f40a9cddb31e605f677b2102b236147bf31691",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Mug.gltf",
+      "inputSha256": "73c4cb7e575685d0220a5d1dd40f1a68de9e64bfd34a54bcba6085b62a119a9d",
+      "source": "道具/容器/Mug.glb",
+      "sourceSha256": "03f7f37007977827a6876594b78db1153e601ea82bb33912a74deb2052fab0e6",
       "license": "CC0-1.0",
       "triangles": 268,
       "bytes": 13480
@@ -160,9 +175,10 @@
     {
       "id": "cutlery",
       "output": "item_cutlery.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Table_Knife.gltf",
-      "gltfSha256": "df21830a582ba5c1d39573ef6c3014280a315f312ee112f2652f473196e191f1",
-      "bufferSha256": "88c0560af9520d919c3d673487dd888e8319d0e6f4a49980b97a37a077df18a8",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Table_Knife.gltf",
+      "inputSha256": "df21830a582ba5c1d39573ef6c3014280a315f312ee112f2652f473196e191f1",
+      "source": "道具/家具/Table_Knife.glb",
+      "sourceSha256": "dcf9519fbf54ef3a89d1fba44d8a581f54b8711b346067c8339c859782451724",
       "license": "CC0-1.0",
       "triangles": 54,
       "bytes": 3520
@@ -170,9 +186,10 @@
     {
       "id": "adventurer_bag",
       "output": "item_adventurer_bag.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Bag.gltf",
-      "gltfSha256": "ccbf22a9162a2a2173caa7346e796b8f92a86dbbbe02a196530bf5642293e545",
-      "bufferSha256": "6bf8ad99d0048264aa37157a92f394ab32aeeb5270dab2f3f76282b1eda4e012",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Bag.gltf",
+      "inputSha256": "ccbf22a9162a2a2173caa7346e796b8f92a86dbbbe02a196530bf5642293e545",
+      "source": "道具/容器/Bag.glb",
+      "sourceSha256": "69cab2ebd0b57d1f22ee1335f4d361d3f384a2ea911d4ce02534beef345f4aa6",
       "license": "CC0-1.0",
       "triangles": 858,
       "bytes": 22924
@@ -180,9 +197,10 @@
     {
       "id": "coin_relic",
       "output": "item_coin_relic.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Coin_Pile_2.gltf",
-      "gltfSha256": "13e3fcf52255db66e22b09ea8279fe88162ab0b06e5797cb0daf89f0856089e4",
-      "bufferSha256": "24f55251a466526ded6ec0d3445bbfba066f75adb90dd9a9a01fbacb5a96aff3",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Coin_Pile_2.gltf",
+      "inputSha256": "13e3fcf52255db66e22b09ea8279fe88162ab0b06e5797cb0daf89f0856089e4",
+      "source": "道具/杂物/Coin_Pile_2.glb",
+      "sourceSha256": "52b1153cd8d4320412f905b112ab7ae29ff8deb7be879997f159c3dd9313e72e",
       "license": "CC0-1.0",
       "triangles": 1062,
       "bytes": 40328
@@ -190,9 +208,10 @@
     {
       "id": "gold_key",
       "output": "item_gold_key.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Key_Gold.gltf",
-      "gltfSha256": "12decc702c2933e5d7519ac82e397a076867278f61bd44a4196a7abdca60755c",
-      "bufferSha256": "d610e8bafb8a2e4a7836f649deec0b4f044bc29391b9d8606b2c4c20681885e4",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Key_Gold.gltf",
+      "inputSha256": "12decc702c2933e5d7519ac82e397a076867278f61bd44a4196a7abdca60755c",
+      "source": "道具/杂物/Key_Gold.glb",
+      "sourceSha256": "d58cd157af873768348cbeeea36742377bf1e774a7b4088ab9d88fa6a4e9ebec",
       "license": "CC0-1.0",
       "triangles": 1366,
       "bytes": 45088
@@ -200,9 +219,10 @@
     {
       "id": "chalice",
       "output": "item_chalice.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Chalice.gltf",
-      "gltfSha256": "435d3f90c2be5f1d76cfd8a5d2f478ee9d384370f0a583e7c2d1e14fa870d271",
-      "bufferSha256": "5e71580a7eb8e26254edcdcb95ca5d5f4412354e7fb2124a0d1e9331bcf7e7f9",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Chalice.gltf",
+      "inputSha256": "435d3f90c2be5f1d76cfd8a5d2f478ee9d384370f0a583e7c2d1e14fa870d271",
+      "source": "道具/杂物/Chalice.glb",
+      "sourceSha256": "5ce1b6bef116dcaa5597456b6ebd0501dc4fdd0cd2d4d1c0205992065d020b37",
       "license": "CC0-1.0",
       "triangles": 458,
       "bytes": 15616
@@ -210,9 +230,10 @@
     {
       "id": "spellbook",
       "output": "item_spellbook.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Book_7.gltf",
-      "gltfSha256": "7f12a3d7a0d8d108dbdd467695129cb9ff1da11ddcfa78122e10e5f1db849e24",
-      "bufferSha256": "0716b65db72ba78e157b0cac3c2d05283e95a9255dec1863539be70d642ec56c",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Book_7.gltf",
+      "inputSha256": "7f12a3d7a0d8d108dbdd467695129cb9ff1da11ddcfa78122e10e5f1db849e24",
+      "source": "道具/书卷与药剂/Book_7.glb",
+      "sourceSha256": "b97b85e8745d218f89d2fef91f6f61e54498d76c7630136118e8209d493c1f16",
       "license": "CC0-1.0",
       "triangles": 724,
       "bytes": 26516
@@ -220,9 +241,10 @@
     {
       "id": "small_bottles",
       "output": "item_small_bottles.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/SmallBottles_1.gltf",
-      "gltfSha256": "dd4b7672bd0faccd8ca6da0d7a70b7689127ece17c255e49a448dafe3fc6d4fd",
-      "bufferSha256": "723e7877365cec968535bc92d5c1c905ae52d8c09b60e7799ba097c2c1173010",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/SmallBottles_1.gltf",
+      "inputSha256": "dd4b7672bd0faccd8ca6da0d7a70b7689127ece17c255e49a448dafe3fc6d4fd",
+      "source": "道具/容器/SmallBottles_1.glb",
+      "sourceSha256": "3e80e8d1980c701df903460c8dc5495dc3c3058e80a8870b87e696189ee52c19",
       "license": "CC0-1.0",
       "triangles": 486,
       "bytes": 16840
@@ -230,9 +252,10 @@
     {
       "id": "chain",
       "output": "item_chain.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Chain_Coil.gltf",
-      "gltfSha256": "a1ddf045b66e6433459a68b871ea9a31162c55fa1d5fc5f6ea1685bac3225c97",
-      "bufferSha256": "ee403f5a0068cbadcf002231985668993c8231007ef59e06087e4c2cb902ace9",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Chain_Coil.gltf",
+      "inputSha256": "a1ddf045b66e6433459a68b871ea9a31162c55fa1d5fc5f6ea1685bac3225c97",
+      "source": "道具/杂物/Chain_Coil.glb",
+      "sourceSha256": "01522391548814115796a62f32b06c7d4ee543b87837ef8bdc3abd25583960af",
       "license": "CC0-1.0",
       "triangles": 3744,
       "bytes": 143888
@@ -240,9 +263,10 @@
     {
       "id": "torch",
       "output": "item_torch.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Torch_Metal.gltf",
-      "gltfSha256": "f28978f4f351030766996ccb5585f258882b6892f3944bbf06609a761ffb01a5",
-      "bufferSha256": "522de8798b4c2e0db9ba640d69a5c6e506b558f22b98e95c0cfc95ba2d7b79e7",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Torch_Metal.gltf",
+      "inputSha256": "f28978f4f351030766996ccb5585f258882b6892f3944bbf06609a761ffb01a5",
+      "source": "道具/照明与炉火/Torch_Metal.glb",
+      "sourceSha256": "0e11b755507afc8adb0ee6c835b68a7a0569641cba8bc0f38a36f43cafe6d56e",
       "license": "CC0-1.0",
       "triangles": 970,
       "bytes": 36524
@@ -250,9 +274,10 @@
     {
       "id": "metal_bucket",
       "output": "item_metal_bucket.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Bucket_Metal.gltf",
-      "gltfSha256": "0601c71ce5291f7cc23e33278d3cb70817b3a4410b44588298dbef606c8efb48",
-      "bufferSha256": "21ed9b3699a07707180d980c9b9e16a8f19924268e199e7ba17b8b5c06c4f35f",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Bucket_Metal.gltf",
+      "inputSha256": "0601c71ce5291f7cc23e33278d3cb70817b3a4410b44588298dbef606c8efb48",
+      "source": "道具/容器/Bucket_Metal.glb",
+      "sourceSha256": "38e2b36deee31c45a4313d0b24e42ca7eeb3c5fe1ca6cf6a907ce0f69720aed1",
       "license": "CC0-1.0",
       "triangles": 540,
       "bytes": 18456
@@ -260,9 +285,10 @@
     {
       "id": "iron_pot",
       "output": "item_iron_pot.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Pot_1.gltf",
-      "gltfSha256": "d925a5e5541d83d2d1885b9d3928fbf553cf4a37ff902cf22d33280805efcf6f",
-      "bufferSha256": "eebe6918dbdc743501bdcb2d9f576a52028eb3451bdcf95d92674b97918cafc9",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Pot_1.gltf",
+      "inputSha256": "d925a5e5541d83d2d1885b9d3928fbf553cf4a37ff902cf22d33280805efcf6f",
+      "source": "道具/容器/Pot_1.glb",
+      "sourceSha256": "b795582a834b4ae787160c6b683ceb23b16b72699f018a31bbd1fe7d825b0817",
       "license": "CC0-1.0",
       "triangles": 1068,
       "bytes": 34896
@@ -270,9 +296,10 @@
     {
       "id": "bronze_vase",
       "output": "item_bronze_vase.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Vase_2.gltf",
-      "gltfSha256": "92218a88b02bac2bf4b3855dff452f209068cbfd58724585b7bf20556ac17ab5",
-      "bufferSha256": "1dce19b5d65d83c271b4ca1340446a482aefbd4a03dac61bb2a94ca3c71f99ea",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Vase_2.gltf",
+      "inputSha256": "92218a88b02bac2bf4b3855dff452f209068cbfd58724585b7bf20556ac17ab5",
+      "source": "道具/容器/Vase_2.glb",
+      "sourceSha256": "41dbb25da193614a77ea4b30500e444fbf68d14e41cb7072cdbbba37c661450b",
       "license": "CC0-1.0",
       "triangles": 598,
       "bytes": 17484
@@ -280,9 +307,10 @@
     {
       "id": "sealed_scroll",
       "output": "item_sealed_scroll.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Scroll_2.gltf",
-      "gltfSha256": "4dfb8f44b30afdbe1f65f922484484c6a41ecc3ae2a9ccc6a4f5f6a7314bba1d",
-      "bufferSha256": "5e1dfa4c4eaa03b3841f6f2cc1948e4a54b17b3a1e165890981e4186b4e30427",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Scroll_2.gltf",
+      "inputSha256": "4dfb8f44b30afdbe1f65f922484484c6a41ecc3ae2a9ccc6a4f5f6a7314bba1d",
+      "source": "道具/书卷与药剂/Scroll_2.glb",
+      "sourceSha256": "d3ff6842a2fcf30fc7b93017b5f3b54386be93f87e0d1e1ddce9c3e9f8de24e2",
       "license": "CC0-1.0",
       "triangles": 672,
       "bytes": 23452
@@ -290,9 +318,10 @@
     {
       "id": "royal_vase",
       "output": "item_royal_vase.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Vase_4.gltf",
-      "gltfSha256": "bfc60358ab3bab21ff6fed8141ea9bc910877f752ef2bb5a22f6215086aa17e3",
-      "bufferSha256": "3348683b971156e44965efbcec6008970adc73d9efe97a5131965e216cac892f",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Vase_4.gltf",
+      "inputSha256": "bfc60358ab3bab21ff6fed8141ea9bc910877f752ef2bb5a22f6215086aa17e3",
+      "source": "道具/容器/Vase_4.glb",
+      "sourceSha256": "2efeff69cab55b473817275c7c44dfd02f33ec0182dcb32c1deccdc57eb44dc3",
       "license": "CC0-1.0",
       "triangles": 598,
       "bytes": 18076
@@ -300,9 +329,10 @@
     {
       "id": "battle_sigil",
       "output": "item_battle_sigil.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/Coin.gltf",
-      "gltfSha256": "79c3f75e5d8d56c8f7bcc2d095ebdbb6d4f649701880414ab463fc0f98ef7124",
-      "bufferSha256": "090091faeeb77273e3ca18daaddfd7f8d12ed690508c8ec0e1ce6684ad4ba54a",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Coin.gltf",
+      "inputSha256": "79c3f75e5d8d56c8f7bcc2d095ebdbb6d4f649701880414ab463fc0f98ef7124",
+      "source": "道具/杂物/Coin.glb",
+      "sourceSha256": "6d3f9dca8b10545bc55af8be08038fb7bb698a4b1ad11dcde6577c9311e68d97",
       "license": "CC0-1.0",
       "triangles": 304,
       "bytes": 12248

@@ -12,15 +12,15 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { KHRMeshQuantization } from '@gltf-transform/extensions';
 import { dedup, prune, quantize } from '@gltf-transform/functions';
 import sharp from 'sharp';
-import { materialOutput, materialRoot } from './material-store.mjs';
+import { materialBatch, materialRoot } from './material-store.mjs';
+import { calibratedGrip } from './game-baseline.mjs';
 import { weaponIcon } from './weapon-icons.mjs';
 import * as THREE from 'three';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 const gripsOnly = process.argv[2] === '--shield-grips';
 const sourceRoot = gripsOnly ? materialRoot() : process.argv[2];
-const outDir = process.argv[3] ?? path.join(here, '../../packages/client/public/models');
+const outDir = process.argv[3] ?? new URL('../../packages/client/public/models/', import.meta.url);
 if (!sourceRoot) {
   console.error('用法：node build-weapons.mjs <素材总目录> [输出目录]');
   process.exit(1);
@@ -93,7 +93,8 @@ function shieldGrip(doc, name) {
 }
 
 async function updateGrips() {
-  const output = materialOutput(sourceRoot, outDir);
+  const batch = materialBatch(sourceRoot);
+  const output = batch.output(outDir);
   const manifest = JSON.parse(fs.readFileSync(output.file('weapons-manifest.json'), 'utf8'));
   const changed = new Map();
   for (const spec of specs.filter(s => s.kind === 'shield')) {
@@ -115,6 +116,7 @@ async function updateGrips() {
   for (const [name, data] of changed) output.write(name, data);
   manifest.builderSha256 = sha256(fileURLToPath(import.meta.url));
   output.write('weapons-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+  batch.commit();
   console.log('已校验五款盾牌，更新', changed.size, '个握点');
 }
 
@@ -270,6 +272,13 @@ function convert(spec) {
 }
 
 
+// 五款盾牌沿用游戏原有标定，图鉴保留完整精度。实测不在容差内时停止重建。
+const viewer = process.env.MATERIAL_VIEWER || path.dirname(materialRoot());
+const { shields } = JSON.parse(fs.readFileSync(path.join(viewer, 'generated/shield-grips.json')));
+const batch = materialBatch(sourceRoot);
+const outputModels = batch.output(outDir);
+const outputIcons = batch.output(path.resolve(outputModels.file('.'), '../ui'));
+
 async function build(spec) {
   const converted = convert(spec);
   const image = await weaponIcon(converted.doc, spec.kind);
@@ -280,12 +289,12 @@ async function build(spec) {
     prune(),
   );
   if (spec.kind === 'shield') {
-    converted.doc.getRoot().getDefaultScene().setExtras({ shieldGrip: shieldGrip(converted.doc, spec.source) });
+    const grip = calibratedGrip(shieldGrip(converted.doc, spec.source), shields[spec.source], spec.source);
+    converted.doc.getRoot().getDefaultScene().setExtras({ shieldGrip: grip });
   }
   const bytes = await io.writeBinary(converted.doc);
-  fs.mkdirSync(outDir, { recursive: true });
   const output = `item_${spec.id}.glb`;
-  fs.writeFileSync(path.join(outDir, output), bytes);
+  outputModels.write(output, bytes);
   console.log(`${output}  ${(bytes.byteLength / 1024).toFixed(1)} KB，${converted.triangles} 个三角形`);
   return {
     icon: { input: image },
@@ -308,9 +317,7 @@ const total = built.reduce((sum, entry) => sum + entry.asset.bytes, 0);
 if (total > 3 * 1024 * 1024) throw new Error(`武器模型共 ${(total / 1048576).toFixed(2)} MiB，超过 3 MiB 上限`);
 
 const rows = Math.ceil(built.length / ICON_COLUMNS);
-const uiDir = path.resolve(outDir, '../ui');
-fs.mkdirSync(uiDir, { recursive: true });
-await sharp({
+outputIcons.write('quaternius-weapons.webp', await sharp({
   create: {
     width: ICON_COLUMNS * ICON_SIZE,
     height: rows * ICON_SIZE,
@@ -321,9 +328,9 @@ await sharp({
   input: entry.icon.input,
   left: (index % ICON_COLUMNS) * ICON_SIZE,
   top: Math.floor(index / ICON_COLUMNS) * ICON_SIZE,
-}))).webp({ quality: 95, alphaQuality: 100 }).toFile(path.join(uiDir, 'quaternius-weapons.webp'));
+}))).webp({ quality: 95, alphaQuality: 100 }).toBuffer());
 
-fs.writeFileSync(path.join(outDir, 'weapons-manifest.json'), JSON.stringify({
+outputModels.write('weapons-manifest.json', JSON.stringify({
   generatedBy: 'tools/models/build-weapons.mjs',
   builderSha256: sha256(fileURLToPath(import.meta.url)),
   sourcePack: packName,
@@ -331,4 +338,5 @@ fs.writeFileSync(path.join(outDir, 'weapons-manifest.json'), JSON.stringify({
   license: 'CC0-1.0',
   assets: built.map((entry) => entry.asset),
 }, null, 2) + '\n');
+batch.commit();
 console.log(`武器模型合计 ${(total / 1024).toFixed(1)} KB，图标 ${built.length} 枚`);

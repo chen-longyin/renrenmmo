@@ -2,40 +2,39 @@
 //
 // 用法：node build-creatures.mjs [素材库] [输出目录] [--variants-only]
 
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { EXTTextureWebP, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { dedup, getBounds, prune, quantize, resample } from '@gltf-transform/functions';
 import sharp from 'sharp';
 import { bakeCreatureSkin } from './creature-skins/bake.mjs';
 
-import { materialOutput, openMaterialStore } from './material-store.mjs';
+import { materialBatch, openMaterialStore } from './material-store.mjs';
 
 const variantsOnly = process.argv.includes('--variants-only');
 const [directory, localOut] = process.argv.slice(2).filter(arg => arg !== '--variants-only');
-const { root: sourceRoot, file: source } = openMaterialStore(directory);
-const out = materialOutput(sourceRoot, localOut ?? new URL('../../packages/client/public/models', import.meta.url));
+const store = openMaterialStore(directory);
+const batch = materialBatch(store.root);
+const out = batch.output(localOut ?? new URL('../../packages/client/public/models', import.meta.url));
 const animals = 'Ultimate Animated Animal Pack[Standard]/glTF';
 const monsters = 'Ultimate Monsters';
 const io = new NodeIO().registerExtensions([KHRMeshQuantization, EXTTextureWebP]);
 const specs = [
-  { id: 'wolf', file: source(animals + '/Wolf.gltf'), height: 1.2,
+  { id: 'wolf', input: animals + '/Wolf.gltf', height: 1.2,
     clips: { Idle: 'Idle', Move: 'Gallop', Walk: 'Walk', Attack: 'Attack', Hit: 'Idle_HitReact1', Death: 'Death' } },
-  { id: 'slime', file: source(monsters + '/Blob/glTF/GreenBlob.gltf'), height: 0.9,
+  { id: 'slime', input: monsters + '/Blob/glTF/GreenBlob.gltf', height: 0.9,
     clips: { Idle: 'Idle', Move: 'Walk', Attack: 'Bite_Front', Hit: 'HitRecieve', Death: 'Death' } },
-  { id: 'mushroom', file: source(monsters + '/Blob/glTF/Mushnub.gltf'), height: 1.1,
+  { id: 'mushroom', input: monsters + '/Blob/glTF/Mushnub.gltf', height: 1.1,
     clips: { Idle: 'Idle', Move: 'Walk', Attack: 'Bite_Front', Hit: 'HitRecieve', Death: 'Death' } },
-  { id: 'bull', file: source(animals + '/Bull.gltf'), height: 1.5,
+  { id: 'bull', input: animals + '/Bull.gltf', height: 1.5,
     clips: { Idle: 'Idle', Move: 'Gallop', Walk: 'Walk', Attack: 'Attack_Headbutt', Hit: 'Idle_HitReact1', Death: 'Death' } },
-  { id: 'ghost', file: source(monsters + '/Flying/glTF/Ghost.gltf'), height: 1.4, hover: 0.18,
+  { id: 'ghost', input: monsters + '/Flying/glTF/Ghost.gltf', height: 1.4, hover: 0.18,
     clips: { Idle: 'Flying_Idle', Move: 'Fast_Flying', Attack: 'Punch', Hit: 'HitReact', Death: 'Death' } },
-  { id: 'skullGhost', file: source(monsters + '/Flying/glTF/Ghost_Skull.gltf'), height: 1.6, hover: 0.2,
+  { id: 'skullGhost', input: monsters + '/Flying/glTF/Ghost_Skull.gltf', height: 1.6, hover: 0.2,
     clips: { Idle: 'Flying_Idle', Move: 'Fast_Flying', Attack: 'Headbutt', Hit: 'HitReact', Death: 'Death' } },
-  { id: 'demon', file: source(monsters + '/Big/glTF/Demon.gltf'), height: 1.9,
+  { id: 'demon', input: monsters + '/Big/glTF/Demon.gltf', height: 1.9,
     clips: { Idle: 'Idle', Move: 'Run', Walk: 'Walk', Attack: 'Punch', Hit: 'HitReact', Death: 'Death' } },
-  { id: 'ancientDragon', file: source(monsters + '/Flying/glTF/Dragon_Evolved.gltf'), height: 3.8, hover: 0.12,
+  { id: 'ancientDragon', input: monsters + '/Flying/glTF/Dragon_Evolved.gltf', height: 3.8, hover: 0.12,
     clips: { Idle: 'Flying_Idle', Move: 'Fast_Flying', Attack: 'Headbutt', Cast: 'Punch', Hit: 'HitReact', Death: 'Death' } },
 ];
 // 新形态直接沿用同一素材家族的动作命名，体型独立按游戏中的单位换算。
@@ -46,11 +45,7 @@ const variants = [
   ['mushroomKing', 'Big/glTF/MushroomKing.gltf', 'demon', 1.36],
   ['demonAzure', 'Big/glTF/BlueDemon.gltf', 'demon', 1.92],
   ['dragonYoung', 'Flying/glTF/Dragon.gltf', 'ancientDragon', 3.38],
-].map(([id, file, base, height]) => ({ ...specs.find(spec => spec.id === base), id, file: source(monsters + '/' + file), height }));
-
-function sha256(file) {
-  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-}
+].map(([id, file, base, height]) => ({ ...specs.find(spec => spec.id === base), id, input: monsters + '/' + file, height }));
 
 function normalizeScene(doc, targetHeight, hover = 0) {
   const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
@@ -87,8 +82,8 @@ function triangleCount(doc) {
 }
 
 async function buildCreature(spec) {
-  if (!fs.existsSync(spec.file)) throw new Error(`缺少真实怪物素材：${spec.file}`);
-  const doc = await io.read(spec.file);
+  const { data, origin } = store.read(spec.input);
+  const doc = await io.readBinary(data);
   selectAnimations(doc, spec.clips);
   normalizeScene(doc, spec.height, spec.hover);
   const skin = await bakeCreatureSkin(doc, spec.id);
@@ -106,8 +101,7 @@ async function buildCreature(spec) {
   return {
     id: spec.id,
     output,
-    source: path.relative(sourceRoot, spec.file),
-    sourceSha256: sha256(spec.file),
+    ...origin,
     license: 'CC0-1.0',
     clips: Object.keys(spec.clips),
     triangles: triangleCount(doc),
@@ -128,9 +122,9 @@ async function compressTextures(doc) {
 }
 
 async function buildContractStand() {
-  const file = source('Fantasy Props MegaKit[Pro]/Exports/glTF/BookStand.gltf');
-  if (!fs.existsSync(file)) throw new Error(`缺少真实委托台素材：${file}`);
-  const doc = await io.read(file);
+  const input = 'Fantasy Props MegaKit[Pro]/Exports/glTF/BookStand.gltf';
+  const { data, origin } = store.read(input);
+  const doc = await io.readBinary(data);
   normalizeScene(doc, 1.25);
   await compressTextures(doc);
   await doc.transform(prune(), dedup(), quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 12 }));
@@ -139,7 +133,7 @@ async function buildContractStand() {
   const output = 'quest_contract_stand.glb';
   out.write(output, bytes);
   console.log(`${output}  ${(bytes.byteLength / 1024).toFixed(1)} KB`);
-  return { id: 'contractStand', output, source: path.relative(sourceRoot, file), sourceSha256: sha256(file),
+  return { id: 'contractStand', output, ...origin,
     license: 'CC0-1.0', triangles: triangleCount(doc), bytes: bytes.byteLength };
 }
 
@@ -156,4 +150,5 @@ const creatureBytes = manifest.reduce((sum, entry) => sum + entry.bytes, 0);
 if (creatureBytes > 8 * 1024 * 1024) throw new Error(`怪物模型合计 ${(creatureBytes / 1048576).toFixed(2)} MiB，超过 8 MiB 上限`);
 manifest.push(variantsOnly ? existingAsset('contractStand') : await buildContractStand());
 out.write(manifestFile, JSON.stringify({ generatedBy: 'tools/models/build-creatures.mjs', assets: manifest }, null, 2) + '\n');
+batch.commit();
 console.log(`怪物合计 ${(creatureBytes / 1048576).toFixed(2)} MiB`);

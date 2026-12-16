@@ -1,16 +1,14 @@
 // 精选真实道具；源文件只读，运行时仅保留本期需要的模型和动画。
-import fs from 'node:fs';
-import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { mergeDocuments, dedup, prune, quantize, unpartition } from '@gltf-transform/functions';
 import sharp from 'sharp';
-import { materialOutput, openMaterialStore } from './material-store.mjs';
+import { materialBatch, openMaterialStore } from './material-store.mjs';
 
 const store = openMaterialStore(process.argv[2]);
 const source = 'Fantasy Props MegaKit[Pro]';
-const out = materialOutput(store.root, process.argv[3] ?? new URL('../../packages/client/public/models/props', import.meta.url));
+const batch = materialBatch(store.root);
+const out = batch.output(process.argv[3] ?? new URL('../../packages/client/public/models/props', import.meta.url));
 const groups = {
   core: ['Chest_Wood', 'Chest_Legendary', 'FirePit', 'Anvil_Log'],
   market: [
@@ -41,14 +39,14 @@ const groups = {
 };
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const manifest = { license: 'CC0-1.0', source: 'Fantasy Props MegaKit[Pro]', models: [], packs: [] };
-const license = fs.readFileSync(store.file(source + '/License_Pro.txt'), 'utf8');
+const license = store.read(source + '/License_Pro.txt').data.toString('utf8');
 if (!license.includes('CC0 1.0')) throw new Error('素材授权与预期不一致');
 for (const [pack, names] of Object.entries(groups)) {
   const doc = new Document(),
     scene = doc.createScene(pack);
   for (const name of names) {
-    const file = store.file(`${source}/Exports/glTF/${name}.gltf`);
-    const bytes = fs.readFileSync(file);
+    const sourceInput = `${source}/Exports/glTF/${name}.gltf`;
+    const { data: bytes, origin } = store.read(sourceInput);
     const input = await io.binaryToJSON(bytes);
     const { json } = input;
     const src = await io.readJSON(input);
@@ -65,8 +63,7 @@ for (const [pack, names] of Object.entries(groups)) {
     manifest.models.push({
       name,
       pack,
-      source: path.relative(store.root, file),
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      ...origin,
       triangles: json.meshes.reduce(
         (sum, m) =>
           sum +
@@ -110,3 +107,4 @@ for (const [pack, names] of Object.entries(groups)) {
 if (manifest.packs.reduce((n, p) => n + p.bytes, 0) > 8 * 1024 * 1024) throw new Error('场景道具超出 8 MiB');
 out.write('manifest.json', JSON.stringify(manifest, null, 2) + '\n');
 out.write('LICENSE.txt', license);
+batch.commit();

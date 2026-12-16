@@ -1,37 +1,40 @@
 // 把 Quaternius 的道具素材处理成游戏里的单件模型和行囊图标。
 //
 // 用法：
-//   node build-items.mjs <素材目录> [输出目录]
+//   node build-items.mjs [基础库或旧版素材目录] [模型输出目录]
 //
 // <素材目录> 可以直接指向解压后的素材包，也可以是包含下面文件夹的父目录：
-//   Fantasy Props MegaKit[Standard]/
+//   Fantasy Props MegaKit[Standard]/ 或 Fantasy Props MegaKit[Pro]/
 //
 // 原始图集不会被复制进每个 GLB。脚本在顶点上烘焙底色，把金属度和粗糙度
 // 归入一张极小的表面调色板，然后量化几何体。
 
+import { calibratedCandle, gameBaseline } from './game-baseline.mjs';
+import { materialBatch, materialRoot, openMaterialStore } from './material-store.mjs';
 import { applyFinishPalette, finishes, finishU } from './finishes.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { KHRMeshQuantization } from '@gltf-transform/extensions';
 import { dedup, prune, quantize, transformMesh } from '@gltf-transform/functions';
 import sharp from 'sharp';
 import * as T from 'three';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const sourceDir = process.argv[2];
-const outDir = process.argv[3] ?? path.join(here, '../../packages/client/public/models');
-if (!sourceDir) {
-  console.error('用法：node build-items.mjs <素材目录> [输出目录]');
-  process.exit(1);
-}
-
-const directPack = path.join(sourceDir, 'Exports/glTF');
-const packDir = fs.existsSync(directPack) ? sourceDir : path.join(sourceDir, 'Fantasy Props MegaKit[Standard]');
-const modelDir = path.join(packDir, 'Exports/glTF');
-const licenseFile = path.join(packDir, 'License_Standard.txt');
+const sourceDir = materialRoot(process.argv[2]);
+const store = fs.existsSync(path.join(sourceDir, '.manifest.json')) ? openMaterialStore(sourceDir) : null;
+const outDir = process.argv[3] ?? new URL('../../packages/client/public/models/', import.meta.url);
+const candleReference = process.argv.includes('--candle-reference');
+if (candleReference && (!store || !process.argv[3] || process.argv[3].startsWith('--')))
+  throw Error('生成未校准的烛台必须传入基础库和独立输出目录');
+const batch = materialBatch(sourceDir, candleReference ? [new URL('../../packages/client/public/', import.meta.url)] : []);
+const outputModels = batch.output(outDir);
+const outputIcons = batch.output(path.resolve(outputModels.file('.'), '../ui'));
+const pro = !!store || fs.existsSync(path.join(sourceDir, 'License_Pro.txt')) ||
+  fs.existsSync(path.join(sourceDir, 'Fantasy Props MegaKit[Pro]/License_Pro.txt'));
+const packName = pro ? 'Fantasy Props MegaKit[Pro]' : 'Fantasy Props MegaKit[Standard]';
+const packDir = fs.existsSync(path.join(sourceDir, 'Exports/glTF')) ? sourceDir : path.join(sourceDir, packName);
+const licenseFile = store ? store.file(packName + '/License_Pro.txt') : path.join(packDir, pro ? 'License_Pro.txt' : 'License_Standard.txt');
 
 /** 文件名里的物品名要和 shared/items.ts 里的 ItemId 一致。 */
 const items = [
@@ -81,7 +84,12 @@ function sha256(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-async function readSource(file) {
+async function readSource(file, name) {
+  if (store) {
+    const { data, origin } = store.read(name);
+    const input = await io.binaryToJSON(data);
+    return { doc: await io.readJSON(input), json: input.json, origin };
+  }
   const json = JSON.parse(fs.readFileSync(file, 'utf8'));
   const resources = {};
   for (const buffer of json.buffers ?? []) {
@@ -99,20 +107,21 @@ async function readSource(file) {
   return { doc: await io.readJSON({ json, resources }), json, dir: path.dirname(file) };
 }
 
-async function decodedImage(file) {
+async function decodedImage(file, data = file) {
   let pending = decodedImages.get(file);
   if (!pending) {
-    pending = sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    pending = sharp(data).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     decodedImages.set(file, pending);
   }
   return pending;
 }
 
-function textureUri(json, info) {
+function sourceImage(doc, json, dir, info) {
   if (!info) return null;
-  const texture = json.textures?.[info.index];
-  const image = texture && json.images?.[texture.source];
-  return image?.uri ?? null;
+  const index = json.textures[info.index].source;
+  if (dir) return decodedImage(path.join(dir, decodeURIComponent(json.images[index].uri)));
+  const data = doc.getRoot().listTextures()[index].getImage();
+  return decodedImage(createHash('sha256').update(data).digest('hex'), data);
 }
 
 function wrap(value) {
@@ -169,10 +178,8 @@ async function bakeAppearance(doc, json, dir, material) {
       const uv = primitive.getAttribute(`TEXCOORD_${pbr.baseColorTexture?.texCoord ?? 0}`);
       const oldColor = primitive.getAttribute('COLOR_0');
       const count = primitive.getAttribute('POSITION').getCount();
-      const baseUri = textureUri(json, pbr.baseColorTexture);
-      const ormUri = textureUri(json, pbr.metallicRoughnessTexture);
-      const base = baseUri ? await decodedImage(path.join(dir, decodeURIComponent(baseUri))) : null;
-      const orm = ormUri ? await decodedImage(path.join(dir, decodeURIComponent(ormUri))) : null;
+      const base = await sourceImage(doc, json, dir, pbr.baseColorTexture);
+      const orm = await sourceImage(doc, json, dir, pbr.metallicRoughnessTexture);
       const factor = pbr.baseColorFactor ?? [1, 1, 1, 1];
       const colors = new Float32Array(count * 3);
       const finishUvs = new Uint8Array(count * 2);
@@ -285,8 +292,9 @@ async function itemIcon(doc, lean = -0.2) {
 }
 
 async function buildItem(spec) {
-  const file = path.join(modelDir, spec.source);
-  const { doc, json, dir } = await readSource(file);
+  const input = packName + '/Exports/glTF/' + spec.source;
+  const file = store ? store.file(input) : path.join(packDir, 'Exports/glTF', spec.source);
+  const { doc, json, dir, origin } = await readSource(file, input);
   const root = doc.getRoot();
   const meshes = root.listMeshes();
   if (meshes.length !== 1) throw new Error(`${spec.source} 里应该只有一个模型，实际有 ${meshes.length} 个`);
@@ -312,10 +320,15 @@ async function buildItem(spec) {
     quantize({ pattern: /^(NORMAL|COLOR_\d+|TEXCOORD_\d+)$/ }),
   );
 
-  const bytes = await io.writeBinary(doc);
-  fs.mkdirSync(outDir, { recursive: true });
+  if (candleReference) {
+    outputModels.write('candle-reference.glb', await io.writeBinary(doc));
+    return;
+  }
+  const bytes = pro && spec.id === 'candle'
+    ? await calibratedCandle(doc, io, gameBaseline(process.env.MATERIAL_VIEWER || path.dirname(store ? sourceDir : materialRoot())))
+    : await io.writeBinary(doc);
   const output = `item_${spec.id}.glb`;
-  fs.writeFileSync(path.join(outDir, output), bytes);
+  outputModels.write(output, bytes);
   console.log(`${output}  ${(bytes.byteLength / 1024).toFixed(1)} KB，${triangles} 个三角形`);
   const bufferUri = json.buffers?.[0]?.uri;
   return {
@@ -323,9 +336,10 @@ async function buildItem(spec) {
     asset: {
       id: spec.id,
       output,
-      source: path.relative(sourceDir, file),
-      gltfSha256: sha256(file),
-      bufferSha256: bufferUri ? sha256(path.join(dir, decodeURIComponent(bufferUri))) : null,
+      ...(origin ?? {
+        source: path.relative(sourceDir, file), gltfSha256: sha256(file),
+        bufferSha256: bufferUri ? sha256(path.join(dir, decodeURIComponent(bufferUri))) : null,
+      }),
       license: 'CC0-1.0',
       triangles,
       bytes: bytes.byteLength,
@@ -340,9 +354,7 @@ async function writeIconAtlas(icons) {
     left: (index % ICON_COLUMNS) * ICON_SIZE,
     top: Math.floor(index / ICON_COLUMNS) * ICON_SIZE,
   }));
-  const ui = path.resolve(outDir, '../ui');
-  fs.mkdirSync(ui, { recursive: true });
-  await sharp({
+  const data = await sharp({
     create: {
       width: ICON_COLUMNS * ICON_SIZE,
       height: rows * ICON_SIZE,
@@ -352,32 +364,36 @@ async function writeIconAtlas(icons) {
   })
     .composite(composites)
     .webp({ quality: 95, alphaQuality: 100 })
-    .toFile(path.join(ui, 'quaternius-items.webp'));
+    .toBuffer();
+  outputIcons.write('quaternius-items.webp', data);
   console.log(`quaternius-items.webp  ${icons.length} 枚图标，${ICON_COLUMNS} 列 ${rows} 行`);
 }
 
+if (candleReference) {
+  await buildItem(items.find(spec => spec.id === 'candle'));
+  batch.commit();
+  process.exit(0);
+}
 const redirected = [
   ...['cloth', 'leather', 'plate'].flatMap(material =>
     [1, 2].flatMap(tier => ['head', 'chest', 'hands', 'legs', 'feet'].map(slot => `${material}_${slot}_${tier}`))),
   'bandage',
 ];
 // 这些物品现在映射到 Quaternius 的共享模型或模块化服装；只清理明确列出的旧生成文件。
-for (const id of redirected) {
-  const file = path.join(outDir, `item_${id}.glb`);
-  if (fs.existsSync(file)) fs.unlinkSync(file);
-}
+for (const id of redirected) outputModels.remove(`item_${id}.glb`);
 const icons = [];
 const assets = [];
-if (!fs.existsSync(licenseFile)) throw new Error(`缺少素材许可证：${licenseFile}`);
+const licenseHash = store ? store.read(packName + '/License_Pro.txt').origin.sourceSha256 : sha256(licenseFile);
 for (const spec of items) {
   const built = await buildItem(spec);
   assets.push(built.asset);
   if (built.icon) icons.push(built.icon);
 }
 await writeIconAtlas(icons);
-fs.writeFileSync(path.join(outDir, 'items-manifest.json'), JSON.stringify({
+outputModels.write('items-manifest.json', JSON.stringify({
   generatedBy: 'tools/models/build-items.mjs',
-  sourcePack: 'Fantasy Props MegaKit[Standard]',
-  license: { file: path.relative(sourceDir, licenseFile), sha256: sha256(licenseFile), id: 'CC0-1.0' },
+  sourcePack: packName,
+  license: { file: path.relative(sourceDir, licenseFile), sha256: licenseHash, id: 'CC0-1.0' },
   assets,
 }, null, 2) + '\n');
+batch.commit();

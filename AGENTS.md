@@ -17,6 +17,8 @@
 - 公开仓库保留 `packages/client/combat-manifest.json` 和构建工具。专用动作默认导出到已忽略的 `local-assets/combat/`。不要把这些 GLB 放进 `public/`。Vite、单测和部署共用清单校验，开发或部署可设 `RENRENMMO_COMBAT_DIR` 为动作包绝对路径或 `off`。未安装时沿用基础动作，不请求专用文件。安装不完整或摘要不符时停止构建。
 - 通用人物动作见 `动作/UAL1.glb`。双手持物和法师施法另查查看器项目 `/root/workspace/renrenmmo-3dview` 下 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/` 的 `manifest.json` 及对应 GLB。
 - 游戏接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
+- 图鉴的 `generated/game-baseline.json` 登记游戏成品摘要、静态发型来源和烛台法线，盾牌按 `generated/shield-grips.json` 中的全精度值重建。改动模型后按 [核对游戏模型基准](README.md#核对游戏模型基准) 验收。从扩展包恢复发型不能算作独立重建。全量重建用 `MATERIAL_ORIGINALS` 指向独立原始工程，勿改动 `MATERIAL_ROOT` 的含义。
+- 读取整理库文件时用 `store.read` 或 `store.readOutput` 校验实际用于生成的字节。关联的模型、图标、清单与旧文件清理共用一个 `materialBatch`，通过全部校验后再 `commit()`。调整静态发型时先在独立目录运行 `--hair-candidate`，确认后再用 `--accept-hair` 复核并采用，随后同步图鉴基准和预览。日常构建保留摘要校验。
 
 ### 素材变更必须同步到两个仓库
 

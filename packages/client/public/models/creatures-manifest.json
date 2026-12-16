@@ -4,8 +4,10 @@
     {
       "id": "wolf",
       "output": "monster_wolf.glb",
-      "source": "Ultimate Animated Animal Pack[Standard]/glTF/Wolf.gltf",
-      "sourceSha256": "cc02e9d128b5715f352ee8bea086f97a35f1d875d240de99b0f9f2775c37d415",
+      "input": "Ultimate Animated Animal Pack[Standard]/glTF/Wolf.gltf",
+      "inputSha256": "cc02e9d128b5715f352ee8bea086f97a35f1d875d240de99b0f9f2775c37d415",
+      "source": "动物/Wolf.glb",
+      "sourceSha256": "bdfb3064b2d6d552bc03b07e4757c4e77cfff98f8c7f1058d6341c0eabcb5d5d",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -100,8 +102,10 @@
     {
       "id": "slime",
       "output": "monster_slime.glb",
-      "source": "Ultimate Monsters/Blob/glTF/GreenBlob.gltf",
-      "sourceSha256": "e2d2049ebe8d243bd0f60a3f48a7e174444f641ebc40cbea2f6c23cb97a82519",
+      "input": "Ultimate Monsters/Blob/glTF/GreenBlob.gltf",
+      "inputSha256": "e2d2049ebe8d243bd0f60a3f48a7e174444f641ebc40cbea2f6c23cb97a82519",
+      "source": "怪物/团状/GreenBlob.glb",
+      "sourceSha256": "fc68353469e3fe36586b7051a39bfdd0a466e48187f57fb39abf3932ca72447d",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -116,8 +120,10 @@
     {
       "id": "mushroom",
       "output": "monster_mushroom.glb",
-      "source": "Ultimate Monsters/Blob/glTF/Mushnub.gltf",
-      "sourceSha256": "15e44e46e6c52ff677d946c70d41c4cbb1acb6598e7ec09f8642ee942d7751e2",
+      "input": "Ultimate Monsters/Blob/glTF/Mushnub.gltf",
+      "inputSha256": "15e44e46e6c52ff677d946c70d41c4cbb1acb6598e7ec09f8642ee942d7751e2",
+      "source": "怪物/团状/Mushnub.glb",
+      "sourceSha256": "4d4c6987b88ebe0781c3365292d5be5beae24c600e0ff9d69510f5bdc2193568",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -132,8 +138,10 @@
     {
       "id": "bull",
       "output": "monster_bull.glb",
-      "source": "Ultimate Animated Animal Pack[Standard]/glTF/Bull.gltf",
-      "sourceSha256": "535da2992eb125d517725159a2eddeb520b72595bcb3021985fc43d2c84bff76",
+      "input": "Ultimate Animated Animal Pack[Standard]/glTF/Bull.gltf",
+      "inputSha256": "535da2992eb125d517725159a2eddeb520b72595bcb3021985fc43d2c84bff76",
+      "source": "动物/Bull.glb",
+      "sourceSha256": "fa1c7935682507f166464b569742a77a99556d209cc986e9d52c214ee415a22b",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -240,8 +248,10 @@
     {
       "id": "ghost",
       "output": "monster_ghost.glb",
-      "source": "Ultimate Monsters/Flying/glTF/Ghost.gltf",
-      "sourceSha256": "40bea9d887874cc86b391b83e72cc5ac2cac340892e23f3d8068a568b6e61457",
+      "input": "Ultimate Monsters/Flying/glTF/Ghost.gltf",
+      "inputSha256": "40bea9d887874cc86b391b83e72cc5ac2cac340892e23f3d8068a568b6e61457",
+      "source": "怪物/飞行/Ghost.glb",
+      "sourceSha256": "98f4cb7aa8c22ef681865df115f926dfe02b58c91e8eb15f19aa910a98e67d4c",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -256,8 +266,10 @@
     {
       "id": "skullGhost",
       "output": "monster_skullGhost.glb",
-      "source": "Ultimate Monsters/Flying/glTF/Ghost_Skull.gltf",
-      "sourceSha256": "5bf24cf0f22aa94b0b58315e7d879afc53a0964a5b326aa0c844ba3278cae1da",
+      "input": "Ultimate Monsters/Flying/glTF/Ghost_Skull.gltf",
+      "inputSha256": "5bf24cf0f22aa94b0b58315e7d879afc53a0964a5b326aa0c844ba3278cae1da",
+      "source": "怪物/飞行/Ghost_Skull.glb",
+      "sourceSha256": "068298bf8c6e7e458f653cfb03147c9f4c1a5462e3533d980d4b6dcfe6219294",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -272,8 +284,10 @@
     {
       "id": "demon",
       "output": "monster_demon.glb",
-      "source": "Ultimate Monsters/Big/glTF/Demon.gltf",
-      "sourceSha256": "9ce361b41a0e80d42a70f6325169b9c70a6e3304b8d856b8344a2b7f185067af",
+      "input": "Ultimate Monsters/Big/glTF/Demon.gltf",
+      "inputSha256": "9ce361b41a0e80d42a70f6325169b9c70a6e3304b8d856b8344a2b7f185067af",
+      "source": "怪物/大型/Demon.glb",
+      "sourceSha256": "167fcdf01ccc28a6c937a53ee27765d141b2048db386df572c575e9ae5c4aa29",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -289,8 +303,10 @@
     {
       "id": "ancientDragon",
       "output": "monster_ancientDragon.glb",
-      "source": "Ultimate Monsters/Flying/glTF/Dragon_Evolved.gltf",
-      "sourceSha256": "39ba6ea24b5f27acf68bbf4c19fe80ba070dbec167ff14bbe933453303426f5c",
+      "input": "Ultimate Monsters/Flying/glTF/Dragon_Evolved.gltf",
+      "inputSha256": "39ba6ea24b5f27acf68bbf4c19fe80ba070dbec167ff14bbe933453303426f5c",
+      "source": "怪物/飞行/Dragon_Evolved.glb",
+      "sourceSha256": "347f5570219a9f180b575a85bd1fd383dd9f219d16a1bbfe9f46b35488713ea1",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -306,8 +322,10 @@
     {
       "id": "slimeRose",
       "output": "monster_slimeRose.glb",
-      "source": "Ultimate Monsters/Blob/glTF/PinkBlob.gltf",
-      "sourceSha256": "0cc6c64f3e2bad775a7ff82b3ccc11e26359266967a765740655cdaccc5c7ff4",
+      "input": "Ultimate Monsters/Blob/glTF/PinkBlob.gltf",
+      "inputSha256": "0cc6c64f3e2bad775a7ff82b3ccc11e26359266967a765740655cdaccc5c7ff4",
+      "source": "怪物/团状/PinkBlob.glb",
+      "sourceSha256": "83391d565345f92bddf2e3805bb0b92ace830dc726a0b5670ab55ce398621e3b",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -322,8 +340,10 @@
     {
       "id": "slimeThorn",
       "output": "monster_slimeThorn.glb",
-      "source": "Ultimate Monsters/Blob/glTF/GreenSpikyBlob.gltf",
-      "sourceSha256": "ff55e6424f20576cac02578d012b3527af642ef15e7bab4abd2fd8d1f51b3e7e",
+      "input": "Ultimate Monsters/Blob/glTF/GreenSpikyBlob.gltf",
+      "inputSha256": "ff55e6424f20576cac02578d012b3527af642ef15e7bab4abd2fd8d1f51b3e7e",
+      "source": "怪物/团状/GreenSpikyBlob.glb",
+      "sourceSha256": "a2d780883e855ce4cf24625ed270cbd296f1d2ece8a80090f6b36222ea55e5b4",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -338,8 +358,10 @@
     {
       "id": "mushroomBloom",
       "output": "monster_mushroomBloom.glb",
-      "source": "Ultimate Monsters/Blob/glTF/Mushnub_Evolved.gltf",
-      "sourceSha256": "ea6c90e8522eeeba7c6c4cece3a031706de55e9b7e660b362f261a4e5bfaff95",
+      "input": "Ultimate Monsters/Blob/glTF/Mushnub_Evolved.gltf",
+      "inputSha256": "ea6c90e8522eeeba7c6c4cece3a031706de55e9b7e660b362f261a4e5bfaff95",
+      "source": "怪物/团状/Mushnub_Evolved.glb",
+      "sourceSha256": "6f8743e212f25c6f219e2d94cd41475fd20e430a8b8139cdb3c9f09ce1d16eef",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -354,8 +376,10 @@
     {
       "id": "mushroomKing",
       "output": "monster_mushroomKing.glb",
-      "source": "Ultimate Monsters/Big/glTF/MushroomKing.gltf",
-      "sourceSha256": "ccf27e126b881d80a2046c3ab96ddd94eb996837480e783142009ecd6629a3a4",
+      "input": "Ultimate Monsters/Big/glTF/MushroomKing.gltf",
+      "inputSha256": "ccf27e126b881d80a2046c3ab96ddd94eb996837480e783142009ecd6629a3a4",
+      "source": "怪物/大型/MushroomKing.glb",
+      "sourceSha256": "d13be9e9b50e8e7507911dda26fc3146c6b75997def98a4bf1fa6cce57c8c913",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -371,8 +395,10 @@
     {
       "id": "demonAzure",
       "output": "monster_demonAzure.glb",
-      "source": "Ultimate Monsters/Big/glTF/BlueDemon.gltf",
-      "sourceSha256": "9eb899fc619dff9a973669e0962452990c8ec44d4501dd41fe4f4fe5afd631f4",
+      "input": "Ultimate Monsters/Big/glTF/BlueDemon.gltf",
+      "inputSha256": "9eb899fc619dff9a973669e0962452990c8ec44d4501dd41fe4f4fe5afd631f4",
+      "source": "怪物/大型/BlueDemon.glb",
+      "sourceSha256": "eb19af07094c60c852c1869342c2a8c2a0956b10c70bfb39249b04c07bd6e74c",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -388,8 +414,10 @@
     {
       "id": "dragonYoung",
       "output": "monster_dragonYoung.glb",
-      "source": "Ultimate Monsters/Flying/glTF/Dragon.gltf",
-      "sourceSha256": "d219a29b5e928da26c24218a64284bbf999b88484a508ac6c01e0edad9f1f56c",
+      "input": "Ultimate Monsters/Flying/glTF/Dragon.gltf",
+      "inputSha256": "d219a29b5e928da26c24218a64284bbf999b88484a508ac6c01e0edad9f1f56c",
+      "source": "怪物/飞行/Dragon.glb",
+      "sourceSha256": "40e18479a5db5bfa0951893158ad4ce7f5c57361d3d88cde3ba7280e0628d321",
       "license": "CC0-1.0",
       "clips": [
         "Idle",
@@ -405,8 +433,10 @@
     {
       "id": "contractStand",
       "output": "quest_contract_stand.glb",
-      "source": "Fantasy Props MegaKit[Standard]/Exports/glTF/BookStand.gltf",
-      "sourceSha256": "c7b717e6388bc151cb026256aee8a0b611bf759d294f5070a1c11157483eb07e",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/BookStand.gltf",
+      "inputSha256": "c7b717e6388bc151cb026256aee8a0b611bf759d294f5070a1c11157483eb07e",
+      "source": "道具/书卷与药剂/BookStand.glb",
+      "sourceSha256": "c6670b46ffc31f480d8454212c88b04368252dd19c45a40a393a86ad79bf0667",
       "license": "CC0-1.0",
       "triangles": 1526,
       "bytes": 77348

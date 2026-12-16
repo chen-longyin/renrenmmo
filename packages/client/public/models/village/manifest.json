@@ -28,142 +28,226 @@
     {
       "pack": "village",
       "name": "Wall_Plaster_Window_Wide_Flat",
-      "sha256": "548aab2c01d593a744a9704511068e5485d84bee6f722c50e071cf866aa2ba62"
+      "input": "Medieval Village MegaKit[Source]/glTF/Wall_Plaster_Window_Wide_Flat.gltf",
+      "inputSha256": "548aab2c01d593a744a9704511068e5485d84bee6f722c50e071cf866aa2ba62",
+      "source": "村庄/墙面与转角/Wall_Plaster_Window_Wide_Flat.glb",
+      "sourceSha256": "1f0701ae1094ccccb4e52a94ecc0b9c99eb66ffc284295924a1da2cae2abb40f"
     },
     {
       "pack": "village",
       "name": "WindowShutters_Wide_Flat_Closed",
-      "sha256": "5b9b105aad29aa567d40788a09f2f824856ba4c4eaf07f28d66bacab56d804a1"
+      "input": "Medieval Village MegaKit[Source]/glTF/WindowShutters_Wide_Flat_Closed.gltf",
+      "inputSha256": "5b9b105aad29aa567d40788a09f2f824856ba4c4eaf07f28d66bacab56d804a1",
+      "source": "村庄/门窗/WindowShutters_Wide_Flat_Closed.glb",
+      "sourceSha256": "9dfd7d778daa4e4f47a489babedd25295aae75b6f81354aebe03e88d1c1ded7f"
     },
     {
       "pack": "village",
       "name": "Wall_Plaster_Straight",
-      "sha256": "3bef920cbba4d124df4ca401439d893e0569f88f56049239e3480a04008fd0ac"
+      "input": "Medieval Village MegaKit[Source]/glTF/Wall_Plaster_Straight.gltf",
+      "inputSha256": "3bef920cbba4d124df4ca401439d893e0569f88f56049239e3480a04008fd0ac",
+      "source": "村庄/墙面与转角/Wall_Plaster_Straight.glb",
+      "sourceSha256": "8f13a321d5861eb3026516281432faef6642dd228fa0b70ea7b51f0da4a6eac6"
     },
     {
       "pack": "village",
       "name": "DoorFrame_Flat_WoodDark",
-      "sha256": "e12b923833fe91ba7c26c3984b0d7860a498bc955f6092b2af9fc0f3012105c6"
+      "input": "Medieval Village MegaKit[Source]/glTF/DoorFrame_Flat_WoodDark.gltf",
+      "inputSha256": "e12b923833fe91ba7c26c3984b0d7860a498bc955f6092b2af9fc0f3012105c6",
+      "source": "村庄/门窗/DoorFrame_Flat_WoodDark.glb",
+      "sourceSha256": "13a99ea127894030f1773d9f694803e4ab3714cacd1469cb27039031b755078f"
     },
     {
       "pack": "village",
       "name": "Door_1_Flat",
-      "sha256": "7e69ba9bcaf45238daa22b96461e9af6c80a59f422f9effb6de7f32e1fc677d8"
+      "input": "Medieval Village MegaKit[Source]/glTF/Door_1_Flat.gltf",
+      "inputSha256": "7e69ba9bcaf45238daa22b96461e9af6c80a59f422f9effb6de7f32e1fc677d8",
+      "source": "村庄/门窗/Door_1_Flat.glb",
+      "sourceSha256": "1c04d542017ba2b8c313eb79b3dd24e32312b06f3e0cf33d5d51be368b4ee570"
     },
     {
       "pack": "village",
       "name": "Roof_FlatTiles_6x4",
-      "sha256": "cb6303cf8ebecfabba112edccc1cad4162b07bf242487c46462243f8d7cd5cf5"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_FlatTiles_6x4.gltf",
+      "inputSha256": "cb6303cf8ebecfabba112edccc1cad4162b07bf242487c46462243f8d7cd5cf5",
+      "source": "村庄/屋顶/Roof_FlatTiles_6x4.glb",
+      "sourceSha256": "26c48e536defb5f7c6ce528ff87e9bcc371395cfa07a3eb3a79e6f85c2672bfd"
     },
     {
       "pack": "village",
       "name": "Prop_Chimney",
-      "sha256": "eeda2bd328baa49ce2260b2df1f0280db4ebc3752fa784371b2da5752697c3ba"
+      "input": "Medieval Village MegaKit[Source]/glTF/Prop_Chimney.gltf",
+      "inputSha256": "eeda2bd328baa49ce2260b2df1f0280db4ebc3752fa784371b2da5752697c3ba",
+      "source": "村庄/建筑装饰/Prop_Chimney.glb",
+      "sourceSha256": "d813b86458a6f12b69b68aa32e768b139fb70604f805562dedbb76c62ecaf9fc"
     },
     {
       "pack": "village",
       "name": "Corner_Exterior_Wood",
-      "sha256": "8f1ad0c8d0cb656601be4b6a48ca1ed5574d182c814ff27508bc91c81d0959a0"
+      "input": "Medieval Village MegaKit[Source]/glTF/Corner_Exterior_Wood.gltf",
+      "inputSha256": "8f1ad0c8d0cb656601be4b6a48ca1ed5574d182c814ff27508bc91c81d0959a0",
+      "source": "村庄/墙面与转角/Corner_Exterior_Wood.glb",
+      "sourceSha256": "8553dbd0f8008574bc23461f1325e30079629324aa7fdf9d4ac20de619902546"
     },
     {
       "pack": "village",
       "name": "Prop_ExteriorBorder_Straight1",
-      "sha256": "32d565f8338fc0b50a3493bad39e5fc4e2df536ff9e1506443708e92d969f5e4"
+      "input": "Medieval Village MegaKit[Source]/glTF/Prop_ExteriorBorder_Straight1.gltf",
+      "inputSha256": "32d565f8338fc0b50a3493bad39e5fc4e2df536ff9e1506443708e92d969f5e4",
+      "source": "村庄/建筑装饰/Prop_ExteriorBorder_Straight1.glb",
+      "sourceSha256": "8de9a42f86eec9e6d09b0343295f989595b8cd34365325262ef2f6ee3b4e396d"
     },
     {
       "pack": "village",
       "name": "Wall_WoodBrick_Straight",
-      "sha256": "3c0455b9cccd9443f8db9cd5b6862d21270df11324db5043c2c866147d976448"
+      "input": "Medieval Village MegaKit[Source]/glTF/Wall_WoodBrick_Straight.gltf",
+      "inputSha256": "3c0455b9cccd9443f8db9cd5b6862d21270df11324db5043c2c866147d976448",
+      "source": "村庄/墙面与转角/Wall_WoodBrick_Straight.glb",
+      "sourceSha256": "a682df110feeb8a52c334b5f9a6e7e10e68f8e00cb4b9b6ba5b3cee9d4225712"
     },
     {
       "pack": "village",
       "name": "Wall_WoodBrick_Window_Wide_Flat",
-      "sha256": "87520f6bb4e4e3996358af9985cafd3c787d927578c2e26dffb4a06c25a8d46d"
+      "input": "Medieval Village MegaKit[Source]/glTF/Wall_WoodBrick_Window_Wide_Flat.gltf",
+      "inputSha256": "87520f6bb4e4e3996358af9985cafd3c787d927578c2e26dffb4a06c25a8d46d",
+      "source": "村庄/墙面与转角/Wall_WoodBrick_Window_Wide_Flat.glb",
+      "sourceSha256": "662d1a20036d7a4a44ebba865bb80c6cac1786eff1af5772e200ba89df1af3c2"
     },
     {
       "pack": "village",
       "name": "DoorFrame_Flat_WoodLight",
-      "sha256": "89d230cc366d2c538e5b742716ff8df8b563718422337a9a030890ee395e9f57"
+      "input": "Medieval Village MegaKit[Source]/glTF/DoorFrame_Flat_WoodLight.gltf",
+      "inputSha256": "89d230cc366d2c538e5b742716ff8df8b563718422337a9a030890ee395e9f57",
+      "source": "村庄/门窗/DoorFrame_Flat_WoodLight.glb",
+      "sourceSha256": "36d2d6bdc9422ff3a5a8e7aaf4ba92aeea5923e62c80548d475ff9a359291fa4"
     },
     {
       "pack": "village",
       "name": "Roof_RoundTiles_6x4",
-      "sha256": "c7a019fb592cd0f00a8b49d8cb45aed0fea084d3dd0abe2da0ce650848999fc4"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_RoundTiles_6x4.gltf",
+      "inputSha256": "c7a019fb592cd0f00a8b49d8cb45aed0fea084d3dd0abe2da0ce650848999fc4",
+      "source": "村庄/屋顶/Roof_RoundTiles_6x4.glb",
+      "sourceSha256": "d8ffeca97254d14da2ad41ef7cd6b08dbd9dc6fb5ea9e1688a2c8973bea58225"
     },
     {
       "pack": "village",
       "name": "Roof_FlatTiles_6x6",
-      "sha256": "35f8bb318c16da9f3de9c93dfa6364b124c2aa31b85e1213c78b8bdb12daaebf"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_FlatTiles_6x6.gltf",
+      "inputSha256": "35f8bb318c16da9f3de9c93dfa6364b124c2aa31b85e1213c78b8bdb12daaebf",
+      "source": "村庄/屋顶/Roof_FlatTiles_6x6.glb",
+      "sourceSha256": "616701cdecb265bf86a1a9923f3c2fb90ea230d4034febc5ca5b02e3170b4982"
     },
     {
       "pack": "village",
       "name": "Roof_Dormer_FlatTile",
-      "sha256": "34cb7077e3431daf6397e76ba8bcbe63239b683a5768caaf765e2228daf2540d"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_Dormer_FlatTile.gltf",
+      "inputSha256": "34cb7077e3431daf6397e76ba8bcbe63239b683a5768caaf765e2228daf2540d",
+      "source": "村庄/屋顶/Roof_Dormer_FlatTile.glb",
+      "sourceSha256": "bbe388587bad9fc6dafed7f767b912dc6a6264215eed304ab48cbbb74370253b"
     },
     {
       "pack": "village",
       "name": "Wall_UnevenBrick_Straight",
-      "sha256": "3b004772bace43cc43bf76f3c75d47f68dce175510a26690468efe63bfc05f95"
+      "input": "Medieval Village MegaKit[Source]/glTF/Wall_UnevenBrick_Straight.gltf",
+      "inputSha256": "3b004772bace43cc43bf76f3c75d47f68dce175510a26690468efe63bfc05f95",
+      "source": "村庄/墙面与转角/Wall_UnevenBrick_Straight.glb",
+      "sourceSha256": "eb65ec88b58b86f6db1d82e5facc2bab0c3c09882e45a3c5060ccb887cf59547"
     },
     {
       "pack": "village",
       "name": "Wall_UnevenBrick_Window_Wide_Flat",
-      "sha256": "3e50147bd935675187019398ea590466fbecf81b35fa3db3bae870faf2cdda43"
+      "input": "Medieval Village MegaKit[Source]/glTF/Wall_UnevenBrick_Window_Wide_Flat.gltf",
+      "inputSha256": "3e50147bd935675187019398ea590466fbecf81b35fa3db3bae870faf2cdda43",
+      "source": "村庄/墙面与转角/Wall_UnevenBrick_Window_Wide_Flat.glb",
+      "sourceSha256": "27448614651ba735cd157b2b8b46c1d2b69853c5d0a546e7f074bf79b0a591de"
     },
     {
       "pack": "village",
       "name": "DoorFrame_Flat_Brick",
-      "sha256": "494e41138191781ff96a4cc47687b3bb57ae81007d62a13a6303dd9e4cef9c75"
+      "input": "Medieval Village MegaKit[Source]/glTF/DoorFrame_Flat_Brick.gltf",
+      "inputSha256": "494e41138191781ff96a4cc47687b3bb57ae81007d62a13a6303dd9e4cef9c75",
+      "source": "村庄/门窗/DoorFrame_Flat_Brick.glb",
+      "sourceSha256": "1d14a0c3357ddaf1269bf6af3be32f7d27f674ff894ba02cb89b5e1ef868e894"
     },
     {
       "pack": "village",
       "name": "Corner_Exterior_Brick",
-      "sha256": "5021a098ff1c69eb388b62ed73183d7db4ddfc7cf944e0dc24c48532567cc443"
+      "input": "Medieval Village MegaKit[Source]/glTF/Corner_Exterior_Brick.gltf",
+      "inputSha256": "5021a098ff1c69eb388b62ed73183d7db4ddfc7cf944e0dc24c48532567cc443",
+      "source": "村庄/墙面与转角/Corner_Exterior_Brick.glb",
+      "sourceSha256": "d6d928e41d1e3e74394aa7babd2c11a892fe26a19dbc826882d329fdc1bf8d26"
     },
     {
       "pack": "village",
       "name": "Roof_RoundTiles_4x4",
-      "sha256": "c6a7ce0649b897a7746929b44c448f4343f55ccd969ca1e4462f2f18b61676e4"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_RoundTiles_4x4.gltf",
+      "inputSha256": "c6a7ce0649b897a7746929b44c448f4343f55ccd969ca1e4462f2f18b61676e4",
+      "source": "村庄/屋顶/Roof_RoundTiles_4x4.glb",
+      "sourceSha256": "859f13f432daa515fc7d0f2f3fd064b016bb1958fd4a1f026483d1e34f460413"
     },
     {
       "pack": "village",
       "name": "Roof_RoundTiles_6x6",
-      "sha256": "646a34dc9c8da1f2766b8c338b31e045b536a9c6efcebbd9ee44b84906cd18bb"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_RoundTiles_6x6.gltf",
+      "inputSha256": "646a34dc9c8da1f2766b8c338b31e045b536a9c6efcebbd9ee44b84906cd18bb",
+      "source": "村庄/屋顶/Roof_RoundTiles_6x6.glb",
+      "sourceSha256": "ad0654a88666f51474ae16e7a98f8c645d150d6c1e2c406f6fe596b24276d213"
     },
     {
       "pack": "village",
       "name": "Roof_Dormer_RoundTile",
-      "sha256": "c204215f437c2b231aadb287c45392125afc71e8e4bf80fcefdd31de00223483"
+      "input": "Medieval Village MegaKit[Source]/glTF/Roof_Dormer_RoundTile.gltf",
+      "inputSha256": "c204215f437c2b231aadb287c45392125afc71e8e4bf80fcefdd31de00223483",
+      "source": "村庄/屋顶/Roof_Dormer_RoundTile.glb",
+      "sourceSha256": "e8404e60f0110a1041a59f3e1440fa18eb05dddb1d9154842e5df7e3d4e6066b"
     },
     {
       "pack": "props",
       "name": "Bed_Twin1",
-      "sha256": "fcb79a79d71d1b24b74113f83684d4e4f0c69e9dacc8b5c9078ca88d286d253e"
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Bed_Twin1.gltf",
+      "inputSha256": "fcb79a79d71d1b24b74113f83684d4e4f0c69e9dacc8b5c9078ca88d286d253e",
+      "source": "道具/家具/Bed_Twin1.glb",
+      "sourceSha256": "45f31fb6cf2acdfeb09d1d1eca463d3bad14832756a4f2d68db294eba6216d91"
     },
     {
       "pack": "props",
       "name": "Table_Large",
-      "sha256": "ffd4e5b803f38f02922c2b0303ae3b5a602f7c239e717b725c0553019be8fcf2"
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Table_Large.gltf",
+      "inputSha256": "ffd4e5b803f38f02922c2b0303ae3b5a602f7c239e717b725c0553019be8fcf2",
+      "source": "道具/家具/Table_Large.glb",
+      "sourceSha256": "d1ff6d15014933f85e791467bf1122f360df07a1d971ec3b5ce867edd5a09a61"
     },
     {
       "pack": "props",
       "name": "Shelf_Small_Bottles",
-      "sha256": "acc121bf8385e8cf4a928a7ce0ac73dc2639ef89fc5f71e3b52a83c6eec51f93"
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Shelf_Small_Bottles.gltf",
+      "inputSha256": "acc121bf8385e8cf4a928a7ce0ac73dc2639ef89fc5f71e3b52a83c6eec51f93",
+      "source": "道具/家具/Shelf_Small_Bottles.glb",
+      "sourceSha256": "fe54487e4e0eb44da1ad8eb7c202c855681a5aafd966aa8b6256b11191517821"
     },
     {
       "pack": "props",
       "name": "Lantern_Wall",
-      "sha256": "9e7623e1d3a16f9212ff7cb41c939746435187f0071bd94849ee7bc6a59785a2"
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Lantern_Wall.gltf",
+      "inputSha256": "9e7623e1d3a16f9212ff7cb41c939746435187f0071bd94849ee7bc6a59785a2",
+      "source": "道具/照明与炉火/Lantern_Wall.glb",
+      "sourceSha256": "dd7a27785c26d399fa0373ecff7ce075040b78ff701a598f24c06507fbf18921"
     },
     {
       "pack": "props",
       "name": "Chair_1",
-      "sha256": "9c3e659f25c850990cbf8a4d850b6222110248cd5c1419a2c0f548a312dd8457"
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Chair_1.gltf",
+      "inputSha256": "9c3e659f25c850990cbf8a4d850b6222110248cd5c1419a2c0f548a312dd8457",
+      "source": "道具/家具/Chair_1.glb",
+      "sourceSha256": "8a512e6594ad0ef8db26026ad4d3384b361e05976e057f600f6dd6414473a37f"
     },
     {
       "pack": "props",
       "name": "Bed_Bunk",
-      "sha256": "1f5e853569a2c30083508e72a6bd849d87c10eb859683c2a232c768f5848ab85"
+      "input": "Fantasy Props MegaKit[Pro]/Exports/glTF/Bed_Bunk.gltf",
+      "inputSha256": "1f5e853569a2c30083508e72a6bd849d87c10eb859683c2a232c768f5848ab85",
+      "source": "道具/家具/Bed_Bunk.glb",
+      "sourceSha256": "865b7797f624b2d22bfb912c56f8cc67122b9958de41e6cab813957b06769d7e"
     }
   ],
   "layouts": [

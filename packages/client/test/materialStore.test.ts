@@ -1,9 +1,9 @@
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-const { materialOutput, materialRoot, openMaterialStore } = await import(
+const { materialBatch, materialOutput, materialRoot, openMaterialStore } = await import(
   new URL('../../../tools/models/material-store.mjs', import.meta.url).href
 );
 
@@ -65,6 +65,75 @@ describe('离线素材库', () => {
     const custom = path.join(output, '保留%20');
     materialOutput(root, custom).write('manifest.json', '{}');
     expect(readFileSync(path.join(custom, 'manifest.json'), 'utf8')).toBe('{}');
+  });
+
+  it('后续来源摘要错误时，保留整批旧模型、图标和待清理文件', () => {
+    const { root, output } = fixture();
+    const entries = [{ input: '源.gltf', output: '源.glb', sha: 'a'.repeat(64), sha256: 'b'.repeat(64) }];
+    writeFileSync(path.join(root, '.manifest.json'), JSON.stringify({ entries }));
+    writeFileSync(path.join(root, '源.glb'), 'changed');
+    const store = openMaterialStore(root);
+    mkdirSync(output);
+    writeFileSync(path.join(output, 'old.glb'), 'old');
+    writeFileSync(path.join(output, 'model.glb'), 'published');
+    const batch = materialBatch(root);
+    const models = batch.output(output);
+    models.remove('old.glb');
+    models.write('model.glb', 'new');
+    batch.output(path.join(output, 'ui')).write('icon.webp', 'icon');
+    expect(() => store.read('源.gltf')).toThrow('摘要不符');
+    expect(() => store.readOutput('源.glb')).toThrow('摘要不符');
+    expect(readFileSync(models.file('model.glb'), 'utf8')).toBe('published');
+    expect(readFileSync(models.file('old.glb'), 'utf8')).toBe('old');
+    expect(existsSync(models.file('ui/icon.webp'))).toBe(false);
+  });
+
+  it('提交前重新检查全批路径，末尾出现硬链接也不覆盖前面的模型', () => {
+    const { root, output } = fixture();
+    const batch = materialBatch(root);
+    const models = batch.output(output);
+    mkdirSync(output);
+    writeFileSync(models.file('model.glb'), 'published');
+    models.write('model.glb', 'new');
+    models.write('manifest.json', 'new-manifest');
+    linkSync(models.file('model.glb'), models.file('manifest.json'));
+    expect(() => batch.commit()).toThrow('硬链接');
+    expect(readFileSync(models.file('model.glb'), 'utf8')).toBe('published');
+  });
+
+  it('写入中途失败时还原已清理的文件，重试后再一起生效', () => {
+    const { root, output } = fixture();
+    const batch = materialBatch(root);
+    const models = batch.output(output);
+    mkdirSync(output);
+    writeFileSync(models.file('old.glb'), 'old');
+    models.remove('old.glb');
+    models.write('new.glb', 'new');
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw Error('模拟写入失败'); });
+    try {
+      expect(() => batch.commit()).toThrow('模拟写入失败');
+    } finally {
+      write.mockRestore();
+    }
+    expect(readFileSync(models.file('old.glb'), 'utf8')).toBe('old');
+    expect(existsSync(models.file('new.glb'))).toBe(false);
+    batch.commit();
+    expect(existsSync(models.file('old.glb'))).toBe(false);
+    expect(readFileSync(models.file('new.glb'), 'utf8')).toBe('new');
+  });
+
+  it('从原始工程构建时仍保护基础库和扩展包，拒绝输出目录的别名', () => {
+    const { root, output } = fixture();
+    const viewer = path.join(output, 'viewer');
+    vi.stubEnv('MATERIAL_VIEWER', viewer);
+    for (const name of ['material-store', 'material-store-extend']) {
+      const dir = path.join(viewer, name);
+      expect(() => materialOutput(root, dir)).toThrow('素材库只读');
+      mkdirSync(dir, { recursive: true });
+      const alias = path.join(output, name + '-alias');
+      symlinkSync(dir, alias, 'junction');
+      expect(() => materialOutput(root, alias)).toThrow('素材库只读');
+    }
   });
 
   it('检查素材库别名和输出子目录链接，不能在库内新建目录', () => {
