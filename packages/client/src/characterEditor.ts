@@ -1,6 +1,6 @@
 import { CharacterPreview } from './characterPreview';
 import {
-  CHARACTER_CLASSES, CLASS_NAMES, CLASS_INFO, CLASS_SKILLS, CLASS_SETS, EQUIPMENT_SETS, ITEMS, PASSIVES, SKILLS, SKILL_DESCRIPTIONS, STARTING_ITEMS, availableHairstyles, AVATAR_HAIRSTYLES, AVATAR_MODELS, BODY_TYPES, BODY_TYPE_NAMES, bodyAvailable,
+  CHARACTER_CLASSES, CLASS_NAMES, CLASS_INFO, CLASS_SKILLS, CLASS_SERIES, ARMOR_SERIES, ITEMS, PASSIVES, SKILLS, SKILL_DESCRIPTIONS, STARTING_ITEMS, availableHairstyles, AVATAR_HAIRSTYLES, AVATAR_MODELS, BODY_TYPES, BODY_TYPE_NAMES, bodyAvailable,
   FACTIONS, FACTION_NAMES, MODEL_NAMES, VILLAGE_NAMES,
   skinToneFor, matchingHairstyle,
 } from '@mmo/shared';
@@ -252,7 +252,7 @@ export class CharacterEditor {
     this.info.prepend(demo);
     this.info.append(detail);
     const [mainHand, offHand] = STARTING_ITEMS[id];
-    this.preview.setEquipment({ ...EQUIPMENT_SETS[CLASS_SETS[id][0]].items, mainHand, offHand });
+    this.preview.setEquipment({ ...ARMOR_SERIES[CLASS_SERIES[id][0]].items, mainHand, offHand });
     this.preview.show(this.name, { ...this.appearance }, this.assets, {}, id);
   }
 }

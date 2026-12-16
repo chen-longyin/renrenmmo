@@ -80,8 +80,8 @@ describe('双手斧交战握姿', () => {
     expect(entered(a.messages, a.id)).not.toHaveProperty('combatStance');
   });
 
-  it('反甲击倒攻击者时，同一击的猎风者追加伤害不能恢复死者的交战握姿', () => {
-    // 固定暴击与套装触发，主攻击先结算反甲，再处理同一击的追加伤害。
+  it('反甲击倒攻击者时，猎风者散件不追加伤害，死者的交战握姿结束', () => {
+    // 固定暴击，验证反伤致死后的交战握姿。
     const world = new World(emptyMap(256), () => .5, undefined, undefined, undefined, undefined, () => 0, undefined, () => 0);
     const a = join(world, 1, {
       mainHand: 'axe_3', head: 'windstalker_head', chest: 'windstalker_chest',
@@ -95,7 +95,7 @@ describe('双手斧交战握姿', () => {
     world.setTarget(a.id, b);
     world.tick(50);
     expect(a.messages.some(m => m.t === 'hit' && m.skillFx?.thorns && m.to === a.id && m.damage === 1)).toBe(true);
-    expect(a.messages.some(m => m.t === 'hit' && m.skillFx?.set === 'windExtra')).toBe(true);
+    expect(a.messages.some(m => m.t === 'hit' && m.skillFx?.set === 'windExtra')).toBe(false);
     for (const inbox of [a.messages, watch.messages]) expect(changes(inbox, a.id)).toEqual([true, false]);
     a.messages.length = 0;
     world.tick(50 + PLAYER_RESPAWN_MS);

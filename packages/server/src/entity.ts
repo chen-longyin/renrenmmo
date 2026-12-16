@@ -38,14 +38,6 @@ interface EntityBase extends Mover {
 }
 
 export interface SetRuntime {
-  /** 拓荒者 5 件下一次强化攻击可用的时间。 */
-  ambushReadyAt: number;
-  /** 守备军 5 件下一次自动格挡可用的时间。 */
-  blockReadyAt: number;
-  /** 猎风者 4 件翻滚后的加速窗口。 */
-  windHasteUntil: number;
-  /** 猎风者 5 件追加斩击的冷却。 */
-  windExtraReadyAt: number;
   /** 破军者 5 件碎甲连锁的冷却。 */
   breakerSpreadReadyAt: number;
   /** 守誓者 4 件护盾值与到期时间。 */
@@ -58,12 +50,6 @@ export interface SetRuntime {
   /** 龙裔 5 件龙血觉醒的持续与冷却。 */
   dragonBloodUntil: number;
   dragonBloodReadyAt: number;
-  /** 初星 5 件脱战首法的冷却。 */
-  firstStarReadyAt: number;
-  /** 霜语 5 件霜环的冷却。 */
-  frostRingReadyAt: number;
-  /** 流萤 5 件回响的冷却。 */
-  spellEchoReadyAt: number;
   /** 月幕 5 件回生的冷却。 */
   moonReviveReadyAt: number;
   /** 曜龙 5 件觉醒的持续与冷却。 */

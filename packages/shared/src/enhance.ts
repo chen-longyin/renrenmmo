@@ -58,7 +58,8 @@ export function enhanceKeepChance(target: number): number {
 
 export function enhanceCost(item: ItemId, target: number): number {
   if (!Number.isSafeInteger(target) || target < 1 || target > ENHANCE_MAX) return 0;
-  const tier = ITEMS[item]?.tier ?? 1;
+  const def = ITEMS[item];
+  const tier = def?.set && def.set !== 'scavenger' ? 6 : def?.tier ?? 1;
   return ENHANCE_GOLD_PER_TIER[target <= ENHANCE_EARLY_MAX ? 0 : 1] * Math.max(1, tier) * target;
 }
 

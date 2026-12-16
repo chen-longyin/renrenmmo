@@ -5,22 +5,22 @@ import {
 } from '../src/index';
 
 describe('军衔制度', () => {
-  it('十五个晋升边界同时检查累计军功和对战军功', () => {
-    expect(MILITARY_RANKS.map(r => r.total)).toEqual([0,40,100,180,280,400,540,700,880,1080,1300,1540,1800,2080,2400]);
+  it('十六个晋升边界同时检查累计军功和对战军功', () => {
+    expect(MILITARY_RANKS.map(r => r.total)).toEqual([0,40,100,180,280,400,540,700,880,1080,1300,1540,1800,2080,2400,3000]);
     MILITARY_RANKS.forEach(({total, combat}, i) => {
       expect(militaryRank(total, combat)).toBe(i);
       if (i) expect(militaryRank(total - 1, combat)).toBe(i - 1);
       if (combat) expect(militaryRank(total, combat - 1)).toBe(i - 1);
     });
-    expect(militaryRank(9999, 9999)).toBe(14);
+    expect(militaryRank(9999, 9999)).toBe(15);
   });
 
-  it('225 种击杀奖励组合，跨衔差按 2 分递增，最低 4 最高 20', () => {
-    for (let own = 0; own < 15; own++) for (let enemy = 0; enemy < 15; enemy++) {
+  it('256 种击杀奖励组合，跨衔差按 2 分递增，最低 4 最高 20', () => {
+    for (let own = 0; own < 16; own++) for (let enemy = 0; enemy < 16; enemy++) {
       const points = killPoints(own, enemy);
       expect(points).toBe(10 + Math.min(5, Math.max(-3, enemy - own)) * 2);
     }
-    expect(MILITARY_RANKS.map((_, i) => killPoints(MAJOR, i))).toEqual([4,4,4,4,4,4,6,8,10,12,14,16,18,20,20]);
+    expect(MILITARY_RANKS.map((_, i) => killPoints(MAJOR, i))).toEqual([4,4,4,4,4,4,6,8,10,12,14,16,18,20,20,20]);
   });
 
   it('累计到少校的最后一点允许部分结算', () => {

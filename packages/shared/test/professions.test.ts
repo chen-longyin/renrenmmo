@@ -7,7 +7,7 @@ import {
 describe('职业目录一致性', () => {
   it('每个职业有六个独有主动技能、两个被动和完整的五件套成长路线', () => {
     expect(new Set(Object.values(CLASS_SKILLS).flat()).size).toBe(24);
-    expect(new Set(Object.values(CLASS_SETS).flat()).size).toBe(24);
+    expect(new Set(Object.values(CLASS_SETS).flat()).size).toBe(28);
     for (const role of CHARACTER_CLASSES) {
       expect(CLASS_SKILLS[role].map(id => SKILLS[id].level)).toEqual([1, 5, 8, 10, 15, 30]);
       expect(PASSIVES[role].map(p => p.level)).toEqual([20, 25]);

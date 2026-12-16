@@ -1,5 +1,6 @@
-import { EQUIPMENT_SETS, ITEMS } from '@mmo/shared';
+import { ARMOR_SERIES, EQUIPMENT_SETS, MILITARY_STYLES, ITEMS } from '@mmo/shared';
 import type { ArmorSlot, AvatarModel, DragonLegendary, EquipSlot, ItemId } from '@mmo/shared';
+import { militaryTint } from './militaryFabric';
 import catalog from './outfitCatalog.json';
 
 export type OutfitStyle = 'peasant' | 'ranger' | 'wizard' | 'knight' | 'mail';
@@ -72,6 +73,7 @@ export function itemModelRef(id: ItemId): ItemModelRef {
     return wornModelRef(id, 'male')!;
   }
   // 卷起的 Quaternius 卷轴比程序拼出的布卷更接近绷带在地上的轮廓。
+  if (id === 'military_steel') return { file: 'item_refined_iron.glb' };
   if (id === 'bandage') return { file: 'item_scroll.glb' };
   return { file: `item_${id}.glb` };
 }
@@ -101,12 +103,13 @@ export function equipmentTint(id: ItemId): [number, number, number] {
   if (def.quality === 'legendary') return [1.28, .93, .55];
   const fixed = ITEM_TINT[id];
   if (fixed) return [fixed[0], fixed[1], fixed[2]];
-  // 六套复用现有网格，用套装代表色做低比例染色；阶位越高颜色越明显，但仍保留原材质明暗。
-  if (def.set) {
+  if (def.set && def.set !== 'scavenger') return militaryTint(MILITARY_STYLES[def.tier - 1]!.base);
+  // 原有职业散件保留染色。
+  if (def.series || def.set) {
     const source: [number, number, number] = def.material
       ? [...catalog.armor[def.material].tints[def.tier >= 2 ? 1 : 0]!] as [number, number, number]
       : [1, 1, 1];
-    const color = EQUIPMENT_SETS[def.set].color;
+    const color = def.series ? ARMOR_SERIES[def.series].color : EQUIPMENT_SETS[def.set!].color;
     const tint = [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255] as const;
     const mix = .22 + (def.tier ?? 1) * .035;
     return [

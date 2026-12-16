@@ -123,7 +123,7 @@ async function main(): Promise<void> {
   const wire = { bytes: 0, skippedSnapshots: 0, slowDisconnects: 0 };
   let shuttingDown = false;
   let adminServer: NetServer | undefined;
-  const world = new World(map, Math.random, {
+  const world = World.withRandomDrops(map, {
     save(characterId, state) {
       characters.markDirty(characterId, state);
       scheduleSave(0);
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
       characters.queueDragonBattle(battle, settledAt => confirm(settledAt === null ? null : settledAt - performance.timeOrigin));
       scheduleSave(0);
     },
-  }, compute, undefined, undefined, undefined, undefined, Math.random);
+  }, compute);
   world.military.ledger.restore(await loadMilitary(pool));
   const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
     (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
@@ -324,8 +324,10 @@ async function main(): Promise<void> {
         return;
       }
       client.session = session;
-      saved = await characters.load(session.characterId);
-      if (saved?.parcel && !online.has(session.accountId)) await claimParcel(pool, session.characterId, saved);
+      const { accountId, characterId } = session;
+      const canClaimParcel = () => !online.has(accountId);
+      saved = await characters.load(characterId, { canClaimParcel, flush: flushCharacters });
+      if (saved?.parcel && !saved.reshapeVersion && canClaimParcel()) await claimParcel(pool, characterId, saved);
     } catch (err) {
       console.error(`[join] 读取会话或角色失败：${errorText(err)}`);
       client.ws.close(1011, 'storage unavailable');
@@ -346,7 +348,7 @@ async function main(): Promise<void> {
     if (saved.reshapeVersion) {
       client.creation = session;
       client.reshape = saved;
-      const roles = Object.fromEntries(CHARACTER_CLASSES.map(role => [role, planReshape(saved, role).preview])) as ReshapeOffer['roles'];
+      const roles = Object.fromEntries(CHARACTER_CLASSES.map(role => [role, planReshape(saved, role, world.military.ledger.status(session.characterId, Date.now()).rank).preview])) as ReshapeOffer['roles'];
       client.conn.send({ t:'createCharacter', reshape: { profile: saved.profile, roles } });
       return;
     }
@@ -359,7 +361,7 @@ async function main(): Promise<void> {
     client.choosing = true;
     try {
       const home = villagePosition(map.size, profile.faction);
-      if (client.reshape && choice) await confirmReshape(pool, session.characterId, client.reshape, choice);
+      if (client.reshape && choice) await confirmReshape(pool, session.characterId, client.reshape, choice, world.military.ledger.status(session.characterId, Date.now()).rank);
       else if (!client.reshape && !choice) await characters.chooseCharacter(session.characterId, profile, { x: home.x + 0.5, z: home.z + 0.5 });
       const saved = await characters.load(session.characterId);
       if (!saved?.profile || saved.reshapeVersion) throw new Error('读取不到已确认的阵营和造型');
@@ -624,6 +626,9 @@ async function main(): Promise<void> {
           break;
         case 'discard':
           if (client.player) world.discard(client.player.playerId, msg, now);
+          break;
+        case 'militaryCraft':
+          if (client.player) world.militaryCraft(client.player.playerId, msg, now);
           break;
         case 'militaryBoard':
         case 'claimMilitary':

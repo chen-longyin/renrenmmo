@@ -1,8 +1,8 @@
 import {
-  CLASS_SETS, EQUIPMENT_SETS, EQUIP_SLOTS, ITEMS, ITEM_IDS, addRune, runeId, parseRuneId, bagTotals, canEquipClass,
+  ARMOR_SERIES, CLASS_SERIES, CLASS_SETS, EQUIPMENT_SETS, canEquip, EQUIP_SLOTS, ITEMS, ITEM_IDS, addRune, runeId, parseRuneId, bagTotals, canEquipClass,
   cloneSlots, levelForXp, maxMana, putInBag, readAffixes, readBag, readEquipment, playerMaxHp, isItemId, sanitizeEnhance,
 } from '@mmo/shared';
-import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, ItemId, ReshapeLine } from '@mmo/shared';
+import type { Affix, BagStack, CharacterClass, Equipment, EnhanceMap, ItemId, ReshapeLine, SetPieceSlot } from '@mmo/shared';
 import type { Queryable, SavedCharacter } from './characters';
 
 const main = { adventurer: 'blade', knight: 'knight_blade', mage: 'mage_staff', archer: 'bow' } as const;
@@ -16,15 +16,19 @@ export function replacement(item: ItemId, role: CharacterClass): ItemId {
   if (d.quality === 'legendary') return d.material ? chest[role] : relic[role];
   if (d.set && d.set !== 'scavenger') {
     const next = CLASS_SETS[role][EQUIPMENT_SETS[d.set].tier - 1]!;
-    return EQUIPMENT_SETS[next].items[d.slot as 'chest'];
+    return EQUIPMENT_SETS[next].items[d.slot as SetPieceSlot];
+  }
+  if (d.series) {
+    const series = CLASS_SERIES[role][ARMOR_SERIES[d.series].tier - 1]!;
+    return ARMOR_SERIES[series].items[d.slot as SetPieceSlot];
   }
   if (d.material) {
-    const alternatives = ITEM_IDS.filter(id => !ITEMS[id].set && ITEMS[id].slot === d.slot &&
+    const alternatives = ITEM_IDS.filter(id => !ITEMS[id].set && !ITEMS[id].series && ITEMS[id].slot === d.slot &&
       ITEMS[id].quality === d.quality && canEquipClass(role, id));
     const same = alternatives.find(id => ITEMS[id].requiredLevel === d.requiredLevel);
     if (same) return same;
-    const set = CLASS_SETS[role][5];
-    return EQUIPMENT_SETS[set].items[d.slot as 'chest'];
+    const set = CLASS_SERIES[role][5];
+    return ARMOR_SERIES[set].items[d.slot as SetPieceSlot];
   }
   if (item === 'shield_3' || item.startsWith('dawn_')) {
     return ({adventurer:'dawn_blade', mage:'dawn_staff', archer:'dawn_bow', knight:'knight_blade_3'} as const)[role];
@@ -33,12 +37,13 @@ export function replacement(item: ItemId, role: CharacterClass): ItemId {
   return `${main[role]}_${tier}` as ItemId;
 }
 
-export function planReshape(saved: SavedCharacter, role: CharacterClass) {
+export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: number) {
   let runes = { ...saved.runes };
   let returned = 0;
   const equipment: Equipment = {}, enhance: EnhanceMap = {};
   const changes: ReshapeLine[] = [];
-  const parcel: (BagStack | {rune:string})[] = [];
+  const xpLevel = levelForXp(saved.xp ?? 0);
+  const parcel: (BagStack | {rune:string})[] = [...(saved.parcel?.items ?? [])];
   const old = readEquipment(saved.equipment, saved.weapon);
   function convert(item: ItemId, level: number, affixes: readonly Affix[] | undefined, source: ReshapeLine['source']) {
     const next = replacement(item, role);
@@ -63,22 +68,29 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass) {
     const item = old[slot];
     if (!item) continue;
     const level = saved.equipmentEnhance?.[slot] ?? 0;
+    const replacementItem = replacement(item, role);
+    if (ITEMS[replacementItem].set && !canEquip(role, xpLevel, replacementItem, rank)) {
+      const affixes = saved.equipmentAffixes?.[slot];
+      if (!putInBag(bag, replacementItem, 1, affixes, level))
+        parcel.push({ item: replacementItem, count: 1, enhance: level, affixes });
+      changes.push({ item, next: replacementItem, source: '穿戴', level });
+      continue;
+    }
     const next = convert(item, level, saved.equipmentAffixes?.[slot], '穿戴');
     if (ITEMS[next].slot === slot) {
       equipment[slot] = next;
       if (level) enhance[slot] = level;
     } else if (!putInBag(bag, next, 1, undefined, level)) parcel.push({item: next, count: 1, enhance: level});
   }
-  const xpLevel = levelForXp(saved.xp ?? 0);
   const hp = saved.hp && Math.max(1, Math.round(saved.hp * playerMaxHp(xpLevel, role) / playerMaxHp(xpLevel)));
   const mana = role === saved.profile?.classId ? saved.mana ?? 0 : maxMana(role, xpLevel);
   return { equipment, enhance, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
 }
 
 // 先锁定预览对应的行版本。备份、确认、发放全部在同一 SQL 语句内完成，重发不重复转换。
-export async function confirmReshape(db: Queryable, id: number, saved: SavedCharacter, role: CharacterClass) {
+export async function confirmReshape(db: Queryable, id: number, saved: SavedCharacter, role: CharacterClass, rank?: number) {
   if (!saved.reshapeVersion || !saved.profile) throw new Error('角色没有待确认的重塑');
-  const r = planReshape(saved, role);
+  const r = planReshape(saved, role, rank);
   const { rows } = await db.query(`WITH before_change AS MATERIALIZED (
     SELECT c.* FROM characters AS c WHERE c.id=$1 AND profession_pending AND xmin::text=$2 FOR UPDATE
   ), history AS (
@@ -113,10 +125,14 @@ export async function claimParcel(db: Queryable, id: number, saved: SavedCharact
       !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance));
   });
   if (rest.length === parcel.items.length) return;
-  const result = await db.query(`UPDATE characters SET bag_slots=$3::jsonb, items=$4::jsonb, profession_parcel=$5::jsonb, runes=$6::jsonb
-    WHERE id=$1 AND xmin::text=$2 RETURNING id`, [id, parcel.version, JSON.stringify(bag.slots), JSON.stringify(bagTotals(bag)), JSON.stringify(rest), JSON.stringify(runes)]);
-  if (!result.rows.length) throw new Error('待领取装备已变更');
+  const items = bagTotals(bag);
+  const { rows: [updated] } = await db.query(`UPDATE characters SET bag_slots=$3::jsonb, items=$4::jsonb, profession_parcel=$5::jsonb, runes=$6::jsonb
+    WHERE id=$1 AND xmin::text=$2 RETURNING xmin::text AS row_version`,
+    [id, parcel.version, JSON.stringify(bag.slots), JSON.stringify(items), JSON.stringify(rest), JSON.stringify(runes)]);
+  if (!updated) throw new Error('待领取装备已变更');
+  if (rest.length) saved.parcel = { items: rest, version: String(updated.row_version) };
+  else delete saved.parcel;
   saved.runes = runes;
   saved.slots = bag.slots;
-  saved.items = bagTotals(bag);
+  saved.items = items;
 }

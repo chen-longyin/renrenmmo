@@ -1,11 +1,11 @@
 import {
   ANCIENT_DRAGON, BATTLE_SIGIL_DROP_CHANCE, CONTRACT_DIFFICULTIES, POTION_DROP_CHANCE,
-  SHIELD_TIERS, CLASS_NAMES, EQUIPMENT_SETS, GOLD_DROP_MAX, GOLD_DROP_MIN, ITEMS, MAGE, MAX_LEVEL,
+  SHIELD_TIERS, CLASS_NAMES, ARMOR_SERIES, GOLD_DROP_MAX, GOLD_DROP_MIN, ITEMS, MAGE, MAX_LEVEL,
   MONSTERS, PARTY_XP_BONUS, PARTY_XP_BONUS_MAX, REGEN_DELAY_MS, REGULAR_MONSTER_KINDS,
   SKILLS, STORY_CHAPTERS, TICK_MS, WEEKLY_CLEAR_MERIT, WEEKLY_SLOTS, WEEKLY_UNLOCK_LEVEL,
   WEEKLY_UNLOCK_STORY, XP_SCALE, combatStats, contractXp, defaultAppearance, dragonStats,
   emptyMap, enhanceChance, enhanceCost, enhanceFailDownChance, maxMana, monsterXpMilli,
-  levelDamage, playerMaxHp, setForLevel, totalXpForLevel, weeklyReward, weeklyTier, xpForNextLevel,
+  levelDamage, playerMaxHp, seriesForLevel, totalXpForLevel, weeklyReward, weeklyTier, xpForNextLevel,
 } from '@mmo/shared';
 import type { CharacterClass, EnhanceMap, Equipment, ItemId, SkillId } from '@mmo/shared';
 import { World } from '../src/world';
@@ -26,7 +26,7 @@ export function desiredHands(route: Route, level: number): Equipment {
 
 export function loadout(route: Route, level: number) {
   const classId = routeClass(route);
-  const equipment = { ...EQUIPMENT_SETS[setForLevel(level, classId)!].items, ...desiredHands(route, level) };
+  const equipment = { ...ARMOR_SERIES[seriesForLevel(level, classId)!].items, ...desiredHands(route, level) };
   return { classId, equipment };
 }
 

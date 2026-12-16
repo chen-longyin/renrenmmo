@@ -9,7 +9,7 @@ const QUATERNIUS_WEAPON_ITEMS: readonly ItemId[] = [
   'shield_1', 'shield_2', 'shield_3',
   'blade_6', 'axe_6', 'hammer_6', 'blade_7', 'axe_7', 'hammer_7', 'shield_4', 'shield_5',
 ];
-const QUATERNIUS_OUTFIT_ITEMS = ITEM_IDS.filter((id) => ITEMS[id].material && ITEMS[id].material !== 'mail' && !ITEMS[id].craftLevel && ITEMS[id].quality !== 'legendary');
+const QUATERNIUS_OUTFIT_ITEMS = ITEM_IDS.filter((id) => ITEMS[id].material && ITEMS[id].material !== 'mail' && !ITEMS[id].set && !ITEMS[id].series && !ITEMS[id].craftLevel && ITEMS[id].quality !== 'legendary');
 const ADVANCED_OUTFIT_ICON: Partial<Record<ItemId, ItemId>> = {
   cloth_hands_3: 'cloth_hands_2', leather_feet_3: 'leather_feet_2', plate_head_3: 'plate_head_2',
   cloth_chest_4: 'cloth_chest_2', leather_chest_4: 'leather_chest_2', plate_chest_4: 'plate_chest_2',
@@ -24,7 +24,7 @@ function setIconKey(item: ItemId): ItemId {
 }
 
 export function equipmentIcon(item: ItemId) {
-  const source = ITEMS[item].set ? setIconKey(item) : equipmentArt(item);
+  const source = ITEMS[item].set || ITEMS[item].series ? setIconKey(item) : equipmentArt(item);
   if (/^(pistol|mage_staff|bow|mail)_/.test(source)) return { file: source + '.webp' };
   const weapon = QUATERNIUS_WEAPON_ITEMS.indexOf(source);
   if (weapon >= 0) return { file: 'quaternius-weapons.webp', index: weapon };

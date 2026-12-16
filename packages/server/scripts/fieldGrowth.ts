@@ -1,7 +1,7 @@
 import {
-  STARTING_ITEMS, BATTLE_SIGIL_DROP_CHANCE, EQUIPMENT_SETS, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MERIT_OFFERS,
+  STARTING_ITEMS, BATTLE_SIGIL_DROP_CHANCE, ARMOR_SERIES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MERIT_OFFERS,
   POTION_DROP_CHANCE, SET_PIECE_SLOTS, SWORD_DROP_CHANCE, SWORD_DROP_MAX_LEVEL,
-  canEquip, equipmentDrop, rollMageWeaponDrop, setForLevel,
+  canEquip, equipmentDrop, rollMageWeaponDrop, seriesForLevel,
 } from '@mmo/shared';
 import type { EnhanceMap, Equipment, ItemId } from '@mmo/shared';
 import { desiredHands, expectedCost, fightWithGear, killsPerHour, plannedEnhance, routeClass, simulate } from './growthModel';
@@ -14,7 +14,7 @@ function randomSource(seed: number) {
 const prices = new Map(MERIT_OFFERS.map(o => [o.id, o.cost]));
 const reserve = 3 * ITEMS.potion.buyPrice! + ITEMS.battle_sigil.buyPrice!;
 
-/** 只换实际拿到且当前可穿的部位。防具逐件比较基础护甲，同值优先本职业套装。 */
+/** 只换实际拿到且当前可穿的部位。防具逐件比较基础护甲，同值优先本职业散件。 */
 export function wearDrop(gear: Equipment, item: ItemId, route: Route, level: number) {
   const def = ITEMS[item], slot = def.slot;
   if (!slot || !canEquip(routeClass(route), level, item)) return;
@@ -25,7 +25,7 @@ export function wearDrop(gear: Equipment, item: ItemId, route: Route, level: num
       || (route === 'knight_blade' && id === 'sword');
     if (!matches(item) || (old && matches(old.id) && old.weapon!.damage >= def.weapon!.damage)) return;
   } else if (old) {
-    if (old.armor! > def.armor! || (old.armor === def.armor && (old.set || !def.set))) return;
+    if (old.armor! > def.armor! || (old.armor === def.armor && (old.series || !def.series))) return;
   }
   gear[slot] = item;
 }
@@ -99,7 +99,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
     onKill(level) {
       if (level >= 20) {
         highKills++;
-        const set = EQUIPMENT_SETS[setForLevel(level, classId)!];
+        const set = ARMOR_SERIES[seriesForLevel(level, classId)!];
         if (SET_PIECE_SLOTS.some(slot => equipment[slot] !== set.items[slot])) partial++;
       }
       potions -= fight.potions;
@@ -118,8 +118,8 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
       }
     },
   } });
-  // 两档套装的怪物等级段互斥，升到 25 级后不会再掉五阶，满级即停止。
-  const pieces = (level: number) => Object.values(EQUIPMENT_SETS[setForLevel(level, classId)!].items)
+  // 两档散件的怪物等级段互斥，升到 25 级后不会再掉五阶，满级即停止。
+  const pieces = (level: number) => Object.values(ARMOR_SERIES[seriesForLevel(level, classId)!].items)
     .filter(item => owned.has(item)).length;
   return { milestones: run.milestones, reached: run.milestones[MAX_LEVEL] !== undefined,
     fifth: pieces(20), sixth: pieces(25), partial, highKills, spentMerit, supplies, balance: run.gold - spentGold };
@@ -134,7 +134,7 @@ export function fieldSummary(route: Route, samples = 100) {
   return {
     路线: route, 满级: complete.length, 样本: samples,
     五阶集齐: complete.filter(r => r.fifth === 5).length, 六阶集齐: complete.filter(r => r.sixth === 5).length,
-    六阶平均件数: average(r => r.sixth), 高级缺套战斗占比: average(r => 100 * r.partial / r.highKills),
+    六阶平均件数: average(r => r.sixth), 高级缺件战斗占比: average(r => 100 * r.partial / r.highKills),
     '10级': average(r => r.milestones[10]), '20级': average(r => r.milestones[20]), '30级': average(r => r.milestones[30]),
     消耗功勋: average(r => r.spentMerit), 补给支出: average(r => r.supplies), 余金: average(r => r.balance),
   };

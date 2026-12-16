@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { ITEMS } from '@mmo/shared';
+import { ITEMS, MILITARY_STEEL_COLOR, MILITARY_STEEL_TINT } from '@mmo/shared';
 import type { DropInfo, EquipSlot, ItemId } from '@mmo/shared';
 import { equipmentArt, equipmentTint, isOutfitSkinMaterial, itemModelRef } from './equipmentModels';
 import { weaponEnchantment } from './enchantments';
@@ -53,6 +53,7 @@ const ITEM_LOOKS: Partial<Record<ItemId, ItemLook>> = {
   treasure_scroll: quaterniusLook(2.4, FINE_GLOW),
   fire_resist_potion: quaterniusLook(2.8, FINE_GLOW),
   refined_iron: quaterniusLook(2, COMMON_GLOW),
+  military_steel: { ...quaterniusLook(2, MILITARY_STEEL_COLOR), tint: [...MILITARY_STEEL_TINT] },
   guard_bone: quaterniusLook(2, FINE_GLOW),
   rift_crystal: quaterniusLook(2, FINE_GLOW),
   dragon_ember: quaterniusLook(2, RARE_GLOW),

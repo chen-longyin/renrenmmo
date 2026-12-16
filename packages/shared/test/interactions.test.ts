@@ -16,8 +16,8 @@ describe('营地交互规则', () => {
     }
     expect(chestRewards('supply', () => 0.25).some((r) => r.item === 'iron_key')).toBe(false);
     expect(chestRewards('iron', () => 0.2).some((r) => r.item === 'gold_key')).toBe(false);
-    expect(chestRewards('treasure', () => 0).filter((r) => ITEMS[r.item].set)).toHaveLength(2);
-    expect(chestRewards('treasure', () => 0.999999).filter((r) => ITEMS[r.item].set)).toHaveLength(1);
+    expect(chestRewards('treasure', () => 0).filter((r) => ITEMS[r.item].series)).toHaveLength(2);
+    expect(chestRewards('treasure', () => 0.999999).filter((r) => ITEMS[r.item].series)).toHaveLength(1);
   });
 });
 

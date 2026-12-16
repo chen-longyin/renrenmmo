@@ -1,23 +1,5 @@
-import { EQUIPMENT_SETS } from '@mmo/shared';
+import { EQUIPMENT_SETS, SET_FX_LABELS } from '@mmo/shared';
 import type { SetFxKind, SetId } from '@mmo/shared';
-
-/** 客户端提示文案；服务器只发枚举，显示文字集中在这里。 */
-export const SET_FX_LABELS: Record<SetFxKind, string> = {
-  ambush: '伏击',
-  block: '格挡',
-  windExtra: '疾风追击',
-  windHaste: '翻滚加速',
-  breakerSpread: '碎甲扩散',
-  oathShield: '守誓护盾',
-  lastStand: '誓死坚守',
-  dragonBlood: '龙血',
-  firstStar: '初焰',
-  frostRing: '霜环',
-  spellEcho: '流萤回响',
-  riftEcho: '裂界回响',
-  moonRevive: '月幕回生',
-  sundrake: '曜龙觉醒',
-};
 
 export interface SetStateEffect {
   set: SetId;
@@ -77,24 +59,23 @@ export class SetStatusPanel {
   update(now: number, serverNow: number): void {
     const effects = this.state.effects.filter(effect => effect.until > serverNow);
     const shield = this.state.shield;
-    const signature = `${shield ?? ''}|${effects.map(effect => `${effect.effect}:${Math.ceil((effect.until - serverNow) / 1000)}`).join(',')}`;
+    const signature = `${shield ?? ''}|${effects.map(effect => `${effect.set}:${effect.effect}:${Math.ceil((effect.until - serverNow) / 1000)}`).join(',')}`;
     if (signature !== this.lastSignature) {
       this.lastSignature = signature;
-      if (shield) this.shield.textContent = `护盾 ${Math.round(shield)}`;
-      else this.shield.textContent = '';
-      this.name.textContent = effects.length
-        ? EQUIPMENT_SETS[effects[0]!.set].name
-        : this.state.shield ? '守誓者护盾' : '';
+      this.name.textContent = effects.length ? EQUIPMENT_SETS[effects[0]!.set].name : '';
+      this.shield.textContent = shield ? `${SET_FX_LABELS.oathShield} ${Math.round(shield)}` : '';
       this.effects.replaceChildren(...effects.map(effect => {
         const chip = document.createElement('span');
         chip.className = 'set-status-chip';
         chip.dataset.set = effect.set;
+        chip.dataset.effect = effect.effect;
         const seconds = Math.max(0, Math.ceil((effect.until - serverNow) / 1000));
         chip.textContent = `${SET_FX_LABELS[effect.effect]} ${seconds}s`;
         return chip;
       }));
     }
-    if (now >= this.flashUntil && this.flashRow.textContent) {
+    // 护盾状态已含名称和剩余值，不再并排显示触发时的初始数值。
+    if (this.flashRow.textContent && (now >= this.flashUntil || (shield && this.flashRow.dataset.effect === 'oathShield'))) {
       this.flashRow.textContent = '';
       this.flashRow.dataset.effect = '';
     }

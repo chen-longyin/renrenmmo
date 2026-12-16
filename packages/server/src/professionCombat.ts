@@ -1,5 +1,5 @@
-import { professionSpeed, MAX_FOCUS, SKILLS, attackProfile, isRangerWeapon, isPistol, MOVING_PISTOL_DAMAGE_MULTIPLIER, SPARK_PVP_MULTIPLIER, isTwoHandedMelee, ITEMS, levelDamage } from '@mmo/shared';
-import type { Point, SkillErrorReason, SkillId, SetCounts } from '@mmo/shared';
+import { hasSetEffect, professionSpeed, MAX_FOCUS, SKILLS, attackProfile, isRangerWeapon, isPistol, MOVING_PISTOL_DAMAGE_MULTIPLIER, SPARK_PVP_MULTIPLIER, isTwoHandedMelee, ITEMS, levelDamage } from '@mmo/shared';
+import type { Point, SkillErrorReason, SkillId, SetEffects } from '@mmo/shared';
 import type { Character, Player } from './entity';
 
 export type Technique = 'shieldBash' | 'holyShock' | 'whirlwind' | 'powerShot' | 'flurry' | 'arrowRain' | 'multiShot';
@@ -59,23 +59,22 @@ export function setFocus(p: Player, focus: number): void {
   p.conn.send({ t: 'focusState', focus: value });
 }
 
-export function rangerMultiplier(p: Player, target: Character, now: number, sets: SetCounts): number {
+export function rangerMultiplier(p: Player, target: Character, now: number, sets: SetEffects): number {
   const mark = p.profession.marked;
   const marked = mark && mark.target === target.id && mark.until > now;
   const base = isPistol(p.publishedEquipment) ? MOVING_PISTOL_DAMAGE_MULTIPLIER : .9;
-  const moving = p.moving ? (base + (p.level >= 25 ? .1 : 0)) * (sets.scout >= 4 ? 1.05 : 1) : 1;
-  return moving * (marked ? sets.falcon >= 5 ? 1.2 : 1.15 : 1);
+  const moving = p.moving ? (base + (p.level >= 25 ? .1 : 0)) : 1;
+  return moving * (marked ? hasSetEffect(sets, 'falcon', 5) ? 1.2 : 1.15 : 1);
 }
 
-export function techniqueDamage(p: Player, target: Character, skill: Technique, now: number, sets: SetCounts, sparkBonus: number): number {
+export function techniqueDamage(p: Player, target: Character, skill: Technique, now: number, sets: SetEffects, sparkBonus: number): number {
   const def = TECHNIQUES[skill];
   let multiplier: number = def.power;
   if (p.classId === 'archer') multiplier *= rangerMultiplier(p, target, now, sets);
   if (sparkBonus) multiplier *= 1 + sparkBonus * (target.kind === 'player' ? SPARK_PVP_MULTIPLIER : 1);
-  if (skill === 'shieldBash' && sets.dragonvow >= 5) multiplier *= 1.25;
-  if (skill === 'holyShock' && sets.templar >= 5) multiplier *= 1.2;
-  if (skill === 'powerShot' && sets.woodland >= 5) multiplier *= 1.1;
-  if (skill === 'flurry' && sets.shadow >= 5) multiplier *= 1.15;
+  if (skill === 'shieldBash' && hasSetEffect(sets, 'dragonvow', 5)) multiplier *= 1.25;
+  if (skill === 'holyShock' && hasSetEffect(sets, 'templar', 5)) multiplier *= 1.2;
+  if (skill === 'flurry' && hasSetEffect(sets, 'shadow', 5)) multiplier *= 1.15;
   if (target.kind === 'player' && def.targets > 1) multiplier *= .75;
   return Math.max(1, Math.round(levelDamage(p.stats.damage, p.level) * multiplier));
 }

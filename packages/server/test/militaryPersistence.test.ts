@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, it } from 'vitest';
-import { weekKey } from '@mmo/shared';
+import {
+  BAG_SIZE, bagTotals, craftMilitary, militarySupplies, newVillageAssets, readBag, totalXpForLevel, weekKey,
+} from '@mmo/shared';
+import { claimParcel } from '../src/reshape';
 import { CharacterStore } from '../src/characters';
 import { MilitaryLedger } from '../src/military';
 import { loadMilitary } from '../src/militaryStore';
@@ -95,6 +98,68 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('军功、周榜与军需跟随原�
     expect(archive.status(next.characterId, now)).toMatchObject({ total: 10, combat: 10, current: { opponents: 1 } });
     expect(archive.status(b.characterId, now).total).toBe(5);
     expect(archive.reserve(b, 'kill', now + 1, next)).toEqual([]);
+  } finally {
+    await db.query('ROLLBACK');
+    await db.end();
+  }
+});
+
+it.runIf(process.env.MMO_TEST_DATABASE_URL)('军装费用、退装待领与大元帅补给按同一事务号重试只生效一次', async () => {
+  const url = process.env.MMO_TEST_DATABASE_URL!;
+  if (new URL(url).searchParams.get('options') !== '-c search_path=dev') throw Error('仅限开发库');
+  const db = new Client({ connectionString: url });
+  await db.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows: [row] } = await db.query(`WITH a AS (
+      INSERT INTO accounts (username,password_hash) VALUES ($1,$2) RETURNING id
+    ) INSERT INTO characters(account_id,name,x,z,merit,lifetime_merit)
+      SELECT id,$1,51,52,40,500 FROM a RETURNING id`, [randomUUID(), randomUUID()]);
+    const id = Number(row.id), store = new CharacterStore(db), now = Date.now();
+    const state = { x: 51, z: 52, hp: 80, xp: totalXpForLevel(30), weapon: null };
+    const bag = readBag({ gold: 800, military_steel: 12 });
+    const result = craftMilitary({ classId:'mage', level:30, rank:15, bag, merit:40 }, { item:'mil_mage_7_head' });
+    if (typeof result === 'string') throw Error(result);
+    const creation = randomUUID();
+    const assets = { ...newVillageAssets(), merit: result.merit, earned: 500 };
+    for (let i = 0; i < 2; i++) await writeLootTransfer(db, creation, id,
+      { ...state, items: bagTotals(result.bag), slots: result.bag.slots }, { kind: 'village', assets });
+    expect(await store.load(id)).toMatchObject({ items:{ mil_mage_7_head:1 }, assets:{ merit:0, earned:500 } });
+
+    const supply = randomUUID(), rewards = militarySupplies(result.bag, 15)!;
+    const event = { id, name: '测试元帅', at: now, faction: 'stonewatch' as const, week: weekKey(now),
+      source:'supply' as const, supplyRank:15, points:0 };
+    for (let i = 0; i < 2; i++) await writeLootTransfer(db, supply, id,
+      { ...state, items: bagTotals(rewards), slots: rewards.slots }, { kind:'inventory', military:[event] });
+    expect((await store.load(id))?.items).toMatchObject({ battle_sigil:7, mil_mage_7_head:1 });
+    const ledger = new MilitaryLedger();
+    ledger.restore(await loadMilitary(db, now));
+    expect(ledger.status(id, now).current).toMatchObject({ claimed:true, claimedRank:15 });
+    const full = readBag({ sword:BAG_SIZE });
+    const returnedGear = [{ item:'mil_mage_7_head' as const, count:1, enhance:10,
+      affixes:[{ kind:'critRate' as const, tier:3 as const }] }];
+    const removal = randomUUID();
+    for (let i = 0; i < 2; i++) await writeLootTransfer(db, removal, id,
+      { ...state, items:bagTotals(full), slots:full.slots, equipment:{} }, { kind:'inventory', returnedGear });
+    const saved = (await store.load(id))!;
+    expect(saved.parcel?.items).toEqual(returnedGear);
+    await claimParcel(db, id, saved);
+    expect((await store.load(id))?.parcel?.items).toEqual(returnedGear);
+    full.slots[7] = null;
+    const leaving = { ...state, items: bagTotals(full), slots: full.slots };
+    await writeLootTransfer(db, randomUUID(), id, leaving, { kind:'inventory' });
+    // 下线全量存档尚未写回就重新登录，补领取得的装备不能再被这份旧行囊覆盖。
+    store.markDirty(id, leaving);
+    const joining = (await store.load(id, { canClaimParcel: () => true, flush: () => store.flush() }))!;
+    await claimParcel(db, id, joining);
+    expect(joining.slots?.[7]).toEqual(returnedGear[0]);
+    expect(joining.parcel).toBeUndefined();
+    await store.flush();
+    const reloaded = (await store.load(id))!;
+    expect(reloaded.slots?.[7]).toEqual(returnedGear[0]);
+    expect(reloaded.parcel).toBeUndefined();
+    await claimParcel(db, id, reloaded);
+    expect((await store.load(id))?.items.mil_mage_7_head).toBe(1);
   } finally {
     await db.query('ROLLBACK');
     await db.end();

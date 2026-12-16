@@ -24,7 +24,7 @@ describe('穿戴请求确认', () => {
     const send = vi.fn(() => true);
     const slots = readBag({}, [{ item: 'mage_staff_1', count: 1, enhance: 10 }]);
     Object.assign(bag, {
-      alive: true, nextEquipId: 1, onEquip: send, bag: slots, element: { hidden: true },
+      classId: 'mage', level: 1, alive: true, nextEquipId: 1, onEquip: send, bag: slots, element: { hidden: true },
       tooltip: { setEquipment: vi.fn(), hide: vi.fn() }, notice: { textContent: '' },
       discardDialog: { pending: false, inventory: vi.fn(), close: vi.fn(), reset: vi.fn() },
       preview: { hide: vi.fn() },
@@ -65,6 +65,26 @@ describe('穿戴请求确认', () => {
     expect(bag['busy']).toBe(false);
     expect(send).toHaveBeenCalledTimes(3);
   });
+});
+
+it('混穿进度列出计入的高阶件数，每个效果只标在实际生效的档位', () => {
+  const panel = setup().hud['bag'];
+  const setSummary = document.createElement('div');
+  Object.assign(panel, { level: 30, stats: document.createElement('div'), setSummary });
+  panel['renderStats'](equipmentPreview({
+    head: 'mil_mage_1_head', chest: 'mil_mage_7_chest', hands: 'mil_mage_5_hands',
+    legs: 'mil_mage_4_legs', feet: 'mil_mage_2_feet',
+  }, {}, {}));
+  const rows = Array.from(setSummary.children, row => Array.from(row.children, part => part.textContent));
+  expect(rows).toEqual([
+    ['列兵秘法 5/5（含高阶 4 件）', '已生效 5 件'],
+    ['士官星辉 4/5（含高阶 3 件）', '已生效 4 件'],
+    ['校官裂界 3/5（含高阶 2 件）'],
+    ['将军星辰 2/5（含高阶 1 件）', '已生效 2 件'],
+    ['大元帅·天启 1/5'],
+  ]);
+  panel['renderStats'](equipmentPreview({ head: 'mil_mage_1_head' }, {}, {}, { item: 'mil_mage_7_chest' }));
+  expect(setSummary.children[0].children[1].textContent).toBe('试穿预览 2 件');
 });
 
 function setup() {

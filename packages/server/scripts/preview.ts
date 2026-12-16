@@ -12,7 +12,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  CLASS_SETS, EQUIPMENT_SETS, STARTING_ITEMS, isCharacterClass, CHAT_VERSION, decodeClientMsg, defaultAppearance, GAME_PROTOCOL_VERSION, generateMap, MAP_LAYOUT_VERSION,
+  CLASS_SERIES, ARMOR_SERIES, STARTING_ITEMS, isCharacterClass, CHAT_VERSION, decodeClientMsg, defaultAppearance, GAME_PROTOCOL_VERSION, generateMap, MAP_LAYOUT_VERSION,
   MAX_LEVEL, MONSTER_COUNT, MONSTERS, readQuestState, TICK_MS, totalXpForLevel, villagePosition,
 } from '@mmo/shared';
 import type { CharacterClass, Faction } from '@mmo/shared';
@@ -24,7 +24,7 @@ const PORT = Number(process.env.PREVIEW_PORT ?? 8791);
 const SEED = Number(process.env.PREVIEW_SEED ?? 20261127);
 
 const map = generateMap(SEED);
-const world = new World(map);
+const world = World.withRandomDrops(map);
 // 预览也要有怪可打：普通怪按标准配额生成，南三桥放一只 20 级巨龙。
 world.spawnMonsters(MONSTER_COUNT);
 world.spawnWorldBoss();
@@ -226,12 +226,12 @@ wss.on('connection', (ws) => {
         quests.storyChapter = 1;
         const home = villagePosition(map.size, options.faction);
         joins++;
-        // 每个号自带测试用的战技徽记、药水、一把稀有武器和刻符文材料。
+        // 每个号自带测试用的战技徽记、药水、一把稀有武器、军用钢锭和刻符文材料。
         client.playerId = world.join('预览玩家' + joins, client.conn, now, { x: home.x + 1.5, z: home.z + 1.5 }, undefined,
-          { gold: 500, battle_sigil: 6, potion: 6, blade_5: 1, whetstone: 12, chain: 8,
+          { gold: 500, military_steel: 5, battle_sigil: 6, potion: 6, blade_5: 1, whetstone: 12, chain: 8,
             ...(options.classId === 'mage' ? { mage_staff_1: 1 } : options.classId === 'archer' ? { pistol_1: 1, apprentice_pistol: 1 } : {}) }, null, {
             characterId: 900000 + joins, faction: options.faction, appearance: defaultAppearance('male'),
-            classId: role, equipment: { ...EQUIPMENT_SETS[CLASS_SETS[role][0]].items, mainHand, offHand }, xp: totalXpForLevel(options.level), quests,
+            classId: role, equipment: { ...ARMOR_SERIES[CLASS_SERIES[role][0]].items, mainHand, offHand }, xp: totalXpForLevel(options.level), quests,
           });
         break;
       }
@@ -274,6 +274,7 @@ wss.on('connection', (ws) => {
         // 预览没有账号库：私聊查不到收件人，其余频道照常投递。
         if (id !== null) void world.chat.send(id, id, msg, now, async () => undefined);
         break;
+      case 'militaryCraft': if (id !== null) world.militaryCraft(id, msg, now); break;
       case 'militaryBoard': case 'claimMilitary':
         if (id !== null) world.militaryAction(id, msg);
         break;

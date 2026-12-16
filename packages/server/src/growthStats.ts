@@ -2,7 +2,7 @@ import { ITEMS } from '@mmo/shared';
 import type { CharacterClass, ItemId } from '@mmo/shared';
 
 type Stage = { classId: CharacterClass; level: number };
-type Source = 'monster' | 'elite' | 'dragon' | 'story' | 'contract' | 'weekly' | 'military' | 'chest' |
+type Source = 'monster' | 'elite' | 'dragon' | 'story' | 'contract' | 'weekly' | 'military' | 'militaryCraft' | 'chest' |
   'shop' | 'merit' | 'scavenger' | 'relic' | 'enhance' | 'rune' | 'warehouse' | 'refresh';
 
 /** 进程累计的产出与消耗，按职业和等级段汇总。维度有界，不记录玩家标识或物品实例。 */

@@ -1,3 +1,5 @@
+import { readMilitaryCraft } from './militaryCraft';
+import type { MilitaryCraft, MilitaryCraftResult } from './militaryCraft';
 import type { MilitaryBadge, MilitaryMessage, MilitaryRequest } from './military';
 import { isCharacterClass } from './classes';
 import type { CharacterClass, MageCast, MageSpell } from './classes';
@@ -234,6 +236,7 @@ export type ClientMsg =
   | DuelRequest
   | VillageMessage
   | MilitaryRequest
+  | MilitaryCraft
   | { t: 'reload' }
   | { t: 'interact'; id: string }
   | { t: 'cancelInteraction' }
@@ -311,6 +314,7 @@ export type ServerMsg =
   | { t: 'relicChannel'; action: RelicChannel | null; until: number }
   | { t: 'villageHint'; text: string }
   | MilitaryMessage
+  | MilitaryCraftResult
   | { t: 'warehouseState'; bank: Bag }
   | { t: 'merit'; balance: number; earned: number }
   | { t: 'honor'; id: number; title: string }
@@ -428,6 +432,7 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'duelSurrender':
       return Object.keys(m).length === 2 && Number.isSafeInteger(m.duelId) && (m.duelId as number) > 0
         ? { t: m.t, duelId: m.duelId as number } : null;
+    case 'militaryCraft': return readMilitaryCraft(m);
     case 'claimMilitary':
       return Object.keys(m).length === 2 && typeof m.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.week) &&
         Number.isFinite(Date.parse(m.week)) && new Date(m.week).toISOString().slice(0, 10) === m.week &&

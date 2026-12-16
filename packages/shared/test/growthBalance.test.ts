@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EQUIPMENT_SETS, ITEMS, ITEM_IDS, MAGE_TIER_SET_IDS, MERIT_OFFERS, STORY_CHAPTERS, WARRIOR_TIER_SET_IDS,
-  canEquip, combatStats, contractXp, dragonStats, duplicateSetChance, enhanceBonuses, enhanceCost, exchangeMerit,
+  ARMOR_SERIES, ITEMS, ITEM_IDS, MAGE_SERIES_IDS, MERIT_OFFERS, STORY_CHAPTERS, WARRIOR_SERIES_IDS,
+  canEquip, combatStats, contractXp, dragonStats, duplicateSeriesChance, enhanceBonuses, enhanceCost, exchangeMerit,
   monsterXpMilli, questSnapshot, readBag, readQuestState, storyXp, weeklyOffer, weeklyReward,
 } from '../src';
 
@@ -61,33 +61,33 @@ describe('成长与任务存档', () => {
 });
 
 describe('装备成长', () => {
-  it('所有 258 件装备都有实际门槛，能提前收藏，龙装仅限满级', () => {
+  it('所有 398 件装备都有实际门槛，能提前收藏，龙装仅限满级', () => {
     const gear = ITEM_IDS.filter(id => ITEMS[id].slot);
-    expect(gear).toHaveLength(258);
+    expect(gear).toHaveLength(398);
     for (const id of gear) {
       const d = ITEMS[id];
-      expect([1,5,10,15,20,25,30]).toContain(d.requiredLevel);
+      expect([1,5,10,15,18,20,25,27,30]).toContain(d.requiredLevel);
       if (d.quality === 'legendary') expect(d.requiredLevel).toBe(30);
       const job = d.classOnly ?? 'adventurer';
-      expect(canEquip(job, d.requiredLevel! - 1, id)).toBe(false);
-      expect(canEquip(job, d.requiredLevel!, id)).toBe(true);
+      expect(canEquip(job, d.requiredLevel! - 1, id, 15)).toBe(false);
+      expect(canEquip(job, d.requiredLevel!, id, 15)).toBe(true);
     }
     expect(ITEMS.blade_5.craftLevel).toBeUndefined();
     expect(ITEMS.blade_5.requiredLevel).toBe(20);
     expect([1,2,3,4,5].map(i => ITEMS[('shield_' + i) as keyof typeof ITEMS].requiredLevel)).toEqual([1,5,10,25,30]);
   });
 
-  it('套装基础护甲依序增长，只有前四阶会过滤重复件', () => {
-    for (const [sets, totals] of [[WARRIOR_TIER_SET_IDS, [60,84,96,108,120,144]],
-      [MAGE_TIER_SET_IDS, [48,60,72,84,96,120]]] as const) {
+  it('散件基础护甲依序增长，只有前四阶会过滤重复件', () => {
+    for (const [sets, totals] of [[WARRIOR_SERIES_IDS, [60,84,96,108,120,144]],
+      [MAGE_SERIES_IDS, [48,60,72,84,96,120]]] as const) {
       sets.forEach((set, i) => {
-        const parts = Object.values(EQUIPMENT_SETS[set].items);
+        const parts = Object.values(ARMOR_SERIES[set].items);
         expect(parts.reduce((n, item) => n + ITEMS[item].armor!, 0)).toBe(totals[i]);
-        for (const item of parts) expect(duplicateSetChance(item)).toBe(i < 4 ? .2 : 1);
+        for (const item of parts) expect(duplicateSeriesChance(item)).toBe(i < 4 ? .2 : 1);
       });
     }
     for (const id of ['scavenger_feet', 'plate_hands_2', 'dragon_plate'] as const)
-      expect(duplicateSetChance(id)).toBe(1);
+      expect(duplicateSeriesChance(id)).toBe(1);
   });
 
   it('强化前后段按装备白值累加，法伤保留半个百分点', () => {

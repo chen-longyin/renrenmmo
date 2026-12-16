@@ -1,4 +1,5 @@
-import { canEquipClass, ITEMS, MERIT_OFFERS, WAREHOUSE_BASE_SIZE, WAREHOUSE_CATEGORIES, WAREHOUSE_CATEGORY_NAMES, WAREHOUSE_MAX_SIZE, bagCapacity, enhanceName, honorTitle, warehouseCategory, warehouseSlotPrice, warehouseTransfer, exchangeMerit, warehouseUpgradeProblem } from '@mmo/shared';
+import { rankRequirement } from './militaryBadge';
+import { meetsRank, canEquipClass, ITEMS, MERIT_OFFERS, WAREHOUSE_BASE_SIZE, WAREHOUSE_CATEGORIES, WAREHOUSE_CATEGORY_NAMES, WAREHOUSE_MAX_SIZE, bagCapacity, enhanceName, honorTitle, warehouseCategory, warehouseSlotPrice, warehouseTransfer, exchangeMerit, warehouseUpgradeProblem } from '@mmo/shared';
 import type { Bag, ItemId, VillageMessage, WarehouseCategory, WarehouseRequest } from '@mmo/shared';
 import type { Hud } from './hud';
 import { itemIcon, uiIcon, uiText } from './ui';
@@ -407,7 +408,9 @@ export class VillagePanel {
         });
         b.prepend(itemIcon(item));
         if (need) b.append(uiText(need > characterLevel ? 'merit-level level-warning' : 'merit-level', `${need} 级`));
-        b.disabled = this.waiting || !exchangeMerit(this.bag, this.balance, o.id, characterClass, characterLevel);
+        if (ITEMS[item].set) b.append(uiText(meetsRank(item, this.hud.militaryRank) ? 'merit-level' : 'merit-level level-warning',
+          rankRequirement(item, this.hud.militaryRank)));
+        b.disabled = this.waiting || !exchangeMerit(this.bag, this.balance, o.id, characterClass, characterLevel, this.hud.militaryRank);
         this.hud.itemTooltip?.bind(b, () => ({ item }));
         this.list.append(b);
       }

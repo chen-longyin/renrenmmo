@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import type { MilitaryRequest, MilitaryStatus } from '@mmo/shared';
+import type { MilitaryCraft, MilitaryRequest, MilitaryStatus } from '@mmo/shared';
 import type { MilitaryPanel } from '../src/militaryPanel';
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
 declare const MilitaryUI: typeof import('../src/militaryPanel');
-interface Fixture { panel: MilitaryPanel; requests: MilitaryRequest[]; status: MilitaryStatus }
+interface Fixture { panel: MilitaryPanel; requests: (MilitaryRequest | MilitaryCraft)[]; status: MilitaryStatus }
 
 it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待回执时不重复提交，跨周查榜可重试', async () => {
   const { build } = await import('vite');
@@ -32,7 +32,7 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
       await page.addStyleTag({ content: css });
       await page.addScriptTag({ content: bundle.output[0].code });
       const fixture = await page.evaluateHandle((): Fixture => {
-        const requests: MilitaryRequest[] = [];
+        const requests: (MilitaryRequest | MilitaryCraft)[] = [];
         const hud = { onBeforePanelOpen: null, closePanels() {}, hideItemTooltip() {}, setExternalPanel() {} };
         const panel = new MilitaryUI.MilitaryPanel(hud, msg => { requests.push(msg); return true; }, () => {});
         panel.show('career');
@@ -46,7 +46,7 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
       await fixture.evaluate(({ panel, status }: Fixture) => { panel.update(status); panel.setNear(true); });
       expect(await content.innerText()).toContain('上尉');
       await page.locator('.military-ranks summary')[activate]();
-      expect(await page.locator('.military-ranks .military-line').count()).toBe(15);
+      expect(await page.locator('.military-ranks .military-line').count()).toBe(16);
       await page.locator('[data-page=supply]')[activate]();
       const claim = page.locator('.military-claim');
       const counts = content.locator('.military-item b');
@@ -104,7 +104,99 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
       expect(await counts.allTextContents()).toEqual(['× 2', '× 2', '× 4']);
       expect(await claim.textContent()).toBe('还需 30 军功');
       expect(await page.locator('.military-message').textContent()).toBe('');
+      await fixture.evaluate(({ panel }: Fixture) => {
+        panel.setPlayer('adventurer', 30);
+        panel.setMerit(40);
+        panel.setInventory({ gold: 900, slots: [{ item: 'military_steel', count: 12 },
+          { item: 'mil_adventurer_1_chest', count: 1, enhance: 5 },
+          { item: 'dragonspawn_chest', count: 1, enhance: 8 }] }, {});
+      });
+      await page.locator('[data-page=armory]')[activate]();
+      const grade = page.getByLabel('军装档位');
+      const source = page.getByLabel('选择制作方式和行囊原件');
+      const confirm = page.locator('.uniform-confirm');
+      expect(await grade.inputValue()).toBe('3');
+      expect(await content.locator('.uniform-parts button').count()).toBe(5);
+      expect(await confirm.textContent()).toBe('确认制作');
+      if (height < 500) expect(await confirm.evaluate((el: HTMLElement) =>
+        el.getBoundingClientRect().bottom <= el.closest('.military-content')!.getBoundingClientRect().bottom)).toBe(true);
+      await grade.selectOption('6');
+      expect(await content.innerText()).toContain('需要大元帅 · 当前少校');
+      expect(await confirm.isDisabled()).toBe(true);
+      expect(await content.evaluate((el: HTMLElement) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await grade.selectOption('3');
+      await source.selectOption('1');
+      expect(await confirm.textContent()).toBe('确认升阶');
+      expect(await content.locator('.uniform-cost').textContent()).toContain('金币 900/230');
+      await source.selectOption('2');
+      expect(await confirm.textContent()).toBe('确认改制');
+      await fixture.evaluate(({ panel }: Fixture) => panel.setInventory({ gold: 900, slots: [] }, {}));
+      expect(await confirm.isDisabled()).toBe(true);
+      expect(await content.innerText()).toContain('原件已变化');
+      await fixture.evaluate(({ panel }: Fixture) => panel.setInventory({ gold: 900, slots: [
+        { item: 'dragonspawn_chest', count: 1, enhance: 8 }] }, {}));
+      await source.selectOption('0');
+      await confirm[activate]();
+      expect(await confirm.isDisabled()).toBe(true);
+      expect(await fixture.evaluate(({ requests }: Fixture) => requests.filter(r => r.t === 'militaryCraft'))).toEqual([
+        { t: 'militaryCraft', item: 'mil_adventurer_4_chest', requestId: 1,
+          source: { index: 0, item: 'dragonspawn_chest', enhance: 8, rune: null } },
+      ]);
+      await fixture.evaluate(({ panel }: Fixture) => {
+        panel.close();
+        panel.show('armory');
+        panel.crafted({ t: 'militaryCraftResult', requestId: 2, ok: true, text: '错误回执' });
+      });
+      expect(await confirm.isDisabled()).toBe(true);
+      const pressed = await confirm.boundingBox();
+      await fixture.evaluate(({ panel }: Fixture) => {
+        panel.crafted({ t: 'militaryCraftResult', requestId: 1, ok: true, text: '改制完成' });
+        panel.setInventory({ gold: 900, slots: [
+          { item: 'mil_adventurer_4_chest', count: 1, enhance: 8 },
+          { item: 'mil_adventurer_1_chest', count: 1, enhance: 5 },
+          { item: 'military_steel', count: 12 },
+        ] }, {});
+      });
+      expect(await page.locator('.military-message').textContent()).toBe('改制完成');
+      // 模拟第一次点击已经收到成功回执，第二次仍落在原坐标。资源足以再付费做一件。
+      const x = pressed.x + pressed.width / 2, y = pressed.y + pressed.height / 2;
+      if (mobile) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+      await page.clock.fastForward(2000);
+      const orders = () => fixture.evaluate(({ requests }: Fixture) => requests.filter(r => r.t === 'militaryCraft'));
+      expect(await orders()).toHaveLength(1);
+      expect(await source.inputValue()).toBe('choose');
+      expect(await confirm.isDisabled()).toBe(true);
+      await fixture.evaluate(({ panel }: Fixture) => { panel.close(); panel.show('armory'); });
+      expect(await confirm.isDisabled()).toBe(true);
+      await source.selectOption('1');
+      expect(await confirm.textContent()).toBe('确认升阶');
+      await confirm[activate]();
+      await fixture.evaluate(({ panel }: Fixture) => {
+        panel.crafted({ t: 'militaryCraftResult', requestId: 2, ok: false, text: '请先脱战并站定。' });
+      });
+      expect(await source.inputValue()).toBe('1');
+      await confirm[activate]();
+      await fixture.evaluate(({ panel }: Fixture) => {
+        panel.crafted({ t: 'militaryCraftResult', requestId: 3, ok: true, text: '升阶完成' });
+        panel.setMerit(30);
+      });
+      expect(await confirm.isDisabled()).toBe(true);
+      expect(await source.inputValue()).toBe('choose');
+      await source.selectOption('');
+      expect(await confirm.textContent()).toBe('确认制作');
+      await confirm[activate]();
+      expect((await orders()).at(-1)).toEqual({ t: 'militaryCraft', requestId: 4, item: 'mil_adventurer_4_chest' });
+      await fixture.evaluate(({ panel }: Fixture) => {
+        panel.crafted({ t: 'militaryCraftResult', requestId: 4, ok: true, text: '制作完成' });
+      });
+      expect(await confirm.isDisabled()).toBe(true);
+      await page.locator('.uniform-parts button[aria-pressed=true]')[activate]();
+      expect(await confirm.isDisabled()).toBe(true);
+      await page.locator('.uniform-parts button').first()[activate]();
+      expect(await confirm.isEnabled()).toBe(true);
+      expect(await orders()).toHaveLength(4);
       await page.close();
     }
   } finally { await browser.close(); }
-}, 20000);
+}, 40000);

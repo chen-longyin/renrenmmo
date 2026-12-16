@@ -14,6 +14,10 @@ interface Row {
   hp: number | null;
   items: unknown;
   weapon?: string | null;
+  bag_slots?: unknown;
+  profession_parcel?: unknown[];
+  profession_pending?: boolean;
+  row_version?: string;
 }
 
 /**
@@ -46,6 +50,7 @@ class FakeDb implements Queryable {
           ? []
           : [
               {
+                ...row,
                 x: row?.x ?? null,
                 z: row?.z ?? null,
                 hp: row?.hp ?? null,
@@ -71,10 +76,16 @@ class FakeDb implements Queryable {
     ];
     ids.forEach((id, i) => {
       // 背包是按 JSON 文本传进来的，库里存的是解析之后的值。
-      if (!this.rows.has(id)) return;
-      const row: Row = { x: xs[i], z: zs[i], hp: hps[i], items: JSON.parse(items[i]) };
+      const previous = this.rows.get(id);
+      if (previous === undefined) return;
+      const row: Row = { ...previous, x: xs[i], z: zs[i], hp: hps[i], items: JSON.parse(items[i]) };
+      if (previous?.row_version !== undefined) {
+        row.bag_slots = JSON.parse((params[7] as string[])[i]);
+        row.row_version = String(Number(previous.row_version) + 1);
+      }
       // 空手的行不带 weapon，这样只关心位置、血量和背包的断言不用每次都写上它。
       if (weapons[i] !== null) row.weapon = weapons[i];
+      else delete row.weapon;
       this.rows.set(id, row);
     });
     this.updates++;
@@ -300,6 +311,75 @@ describe('CharacterStore', () => {
     const { store } = setup();
     store.markDirty(2, state(30, 40, 55));
     expect(await store.load(2)).toEqual(saved(30, 40, 55));
+  });
+
+  it('待领角色在下线写入期间重登，读到最后一份行囊和写完后的行版本', async () => {
+    const { db, store } = setup();
+    const gear = { item: 'mil_knight_4_head', count: 1, enhance: 8 };
+    db.rows.set(2, { ...state(10, 20, 80), profession_parcel: [gear], row_version: '31' });
+    store.markDirty(2, state(30, 40, 55, { sword: 40 }));
+    db.holdNext();
+    const writing = store.flush();
+    store.markDirty(2, state(31, 41, 55, { sword: 39 }, 'sword'));
+    const loading = store.load(2, { canClaimParcel: () => true, flush: () => store.flush() });
+    // 让读取先返回旧数据，再放行被暂停的写入。
+    await new Promise(resolve => setImmediate(resolve));
+    db.release();
+    await writing;
+    expect(await loading).toMatchObject({
+      x: 31, z: 41, items: { sword: 39 }, weapon: 'sword', parcel: { items: [gear], version: '33' },
+    });
+    expect(store.pendingCount).toBe(0);
+  });
+
+  it('下线写入失败时保留行囊和待领物品，恢复后重登再补领', async () => {
+    const { db, store } = setup();
+    const parcel = [{ item: 'mil_knight_4_head', count: 1 }];
+    db.rows.set(2, { ...state(10, 20, 80), profession_parcel: parcel, row_version: '41' });
+    store.markDirty(2, state(31, 41, 55, { sword: 39 }));
+    db.failNextUpdate = true;
+    // 和服务器的定时存档一样，写入失败由存档层记录并安排重试。
+    const entry = { canClaimParcel: () => true, flush: () => store.flush().catch(() => {}) };
+    await expect(store.load(2, entry)).rejects.toThrow('存档');
+    expect(store.pendingCount).toBe(1);
+    expect(db.rows.get(2)).toMatchObject({ row_version: '41', profession_parcel: parcel });
+    expect(await store.load(2, entry)).toMatchObject({
+      items: { sword: 39 }, parcel: { items: parcel, version: '42' },
+    });
+    expect(store.pendingCount).toBe(0);
+  });
+
+  it('读档期间刚写入退装凭据，随后又有下线存档时不会错过待领物品', async () => {
+    const { db, store } = setup();
+    const parcel = [{ item: 'mil_knight_4_head', count: 1 }];
+    db.holdNext();
+    const loading = store.load(2, { canClaimParcel: () => true, flush: () => store.flush() });
+    // 查询拿到了没有待领物品的旧行，返回前退装已落库，随后角色下线。
+    store.markDirty(2, state(30, 40, 55));
+    await store.flush();
+    db.rows.set(2, { ...db.rows.get(2)!, profession_parcel: parcel, row_version: '45' });
+    store.markDirty(2, state(31, 41, 55, { sword: 39 }));
+    db.release();
+    expect(await loading).toMatchObject({
+      items: { sword: 39 }, parcel: { items: parcel, version: '46' },
+    });
+    expect(store.pendingCount).toBe(0);
+  });
+
+  it('原实体重连、无待领物品或等待职业重塑时不提前写回存档', async () => {
+    const { db, store } = setup();
+    const parcel = [{ item: 'mil_knight_4_head', count: 1 }];
+    const row = { ...state(10, 20, 80), profession_parcel: parcel, row_version: '51' };
+    db.rows.set(2, row);
+    db.rows.set(3, { ...row, profession_parcel: [] });
+    db.rows.set(4, { ...row, profession_pending: true });
+    for (const id of [2, 3, 4]) {
+      store.markDirty(id, state(30, 40, 55));
+      const loaded = await store.load(id, { canClaimParcel: () => id !== 2, flush: () => store.flush() });
+      expect(loaded?.parcel).toBeUndefined();
+    }
+    expect(db.updates).toBe(0);
+    expect(store.pendingCount).toBe(3);
   });
 
   it('写库进行中读取，拿到的也是正在写的新位置', async () => {

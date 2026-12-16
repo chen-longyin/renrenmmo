@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DROP_PICKUP_DELAY_MS,
   PICKUP_RADIUS,
-  TICK_MS,
+  TICK_MS, totalXpForLevel,
   defaultAppearance,
   emptyMap,
 } from '@mmo/shared';
@@ -34,7 +34,7 @@ class Sim {
 function join(world: World, gear: Equipment) {
   const messages: ServerMsg[] = [];
   const id = world.join('scavenger', { send: (msg) => messages.push(msg) }, 0, { x: 40.5, z: 40.5 }, 100, {}, null, {
-    characterId: 7,
+    characterId: 7, xp: totalXpForLevel(25),
     faction: 'stonewatch',
     appearance: defaultAppearance('male'),
     equipment: gear,

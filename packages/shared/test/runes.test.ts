@@ -66,8 +66,9 @@ describe('镶嵌与拆卸', () => {
     expect(socketed.pouch).toEqual({ critDamage_3: 1 });
     // 纯函数：原来的符文袋不变。
     expect(pouch).toEqual({ critRate_1: 1, critDamage_3: 1 });
-    expect(runeSockets('dragonspawn_head')).toBe(1);
-    expect(runeSockets('sundrake_head')).toBe(1);
+    expect(runeSockets('dragonspawn_head')).toBe(2);
+    expect(runeSockets('mil_adventurer_7_head')).toBe(1);
+    expect(runeSockets('sundrake_head')).toBe(2);
 
     const taken = unsocketRune('blade_5', socketed.affixes, crit, socketed.pouch)!;
     expect(taken.affixes).toEqual([]);
@@ -91,7 +92,7 @@ describe('镶嵌与拆卸', () => {
     const carried: Affix[] = [{ kind: 'critRate', tier: 1 }, { kind: 'thorns', tier: 1 }];
     expect(runesCarriedByForge('blade_2', carried)).toEqual({ kept: carried, returned: [] });
     // 套装件只有 1 个符文槽：第二枚还给玩家。
-    expect(runesCarriedByForge('garrison_head', carried)).toEqual({
+    expect(runesCarriedByForge('mil_adventurer_1_head', carried)).toEqual({
       kept: [{ kind: 'critRate', tier: 1 }], returned: [{ kind: 'thorns', tier: 1 }],
     });
     // 普通品质的新装备带不走 Ⅱ 档符文。

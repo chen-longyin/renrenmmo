@@ -1,5 +1,6 @@
+import { rankEmblem, rankRequirement } from './militaryBadge';
 import {
-  affixValue,
+  affixValue, EQUIPMENT_SETS, meetsRank,
   CLASS_NAMES, attackDamage, matchesEquipped, SPARK_MAX_STACKS, SPARK_LIFETIME_MS,
   canEquipClass,
   combatStats,
@@ -45,6 +46,7 @@ export interface ItemTooltipSet {
   name: string;
   pieces: number;
   total: number;
+  progress: string;
   bonuses: readonly { pieces: number; name: string; description: string; active: boolean }[];
 }
 
@@ -152,6 +154,7 @@ export function buildItemTooltip(
   equippedAffixes: AffixMap = {},
   equippedEnhance: EnhanceMap = {},
   classId?: CharacterClass,
+  rank?: number,
 ): ItemTooltipModel {
   const { item } = request;
   const def = ITEMS[item];
@@ -202,6 +205,8 @@ export function buildItemTooltip(
   if (def.useEffect) stats.push({ label: '使用效果', value: def.description ?? '使用后生效' });
   if (def.requiredLevel) stats.push({ label: '需求等级', value: `${def.requiredLevel} 级`,
     ...(level < def.requiredLevel ? { tone: 'bad' as const } : {}) });
+  if (def.set) stats.push({ label: '军衔', value: rankRequirement(item, rank),
+    ...(!meetsRank(item, rank) ? { tone: 'bad' as const } : {}) });
   if (def.weapon?.brokenMonsterBonus) stats.push({ label: '破甲伤害', value: `+${Math.round(def.weapon.brokenMonsterBonus * 100)}%` });
 
   let status: string | undefined;
@@ -275,6 +280,7 @@ export function buildItemTooltip(
         name: setInfo.name,
         pieces: setInfo.pieces,
         total: setInfo.total,
+        progress: setInfo.progress,
         bonuses: setInfo.bonuses.map(bonus => ({
           pieces: bonus.pieces,
           name: bonus.name,
@@ -301,6 +307,9 @@ export class ItemTooltip {
   private enhances: EnhanceMap = {};
   private classId?: CharacterClass;
   private level = 1;
+  private rank?: number;
+
+  setRank(rank?: number): void { this.rank = rank; this.hide(); }
   private active?: TooltipState;
   private pending?: TooltipState;
   private timer?: number;
@@ -427,7 +436,7 @@ export class ItemTooltip {
   }
 
   private render(request: ItemTooltipRequest): void {
-    const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances, this.classId);
+    const model = buildItemTooltip(request, this.equipment, this.level, this.affixes, this.enhances, this.classId, this.rank);
     this.element.dataset.quality = model.quality;
     if (model.set) this.element.dataset.set = 'true';
     else delete this.element.dataset.set;
@@ -461,7 +470,9 @@ export class ItemTooltip {
       const section = document.createElement('section');
       section.className = 'item-tooltip-set';
       const title = document.createElement('h4');
-      title.textContent = `${model.set.name}套装 · ${model.set.pieces}/${model.set.total}`;
+      title.textContent = `${model.set.name}套装 · ${model.set.progress}`;
+      const set = ITEMS[request.item].set;
+      if (set) title.prepend(rankEmblem(EQUIPMENT_SETS[set].requiredRank));
       section.append(title);
       for (const bonus of model.set.bonuses) {
         const row = document.createElement('div');

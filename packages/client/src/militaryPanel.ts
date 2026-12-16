@@ -1,13 +1,16 @@
 import {
   FACTION_NAMES, MAJOR, MILITARY_BOARDS, MILITARY_LEVEL, MILITARY_LEVEL_GAP, MILITARY_MIN, MILITARY_POINTS,
+  CLASS_NAMES, CLASS_SETS, EQUIPMENT_SETS, MILITARY_GRADES, SET_PIECE_SLOTS, SLOT_NAMES,
+  bagTotals, canEquip, craftMilitary, enhanceName, militaryQuote, militarySource, runeName,
   ITEMS, MILITARY_RANKS, MILITARY_SUPPLY_MIN, MILITARY_TITLES, eligibleForTitle, militarySupplyItems,
 } from '@mmo/shared';
-import type { MilitaryBoard, MilitaryRequest, MilitaryStandings, MilitaryStatus } from '@mmo/shared';
+import type { Bag, CharacterClass, Equipment, MilitaryCraft, MilitaryCraftResult, MilitarySource, SetPieceSlot, MilitaryBoard, MilitaryRequest, MilitaryStandings, MilitaryStatus } from '@mmo/shared';
 import type { Hud } from './hud';
 import { itemIcon, uiIcon } from './ui';
-import { rankEmblem } from './militaryBadge';
+import { CharacterPreview } from './characterPreview';
+import { rankRequirement, rankEmblem } from './militaryBadge';
 
-const tabs = { career: '军衔进度', board: '阵营周榜', supply: '军需补给' };
+const tabs = { career: '军衔进度', board: '阵营周榜', supply: '军需补给', armory: '军衔套装' };
 const labels = { total: '总军功', transport: '护运积分', combat: '对战军功' };
 const min = MILITARY_MIN, points = MILITARY_POINTS;
 const rules = {
@@ -43,9 +46,22 @@ export class MilitaryPanel {
   private refreshTimer?: number;
   private boardFailed = false;
   private near = false;
+  private bag: Bag = { gold: 0, slots: [] };
+  private gear: Equipment = {};
+  private merit = 0;
+  private grade?: number;
+  private slot: SetPieceSlot = 'chest';
+  // 成功后清空选择。直接制作必须有明确的 'new'，不能把消耗掉的原件当成付费新做。
+  private source: MilitarySource | 'new' | undefined = 'new';
+  private preview?: CharacterPreview;
+  private pending?: number;
+  private nextRequest = 1;
+  private level = 1;
+  private role: CharacterClass = 'adventurer';
 
-  constructor(private readonly hud: PanelHud, private readonly send: (msg: MilitaryRequest) => boolean,
-    private readonly visit: () => void) {
+  constructor(private readonly hud: PanelHud, private readonly send: (msg: MilitaryRequest | MilitaryCraft) => boolean,
+    private readonly visit: (page: 'armory' | 'supply') => void,
+    private readonly showPreview?: (preview: CharacterPreview) => void) {
     const header = node('header', 'panel-header');
     const title = node('h2', 'panel-title', '军衔与军需');
     title.id = 'military-title';
@@ -80,6 +96,8 @@ export class MilitaryPanel {
   private select(tab: Page): void {
     this.stopRefresh();
     this.tab = tab;
+    this.dialog.dataset.section = tab;
+    if (tab !== 'armory') this.preview?.hide();
     this.message.textContent = '';
     this.content.scrollTop = 0;
     for (const b of this.nav.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.page === tab));
@@ -90,6 +108,7 @@ export class MilitaryPanel {
   close(): void {
     this.stopRefresh();
     if (!this.open) return;
+    this.preview?.hide();
     this.dialog.close();
     this.hud.setExternalPanel(false);
   }
@@ -99,7 +118,7 @@ export class MilitaryPanel {
   setNear(near: boolean): void {
     if (near === this.near) return;
     this.near = near;
-    if (this.open && this.tab === 'supply') this.render();
+    if (this.open && (this.tab === 'supply' || this.tab === 'armory')) this.render();
   }
 
   update(status: MilitaryStatus, text?: string): void {
@@ -168,6 +187,11 @@ export class MilitaryPanel {
     const scroll = this.content.scrollTop;
     const expanded = this.content.querySelector('details')?.open;
     this.content.replaceChildren();
+    if (this.tab === 'armory') {
+      this.armory();
+      this.content.scrollTop = scroll;
+      return;
+    }
     if (!s) {
       this.content.append(rankEmblem(0), node('p', 'military-locked', '角色达到 ' + MILITARY_LEVEL + ' 级后自动授予列兵军衔。'));
       return;
@@ -176,6 +200,162 @@ export class MilitaryPanel {
     else if (this.tab === 'board') this.leaders(s);
     else this.supply(s);
     this.content.scrollTop = scroll;
+  }
+
+  setPlayer(role: CharacterClass, level: number): void {
+    this.role = role;
+    this.level = level;
+    if (this.open && this.tab === 'armory') this.render();
+  }
+
+  setInventory(bag: Bag, gear: Equipment): void {
+    this.bag = bag;
+    this.gear = gear;
+    if (this.open && this.tab === 'armory') this.render();
+  }
+
+  setMerit(merit: number): void {
+    this.merit = merit;
+    if (this.open && this.tab === 'armory') this.render();
+  }
+
+  crafted(result: MilitaryCraftResult): void {
+    if (this.pending !== result.requestId) return;
+    this.pending = undefined;
+    if (result.ok) this.source = undefined;
+    this.message.textContent = result.text;
+    if (this.open && this.tab === 'armory') this.render();
+  }
+
+  private armory(): void {
+    const rank = this.rank, role = this.role;
+    const index = this.grade ?? MILITARY_GRADES.reduce((chosen, g, i) =>
+      rank !== undefined && rank >= g.rank && this.level >= g.level ? i : chosen, 0);
+    const grade = MILITARY_GRADES[index]!, set = EQUIPMENT_SETS[CLASS_SETS[role][index]!];
+    const item = set.items[this.slot], allowed = canEquip(role, this.level, item, rank);
+    const selectGrade = node('select', 'uniform-select');
+    selectGrade.ariaLabel = '军装档位';
+    selectGrade.disabled = this.pending !== undefined;
+    CLASS_SETS[role].forEach((id, i) => {
+      const def = EQUIPMENT_SETS[id];
+      const option = node('option', '', def.name + ' · ' + MILITARY_RANKS[def.requiredRank].name + '起 · ' + def.requiredLevel + '级');
+      option.value = String(i);
+      option.selected = i === index;
+      selectGrade.append(option);
+    });
+    const change = () => { this.source = 'new'; this.message.textContent = ''; this.render(); };
+    selectGrade.onchange = () => { this.grade = Number(selectGrade.value); change(); };
+    const heading = node('div', 'uniform-heading');
+    heading.append(rankEmblem(grade.rank), selectGrade);
+    const columns = node('div', 'uniform-columns');
+    const model = node('div', 'uniform-model');
+    if (this.showPreview) {
+      this.preview ??= new CharacterPreview();
+      this.preview.setEquipment(set.items);
+      model.append(this.preview.surface);
+      this.showPreview(this.preview);
+    }
+    model.append(node('div', 'military-note', CLASS_NAMES[role] + ' · ' + set.description + ' · 全套护甲 ' + set.armorTotal));
+    const form = node('div', 'uniform-form');
+    form.append(node('div', allowed ? 'uniform-ready' : 'level-warning',
+      grade.level + ' 级 · ' + rankRequirement(item, rank)));
+    const parts = node('div', 'uniform-parts');
+    for (const slot of SET_PIECE_SLOTS) {
+      const part = set.items[slot];
+      const b = button('', () => {
+        if (this.slot === slot) return;
+        this.slot = slot;
+        change();
+      });
+      b.append(itemIcon(part), node('span', '', SLOT_NAMES[slot]));
+      b.setAttribute('aria-pressed', String(this.slot === slot));
+      b.disabled = this.pending !== undefined;
+      b.ariaLabel = ITEMS[part].name;
+      b.title = ITEMS[part].name;
+      if (this.gear[slot] === part || this.bag.slots.some(x => x?.item === part)) b.dataset.owned = 'true';
+      parts.append(b);
+    }
+    form.append(parts, node('b', 'uniform-piece', ITEMS[item].name + ' · 护甲 ' + ITEMS[item].armor + ' · 1 孔'));
+    const source = node('select', 'uniform-select');
+    source.ariaLabel = '选择制作方式和行囊原件';
+    source.disabled = this.pending !== undefined;
+    const original = this.source === 'new' ? undefined : this.source;
+    if (!this.source) {
+      const prompt = new Option('请选择制作方式或行囊原件', 'choose', true, true);
+      prompt.disabled = true;
+      source.append(prompt);
+    }
+    source.append(new Option('直接制作新装备', ''));
+    this.bag.slots.forEach((stack, i) => {
+      if (!stack) return;
+      const cost = militaryQuote(item, stack.item);
+      if (!cost) return;
+      const runes = stack.affixes?.map(runeName).join('、');
+      const label = cost.action + ' · 第 ' + (i + 1) + ' 格 ' + enhanceName(ITEMS[stack.item].name, stack.enhance ?? 0);
+      const opt = new Option(label + (runes ? ' · ' + runes : ''), String(i));
+      const old = militarySource(stack, i);
+      opt.selected = original?.index === i && original.item === old.item &&
+        original.rune === old.rune && original.enhance === old.enhance;
+      source.append(opt);
+    });
+    if (original && source.value === '') {
+      const stale = new Option('原件已变化，请重新选择', 'invalid', true, true);
+      stale.disabled = true; source.append(stale);
+    }
+    source.onchange = () => {
+      const i = Number(source.value), stack = this.bag.slots[i];
+      if (source.value === '') this.source = 'new';
+      else if (stack) this.source = militarySource(stack, i);
+      else return;
+      this.grade = index;
+      this.message.textContent = '';
+      this.render();
+    };
+    form.append(source);
+    const order = this.source === 'new' ? { item } : original && { item, source: original };
+    const cost = order && militaryQuote(item, original?.item);
+    const result = order && craftMilitary({ bag: this.bag, merit: this.merit, classId: role, level: this.level, rank }, order);
+    const materials = node('div', 'uniform-cost');
+    if (cost?.action === '改制') materials.append(node('b', '', '消耗原件 · 免费改制'));
+    else if (cost) {
+      for (const [name, have, need] of [['钢锭', bagTotals(this.bag).military_steel ?? 0, cost.steel],
+        ['功勋', this.merit, cost.merit], ['金币', this.bag.gold, cost.gold]] as const) {
+        const line = node('span', have < need ? 'level-warning' : '', name + ' ' + have + '/' + need);
+        if (name === '钢锭') line.prepend(itemIcon('military_steel'));
+        materials.append(line);
+      }
+    }
+    if (cost) form.append(materials);
+    const label = this.pending ? '正在确认…' : !allowed ? '尚未解锁' :
+      !order ? '请先选择制作方式' : !this.near ? '前往战团导师' : '确认' + (cost?.action ?? '制作');
+    const action = button(label, () => {
+      if (this.pending || !allowed || !order || !this.open || !action.isConnected) return;
+      if (!this.near) { this.close(); this.visit('armory'); return; }
+      if (typeof result === 'string') return;
+      const requestId = this.nextRequest++;
+      if (this.send({ t: 'militaryCraft', requestId, ...order })) {
+        this.pending = requestId;
+        this.message.textContent = '';
+      } else this.message.textContent = '连接已断开，请重新进入。';
+      this.render();
+    }, 'story-primary uniform-confirm');
+    action.disabled = !!this.pending || !allowed || !order || (this.near && typeof result === 'string');
+    form.append(action);
+    if (allowed && typeof result === 'string') form.append(node('div', 'level-warning', result));
+    if (!order) form.append(node('div', 'military-note', '也可以换个部位，继续制作。'));
+    else if (original && source.value !== 'invalid')
+      form.append(node('div', 'military-note', '消耗所选原件，在原格继承强化和符文。'));
+    else form.append(node('div', 'military-note', '先卸下原件再选择升阶或改制。升阶只补差价，制作不扣军功。'));
+    columns.append(model, form);
+    const effects = node('div', 'uniform-effects');
+    for (const effect of set.effects) {
+      const line = node('div', '');
+      line.append(node('b', '', effect.pieces + ' 件 · ' + effect.name + '　'), effect.text);
+      effects.append(line);
+    }
+    this.content.append(heading, columns, effects, node('p', 'military-note',
+      '同职业混穿时，二、四、五件效果分别按第 2、4、5 高档位计算。15 级起野怪掉落军用钢锭。' +
+      '原四、五、六阶职业散件可分别免费改制为列兵、尉官、校官军装。'));
   }
 
   private career(s: MilitaryStatus, expanded = false): void {
@@ -261,7 +441,7 @@ export class MilitaryPanel {
     }
     const claim = button(current.claimed ? '本周已领取' : this.waiting ? '正在确认…' : needed ?
       '还需 ' + needed + ' 军功' : this.near ? '领取军需' : '前往战团导师', () => {
-      if (!this.near) { this.close(); this.visit(); return; }
+      if (!this.near) { this.close(); this.visit('supply'); return; }
       this.waiting = this.send({ t: 'claimMilitary', week: s.week });
       if (!this.waiting) this.error('连接已断开，请重新进入。');
       this.render();

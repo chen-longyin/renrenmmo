@@ -1,4 +1,5 @@
-import { canEquipClass, CLASS_NAMES } from '@mmo/shared';
+import { rankEmblem, rankRequirement } from './militaryBadge';
+import { canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
 import type { CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE } from './actionBindings';
 import {
@@ -40,7 +41,7 @@ import { equipmentPreview, equipmentSlotTooltipRequest } from './itemTooltip';
 import type { ItemTooltip } from './itemTooltip';
 import { factionCrest, itemIcon, itemNote, uiIcon, uiText } from './ui';
 
-const FILTERS = { all: '全部', weapon: '武器', armor: '护甲', supply: '补给', loot: '战利品' } as const;
+const FILTERS = { all: '全部', weapon: '武器', armor: '护甲', loose: '非套装', set: '套装', supply: '补给', loot: '战利品' } as const;
 type Filter = keyof typeof FILTERS;
 type Choice = { item: ItemId; index: number };
 type Portrait = { name: string; appearance: Appearance; assets: CharacterAssets; items: ItemAssets };
@@ -97,6 +98,7 @@ export class BagPanel {
   private returnToForge: (() => void) | null = null;
   private portrait?: Portrait;
   private level = 1;
+  private rank?: number;
   private classId: CharacterClass = 'adventurer';
   private canRestoreMana = false;
   private bag: Bag = { gold: 0, slots: [] };
@@ -221,6 +223,11 @@ export class BagPanel {
 
   private requestEquip(item: ItemId, index: number): void {
     if (this.busy || !this.alive || this.bag.slots[index]?.item !== item) return;
+    if (!canEquip(this.classId, this.level, item, this.rank)) {
+      this.notice.textContent = !canEquipClass(this.classId, item) ? '当前职业不可穿戴' :
+        !meetsRank(item, this.rank) ? rankRequirement(item, this.rank) : '等级不足';
+      return;
+    }
     const requestId = this.nextEquipId++;
     this.pendingEquip = requestId;
     this.notice.textContent = '';
@@ -303,6 +310,12 @@ export class BagPanel {
       this.preview.show(name, appearance, assets, items, this.classId);
     }
   }
+  setRank(rank?: number): void {
+    if (this.rank === rank) return;
+    this.rank = rank;
+    if (this.open) { this.closeContextMenu(); this.render(); }
+  }
+
   setLevel(level: number): void {
     this.level = level;
     if (!this.open) return;
@@ -400,7 +413,7 @@ export class BagPanel {
       socket.dataset.quality = id ? ITEMS[id].quality : 'empty';
       socket.ariaPressed = String(slot === this.slot || slot === view.slot);
       socket.classList.toggle('trying', slot === view.slot);
-      socket.ariaLabel = `${SLOT_NAMES[slot]}，${id ? ITEMS[id].name : '未装备'}`;
+      socket.ariaLabel = `${SLOT_NAMES[slot]}，${slot === view.slot ? '试穿 · ' : ''}${id ? ITEMS[id].name : '未装备'}`;
       socket.title = id ? '' : socket.ariaLabel;
       socket.replaceChildren(id ? itemIcon(id) : uiIcon(slot), uiText('socket-label', SLOT_NAMES[slot]));
       const level = view.enhances[slot] ?? 0;
@@ -422,6 +435,8 @@ export class BagPanel {
       this.filter === 'all' ||
       (this.filter === 'weapon' && !!def.weapon) ||
       (this.filter === 'armor' && !!def.slot && !def.weapon) ||
+      (this.filter === 'loose' && !!def.material && !def.set) ||
+      (this.filter === 'set' && !!def.set) ||
       (this.filter === 'supply' && def.usable) ||
       (this.filter === 'loot' && !def.slot && !def.usable && id !== 'gold')
     );
@@ -550,7 +565,7 @@ export class BagPanel {
         if (setId !== 'scavenger') cell.dataset.setTier = String(EQUIPMENT_SETS[setId].tier);
       }
       cell.ariaPressed = String(index === this.choice?.index);
-      const setLabel = setId ? `，${EQUIPMENT_SETS[setId].name} ${setCounts(this.gear)[setId]}/5` : '';
+      const setLabel = setId ? `，${EQUIPMENT_SETS[setId].name} ${setProgress(this.gear, setId).progress}` : '';
       cell.ariaLabel = `${enhanceName(def.name, enhance)}，${QUALITY_NAMES[def.quality]}${setLabel}，${count} 件`;
       cell.classList.toggle('move-source', index === this.moveFrom);
       cell.addEventListener('contextmenu', ev => this.openItemMenu(ev, item, index, cell));
@@ -563,7 +578,13 @@ export class BagPanel {
         cell.ariaLabel += `，需要 ${def.requiredLevel} 级`;
       }
       if (enhance) cell.append(uiText('enhance-badge', `+${enhance}`));
-      if (setId) cell.append(uiText('set-badge', setId === 'scavenger' ? '拾荒' : `套装 ${EQUIPMENT_SETS[setId].tier}`));
+      if (setId) {
+        const badge = rankEmblem(EQUIPMENT_SETS[setId].requiredRank);
+        badge.classList.add('pack-rank');
+        cell.append(badge, uiText('set-badge', setId === 'scavenger' ? '拾荒' : '套装'));
+        cell.dataset.rankLocked = String(!meetsRank(item, this.rank));
+        cell.ariaLabel += '，' + rankRequirement(item, this.rank);
+      }
       if (def.stackSize > 1) cell.append(uiText('stack-count', String(count)));
       cells.push(cell);
     }
@@ -578,7 +599,7 @@ export class BagPanel {
   private openItemMenu(ev: MouseEvent, item: ItemId, index: number, source: HTMLElement): void {
     if (this.busy) { ev.preventDefault(); return; }
     const actions = itemContextActions({
-      classId: this.classId, level: this.level,
+      classId: this.classId, level: this.level, rank: this.rank,
       bag: this.bag,
       gear: this.gear,
       item, index, enhances: this.enhances,
@@ -734,16 +755,17 @@ export class BagPanel {
         return cell;
       }),
     );
-    const counts = setCounts(preview);
+    const counts = setCounts(preview), bonuses = activeSetBonuses(preview);
     const active = SET_IDS.filter((id) => counts[id] > 0);
     this.setSummary.replaceChildren(...(active.length
       ? active.map((id) => {
           const row = block('gear-set-row');
           row.dataset.set = id;
-          row.dataset.active = String(counts[id] >= 5);
-          row.append(uiText('gear-set-name', `${EQUIPMENT_SETS[id].name} ${counts[id]}/5`));
-          if (counts[id] >= EQUIPMENT_SETS[id].effects[0]!.pieces)
-            row.append(uiText('gear-set-tier', counts[id] >= 5 ? '满套' : '部分'));
+          const { progress } = setProgress(preview, id);
+          const effects = bonuses.filter(b => b.set === id).map(b => b.pieces);
+          row.dataset.active = String(effects.length > 0);
+          row.append(uiText('gear-set-name', `${EQUIPMENT_SETS[id].name} ${progress}`));
+          if (effects.length) row.append(uiText('gear-set-tier', (view.slot ? '试穿预览 ' : '已生效 ') + effects.join('/') + ' 件'));
           return row;
         })
       : [uiText('gear-set-empty', '未激活套装')]));
@@ -799,12 +821,15 @@ export class BagPanel {
       uiText(locked ? 'level-warning' : 'detail-note', ` · ${def.requiredLevel} 级`));
     if (locked && !choice) title.append(uiText('level-warning', `卸下后需 ${def.requiredLevel} 级才能重新穿戴`));
     if (def.set) {
+      const need = uiText(meetsRank(id, this.rank) ? 'detail-note' : 'level-warning', rankRequirement(id, this.rank));
+      need.prepend(rankEmblem(EQUIPMENT_SETS[def.set].requiredRank));
+      title.append(need);
       const setInfo = setInfoFor(id, view.equipment);
       if (setInfo) {
         const active = setInfo.bonuses.filter(bonus => bonus.active)
           .map(bonus => `${bonus.pieces} 件 ${bonus.name}`).join('、');
         title.append(uiText('detail-set',
-          `${setInfo.name}套装 ${setInfo.pieces}/${setInfo.total}${active ? ` · 已生效 ${active}` : ''}`));
+          `${setInfo.name}套装 ${setInfo.progress}${active ? ` · ${trying ? '试穿预览' : '已生效'} ${active}` : ''}`));
       }
     }
     if (choice && (def.slot || def.usable)) {
@@ -819,6 +844,7 @@ export class BagPanel {
       const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances);
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
+      else if (def.slot && !meetsRank(id, this.rank)) { action.disabled = true; action.textContent = '军衔不足'; }
       else if (locked) { action.disabled = true; action.textContent = '等级不足'; }
       else if (def.slot && trying && !canEquip) action.textContent = '背包空间不足';
       if (def.manaRestore && !this.canRestoreMana) { action.disabled = true; action.textContent = this.classId === 'mage' ? '法力已满' : '仅法师使用'; }

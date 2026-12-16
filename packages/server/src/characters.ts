@@ -260,9 +260,13 @@ export class CharacterStore {
 
   /**
    * 读角色上次保存的状态。还没进过游戏时返回 null，角色不存在时返回 undefined。
-   * 内存里有还没写进库的状态时以它为准。
+   * 平时以未写回的内存状态为准。离线角色入场补领前必须读到同一行版本的行囊和待领记录。
    */
-  async load(characterId: number): Promise<SavedCharacter | null | undefined> {
+  async load(characterId: number, entry?: {
+    canClaimParcel: () => boolean;
+    flush: () => Promise<void>;
+  }): Promise<SavedCharacter | null | undefined> {
+    let waitedForSave = false;
     for (;;) {
       const flushCount = this.flushCount;
       const res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit FROM characters WHERE id = $1', [characterId]);
@@ -274,10 +278,20 @@ export class CharacterStore {
       const profile = appearance && isFaction(row?.faction) ? { faction: row.faction, appearance, classId } : undefined;
       if (row?.appearance != null && !profile) throw new Error('角色阵营或造型存档无效');
       const pending = this.dirty.get(characterId) ?? this.latestLootSave.get(characterId)?.state ?? this.flushing.get(characterId);
+      // 查询期间可能刚写入退装凭据。离线入场即使有内存存档，也要重读待领区。
+      if (flushCount !== this.flushCount && (!pending || entry?.canClaimParcel())) continue;
       const moving = this.vitals.get(characterId) ?? (!pending ? this.flushingVitals.get(characterId) : undefined);
+      const parcel = Array.isArray(row?.profession_parcel) && row.profession_parcel.length > 0
+        ? { items: row.profession_parcel, version: String(row.row_version) } : undefined;
+      if (parcel && row?.profession_pending !== true && (pending || moving || pendingAppearance) && entry?.canClaimParcel()) {
+        // 下线存档可能仍在排队或写入。先完成它，再重读行版本，否则旧行囊会覆盖补领结果。
+        // 批量写入会隔离坏行并安排重试。若本角色仍未写完，保留待领记录，避免循环重试。
+        if (waitedForSave) throw new Error('角色存档尚未写入，暂时无法补领');
+        await entry.flush();
+        waitedForSave = true;
+        continue;
+      }
       if (pending) return { ...copyState(pending), ...moving, ...(profile ? { profile } : {}) };
-      // 查询期间有一批写入刚完成，这次读到的可能是写入之前的值，重读一次。
-      if (flushCount !== this.flushCount) continue;
       if (!row) return undefined;
       if (typeof row.x !== 'number' || typeof row.z !== 'number') return null;
       const counts = sanitizeInventory(row.items);
@@ -299,7 +313,7 @@ export class CharacterStore {
         x: moving?.x ?? row.x,
         z: moving?.z ?? row.z,
         ...(row.profession_pending === true && { reshapeVersion: String(row.row_version) }),
-        ...(Array.isArray(row.profession_parcel) && row.profession_parcel.length > 0 && { parcel: {items:row.profession_parcel, version:String(row.row_version)} }),
+        ...(parcel && { parcel }),
         ...(classId === 'archer' && {focus:readFocus(moving?.focus ?? row.focus)}),
         mana: readMana(moving?.mana ?? row.mana, classId, levelForXp(xp)),
         hp: moving?.hp ?? (typeof row.hp === 'number' ? row.hp : null),

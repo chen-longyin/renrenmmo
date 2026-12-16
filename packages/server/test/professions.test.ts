@@ -193,10 +193,21 @@ describe('旧角色一次重塑', () => {
       const history = await a.query('SELECT original FROM profession_history WHERE character_id=$1', [id]);
       expect(history.rows).toHaveLength(1);
       expect(history.rows[0].original.equipment.offHand).toBe('shield_3');
+      // 行囊满时只补发独立符文，保留装备和更新后的行版本。重复处理同一份读档不能多发。
+      await a.query(`UPDATE characters SET profession_parcel=profession_parcel || '[{"rune":"critRate_2"}]'::jsonb WHERE id=$1`, [id]);
+      const full = (await store.load(id))!;
+      const oldVersion = full.parcel!.version;
+      await claimParcel(a, id, full);
+      expect(full.parcel!.version).not.toBe(oldVersion);
+      expect(full.parcel).toEqual((await store.load(id))!.parcel);
+      await claimParcel(a, id, full);
+      expect(full.runes?.critRate_2).toBe(1);
       await a.query('UPDATE characters SET bag_slots=bag_slots - 0 WHERE id=$1', [id]);
-      const next = (await store.load(id))!;
-      await claimParcel(a, id, next);
+      const next = (await store.load(id))!, concurrent = (await store.load(id))!;
+      const claims = await Promise.allSettled([claimParcel(a, id, next), claimParcel(b, id, concurrent)]);
+      expect(claims.filter(r => r.status === 'fulfilled')).toHaveLength(1);
       const final = (await store.load(id))!;
+      expect(final.runes?.critRate_2).toBe(1);
       expect(final.parcel).toBeUndefined();
       expect(final.slots?.filter(s => s?.item === 'dawn_bow')).toEqual([{ item: 'dawn_bow', count: 1, enhance: 7 }]);
     } finally {

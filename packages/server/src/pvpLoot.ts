@@ -1,7 +1,7 @@
 import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
-import type { VillageAssets } from '@mmo/shared';
+import type { BagStack, VillageAssets } from '@mmo/shared';
 import { isItemId, readAffixMap, readAffixes, readBag, readEnhanceMap, readEquipment, readRunePouch, sanitizeEnhance, sanitizeXp } from '@mmo/shared';
 import type { Affix, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
@@ -47,7 +47,7 @@ export interface SavedLootStack extends LootStack {
 export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'dragon'; worldKey: string; encounter: number; stacks: readonly LootStack[] }
   | { kind: 'chest'; worldKey: string; objectId: string; generation: number; cooldownMs: number; stacks: readonly LootStack[] }
-  | { kind: 'inventory' }
+  | { kind: 'inventory'; returnedGear?: readonly BagStack[] }
   | { kind: 'village'; assets: VillageAssets }
   | { kind: 'relic'; change: RelicChange; assets?: VillageAssets }
   | { kind: 'discard'; stacks: readonly LootStack[] }
@@ -107,6 +107,7 @@ export async function writeLootTransfer(
        UPDATE characters SET x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
          equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
+         profession_parcel = CASE WHEN $35::jsonb IS NULL THEN profession_parcel ELSE profession_parcel || $35::jsonb END,
          xp = $15, quests = $16::jsonb, updated_at = now(),
          warehouse_slots = COALESCE($24::jsonb, warehouse_slots), warehouse_gold = COALESCE($25::int, warehouse_gold),
          warehouse_size = COALESCE($31::int, warehouse_size),
@@ -155,6 +156,7 @@ export async function writeLootTransfer(
       assets?.bank.capacity ?? null,
       JSON.stringify(readEnhanceMap(state.equipmentEnhance, readEquipment(state.equipment, state.weapon))), state.focus ?? 100,
       transfer.military?.length ? JSON.stringify(transfer.military.filter(paysMilitary)) : '[]',
+      transfer.kind === 'inventory' && transfer.returnedGear?.length ? JSON.stringify(transfer.returnedGear) : null,
     ],
   );
   const settledAt = result.rows[0]?.settled_at;

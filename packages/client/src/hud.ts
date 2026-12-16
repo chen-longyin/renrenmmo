@@ -102,6 +102,13 @@ class UnitFrame {
 /** 状态框、动作栏、小地图和窗口；输入仍由 Game 处理。 */
 export class Hud {
   private classId: CharacterClass = 'adventurer';
+  militaryRank?: number;
+  setRank(rank?: number): void {
+    this.militaryRank = rank;
+    this.bag.setRank(rank);
+    this.itemTooltip.setRank(rank);
+  }
+
   get characterLevel(): number { return this.level; }
   get characterClass(): CharacterClass { return this.classId; }
   private mana = 0; private maxMana = 0; private spellReadyAt = 0;
@@ -485,6 +492,7 @@ export class Hud {
     // 下一次登录的等级可能先于本人入场到达，不能用来校验本次的绑定。
     this.mouseSkills.clearCharacter();
     this.classId = 'adventurer';
+    this.setRank();
     this.spellReadyAt = 0;
     this.setCast(null);
     this.setMana(0, 0);
@@ -679,7 +687,7 @@ export class Hud {
 
   private updateIdleWeapon(): void {
     this.hasIdleWeapon = !this.currentWeapon && ITEM_IDS.some(id => ITEMS[id].weapon &&
-      (this.currentItems[id] ?? 0) > 0 && canEquip(this.classId, this.level, id));
+      (this.currentItems[id] ?? 0) > 0 && canEquip(this.classId, this.level, id, this.militaryRank));
   }
 
   setPartyState(state: PartyState | null): void { this.party.setState(state); }

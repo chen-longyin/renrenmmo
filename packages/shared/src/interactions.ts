@@ -1,5 +1,5 @@
 import type { ItemId } from './items';
-import { EQUIPMENT_SETS, SET_PIECE_SLOTS } from './sets';
+import { ARMOR_SERIES, SET_PIECE_SLOTS } from './sets';
 
 export const INTERACTION_RANGE = 3;
 export const CLIENT_INTERACTION_RANGE = 2.5;
@@ -62,7 +62,7 @@ export function chestRewards(kind: ChestKind, random: () => number): ChestReward
     if (random() < Math.min(1, setRolls)) {
       const set = random() < 0.5 ? 'garrison' : 'windstalker';
       const slot = SET_PIECE_SLOTS[Math.floor(random() * SET_PIECE_SLOTS.length)]!;
-      rewards.push({ item: EQUIPMENT_SETS[set].items[slot], count: 1 });
+      rewards.push({ item: ARMOR_SERIES[set].items[slot], count: 1 });
     }
     setRolls -= 1;
   }

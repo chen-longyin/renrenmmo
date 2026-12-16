@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { DROP_LIFETIME_MS, totalXpForLevel, isCharacterClass, CLASS_SETS, EQUIPMENT_SETS } from '@mmo/shared';
+import { DROP_LIFETIME_MS, totalXpForLevel, isCharacterClass, CLASS_SERIES, ARMOR_SERIES } from '@mmo/shared';
 import { Pool } from 'pg';
 import { connectRedis, KEY_PREFIX } from '../src/redis';
 import { loadConfig } from '../src/config';
@@ -135,7 +135,7 @@ async function stage(count: number, seconds: number, scenario: string): Promise<
               if (!isCharacterClass(m.role)) throw Error('测试职业无效');
               const mainHand = m.role === 'archer' ? rangerWeapons[archerIndex++ % rangerWeapons.length]!
                 : { adventurer: 'blade_7', mage: 'mage_staff_7', knight: 'knight_blade_7' }[m.role];
-              const gear = { ...EQUIPMENT_SETS[CLASS_SETS[m.role][5]].items, mainHand,
+              const gear = { ...ARMOR_SERIES[CLASS_SERIES[m.role][5]].items, mainHand,
                 ...(m.role === 'knight' && { offHand: 'shield_5' }) };
               await db!.query(
                 `UPDATE dev.characters c SET xp=$2,items=$3::jsonb,equipment=$4::jsonb,weapon=$5 FROM dev.accounts a

@@ -55,8 +55,8 @@ export const MERIT_OFFERS: MeritOffer[] = [
 const MERIT_GEAR_PRICES: Readonly<Record<number, number>> = { 5: 15, 10: 25, 15: 35, 20: 50, 25: 60, 30: 75 };
 for (const item of ITEM_IDS) {
   const d = ITEMS[item];
-  // 套装件主要靠掉落，不能用功勋直接换齐，避免跳过阶级成长。
-  if (d.set || d.quality === 'legendary') continue;
+  // 职业散件独立掉落，军装由战团导师制作，拾荒者走下方的单独报价。
+  if (d.set || d.series || d.quality === 'legendary') continue;
   const cost = d.weapon || d.slot === 'offHand' ? MERIT_GEAR_PRICES[d.requiredLevel ?? 1] :
     d.material && d.tier === 2 ? 30 : undefined;
   if (cost) MERIT_OFFERS.push({ id: item, cost, items: [{ item, count: 1 }] });
@@ -65,9 +65,9 @@ for (const item of ITEM_IDS) {
 for (const item of SCAVENGER_ITEMS) MERIT_OFFERS.push({ id: item, cost: 70, items: [{ item, count: 1 }] });
 MERIT_OFFERS.sort((a, b) => a.cost - b.cost);
 
-export function exchangeMerit(bag: Bag, merit: number, id: string, classId: CharacterClass = 'adventurer', level = 1): { bag: Bag; merit: number; offer: MeritOffer } | null {
+export function exchangeMerit(bag: Bag, merit: number, id: string, classId: CharacterClass = 'adventurer', level = 1, rank?: number): { bag: Bag; merit: number; offer: MeritOffer } | null {
   const offer = MERIT_OFFERS.find(o => o.id === id);
-  if (!offer || merit < offer.cost || offer.items.some(({ item }) => ITEMS[item].slot && !canEquip(classId, level, item))) return null;
+  if (!offer || merit < offer.cost || offer.items.some(({ item }) => ITEMS[item].slot && !canEquip(classId, level, item, rank))) return null;
   const next = copyBag(bag);
   for (const { item, count } of offer.items) if (putInBag(next, item, count) !== count) return null;
   return { bag: next, merit: merit - offer.cost, offer };

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { Object3D } from 'three';
-import { AVATAR_BODY_SCALES, AVATAR_MODELS, BODY_TYPES, CHARACTER_CLASSES, CLASS_NAMES, CLASS_SETS,
+import { AVATAR_BODY_SCALES, AVATAR_MODELS, BODY_TYPES, CHARACTER_CLASSES, CLASS_NAMES, CLASS_SETS, CLASS_SERIES, ARMOR_SERIES, MILITARY_RANKS, MILITARY_STYLES,
   EQUIPMENT_SETS, ITEMS, ITEM_IDS, STARTING_ITEMS, canEquipClass, isTwoHanded } from '../../packages/shared/src/index';
 import { itemLook } from '../../packages/client/src/drops';
 import { itemModelRef, wornModelRef, equipmentTint } from '../../packages/client/src/equipmentModels';
@@ -45,9 +45,13 @@ const bodies = AVATAR_MODELS.flatMap(sex => BODY_TYPES.map(type => {
 }));
 const classes = CHARACTER_CLASSES.map(id => ({
   id, name: CLASS_NAMES[id], start: STARTING_ITEMS[id],
-  sets: CLASS_SETS[id].map(key => {
-    const { name, items } = EQUIPMENT_SETS[key];
+  series: CLASS_SERIES[id].map(key => {
+    const { name, items } = ARMOR_SERIES[key];
     return { id: key, name, items };
+  }),
+  sets: CLASS_SETS[id].map(key => {
+    const { name, items, requiredRank, requiredLevel, tier } = EQUIPMENT_SETS[key];
+    return { id: key, name, items, tier, requiredLevel, requiredRank, rank: MILITARY_RANKS[requiredRank].name };
   }),
 }));
 const items = ITEM_IDS.filter(id => ITEMS[id].slot).map(id => {
@@ -56,7 +60,10 @@ const items = ITEM_IDS.filter(id => ITEMS[id].slot).map(id => {
   const sprite = equipmentIcon(id);
   if (sprite) include('ui/' + sprite.file);
   else if (id !== 'sword') throw Error('缺少装备图标 ' + id);
-  const common = { id, name, slot, tier, quality, requiredLevel, set, material, icon: sprite ?? { file:'sword.webp' },
+  const suit = set && EQUIPMENT_SETS[set];
+  const common = { id, name, slot, tier, quality, requiredLevel, set, series: def.series, material,
+    ...(suit && { requiredRank: suit.requiredRank, rank: MILITARY_RANKS[suit.requiredRank].name,
+      ...(suit.tier && { style: MILITARY_STYLES[suit.tier - 1]!.name }) }), icon: sprite ?? { file:'sword.webp' },
     classes: CHARACTER_CLASSES.filter(role => canEquipClass(role, id)) };
   if (material) {
     const worn = Object.fromEntries(AVATAR_MODELS.map(sex => {
@@ -78,5 +85,7 @@ const items = ITEM_IDS.filter(id => ITEMS[id].slot).map(id => {
     scales: bodies.map(body => handScale(id, body.scale)), motion: style && transform(mount) };
 });
 publish('sword.webp', icon);
-publish('manifest.json', Buffer.from(JSON.stringify({version:1, classes, bodies, items, files}, null, 2) + '\n'));
+const steel = { id: 'military_steel', name: ITEMS.military_steel.name, tint: itemLook('military_steel').tint,
+  file: include('models/' + itemModelRef('military_steel').file), icon: include('ui/advanced-items.webp') };
+publish('manifest.json', Buffer.from(JSON.stringify({version:2, classes, bodies, items, steel, files}, null, 2) + '\n'));
 console.log(check ? '已核对' : '已导出', classes.length, '个职业、', items.length, '件装备、', bodies.length, '种体型、', Object.keys(files).length, '份资源');

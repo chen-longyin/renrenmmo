@@ -406,8 +406,10 @@ export class Game {
       (x,z) => this.requestMove(x,z), () => this.clearTarget(true, 'stop'), () => {
         this.headingToShop = null; this.headingToWarehouse = null; this.quest?.interrupt(); this.interactions.close();
       });
-    this.military = new MilitaryPanel(hud, msg => net.send(msg), () => this.relics.mentor('supply'));
-    this.relics.onSupply = () => { this.military.setNear(true); this.military.show('supply'); };
+    this.military = new MilitaryPanel(hud, msg => net.send(msg), page => this.relics.mentor(page), preview => {
+      if (this.selfName && this.selfAppearance) preview.show(this.selfName, this.selfAppearance, this.assets, this.itemAssets, this.selfClass);
+    });
+    this.relics.onSupply = (page = 'supply') => { this.military.setNear(true); this.military.show(page); };
     hud.onMilitary = () => this.military.show('career');
     this.interactions.onRelicBagReady = () => {
       if (this.relics.carriedUntil) this.showCarrier(this.selfId,this.relics.carriedUntil);
@@ -589,15 +591,22 @@ export class Game {
       case 'warehouseState': this.relics.panel.warehouse(msg.bank); break;
       case 'merit':
         this.relics.panel.merit(msg.balance, msg.earned);
+        this.military.setMerit(msg.balance);
         this.hud.setOwnHonor([honorTitle(msg.earned), '功勋 ' + msg.balance].filter(Boolean).join(' · '));
         break;
       case 'militaryStatus': {
+        this.hud.setRank(msg.status.rank);
+        this.relics.panel.levelChanged();
         this.military.update(msg.status, msg.notice);
         if (msg.notice && !this.military.open) this.interactions.notify(msg.notice);
         const target = this.remotes.get(this.selectedId);
         if (target) this.targetHonor(target);
         break;
       }
+      case 'militaryCraftResult':
+        this.military.crafted(msg);
+        if (!this.military.open) this.interactions.notify(msg.text);
+        break;
       case 'militaryError':
         this.military.error(msg.text);
         if (!this.military.open) this.interactions.notify(msg.text);
@@ -807,6 +816,7 @@ export class Game {
         this.interactions.progression(msg.level);
         this.selfMaxHp = playerMaxHp(msg.level, this.selfClass);
         this.hud.setProgression(msg.level, msg.xp);
+        this.military.setPlayer(this.selfClass, msg.level);
         if (changed) {
           this.relics.panel.levelChanged();
           const target = this.remotes.get(this.selectedId);
@@ -1048,6 +1058,7 @@ export class Game {
       this.selfMaxHp = info.maxHp;
       this.selfFaction = info.faction;
       this.selfClass = info.classId ?? 'adventurer';
+      this.military.setPlayer(this.selfClass, info.level ?? this.hud.characterLevel);
       if (info.appearance) this.selfAppearance = { ...info.appearance };
       this.resetKeyboardState();
       this.local.place(info.x, info.z);
@@ -1503,6 +1514,7 @@ export class Game {
     this.inventory = items;
     this.equipment = gear;
     this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances);
+    this.military.setInventory(bag, gear);
     if (lostInPvp) {
       this.lostInPvp = true;
       return;

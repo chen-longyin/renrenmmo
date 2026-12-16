@@ -1,5 +1,5 @@
 import {
-  ITEMS, MERIT_OFFERS, XP_SCALE, duplicateSetChance, equipmentDrop, rollMageWeaponDrop,
+  MILITARY_GRADES, MILITARY_RANKS, STEEL_DROPS, SET_PIECE_SLOTS, ITEMS, MERIT_OFFERS, XP_SCALE, duplicateSeriesChance, equipmentDrop, rollMageWeaponDrop,
 } from '@mmo/shared';
 import type { CharacterClass, ItemId } from '@mmo/shared';
 import { encounter, expectedCost, regularDps, routeEconomy, simulate } from './growthModel';
@@ -30,7 +30,7 @@ console.table([
 console.log('标准路线实际计入经验', Object.fromEntries(Object.entries(base.xp).map(([k, v]) => [k, v / XP_SCALE])));
 
 const routes: Route[] = ['blade', 'knight_blade', 'pistol', 'mage_pistol', 'mage_staff', 'bow'];
-console.log('整套对照，假定达到等级即换齐，脱战恢复与赶路并行。');
+console.log('职业散件对照，假定达到等级即换齐，脱战恢复与赶路并行。');
 const costs = (route: Route, budget?: number) => {
   const r = routeEconomy(route, budget);
   return { ...summary(budget ? route + ' 每战最多 1 徽记' : route, r.run), 消耗徽记: r.sigils, 消耗药水: r.potions,
@@ -62,9 +62,9 @@ function drops(classId: CharacterClass) {
     for (const level of base.kills) {
       const item = equipmentDrop(level, random, random, classId);
       if (item) {
-        if (ITEMS[item].set) rolled++;
-        if (!owned.has(item) || random() < duplicateSetChance(item)) {
-          if (ITEMS[item].set) kept++;
+        if (ITEMS[item].series) rolled++;
+        if (!owned.has(item) || random() < duplicateSeriesChance(item)) {
+          if (ITEMS[item].series) kept++;
           owned.add(item);
         }
       }
@@ -79,10 +79,22 @@ function drops(classId: CharacterClass) {
       else missing += offer.cost;
     }
   }
-  return { 职业: classId, 套装原判定: rolled / runs, 实际保留: kept / runs,
+  return { 职业: classId, 散件原判定: rolled / runs, 实际保留: kept / runs,
     自然获得指定主手档数: main / runs, 补齐功勋: missing / runs };
 }
 console.log('固定种子，100 次单人路线，保留首件，指定主手为二至七阶剑或法杖，未计宝箱和首领装备。');
 console.table([drops('adventurer'), drops('knight'), drops('mage'), drops('archer')]);
-console.log('逐件换装，每职业路线 100 次。五阶、六阶为达到 25、30 级时集齐的次数，缺套占比为 20 级起未穿齐当阶套装的战斗百分比。');
+console.log('逐件换装，每职业路线 100 次。五阶、六阶为达到 25、30 级时集齐的次数，缺件占比为 20 级起未穿齐当阶职业散件的战斗百分比。');
 console.table(routes.map(route => fieldSummary(route)));
+
+console.log('军装五件直接制作总价，升阶只补差价。护甲按战士、骑士、法师、游侠排列，未计职业和套装加成。');
+const pieces = SET_PIECE_SLOTS.length;
+console.table(MILITARY_GRADES.map(g => ({
+  军衔: MILITARY_RANKS[g.rank].name, 等级: g.level, 钢锭: pieces * g.steel,
+  功勋: pieces * g.merit, 金币: pieces * g.gold, 护甲: g.armor.join(' / '),
+})));
+console.log('标准路线各等级段的军用钢锭期望产出，按全部拾取计算。');
+console.table(STEEL_DROPS.map(({ min, max, chance, count }) => {
+  const kills = base.kills.filter(level => level >= min && level <= max).length;
+  return { 等级段: min + '–' + max, 击杀: kills, 命中率: chance, 每堆: count, 预期钢锭: +(kills * chance * count).toFixed(2) };
+}));

@@ -1,4 +1,5 @@
-import { canEquip, canEquipClass, bagRoom, bagTotals, ITEMS, matchesEquipped, prepareEquipFromBag, sellProblem } from '@mmo/shared';
+import { rankRequirement } from './militaryBadge';
+import { meetsRank, canEquip, canEquipClass, bagRoom, bagTotals, ITEMS, matchesEquipped, prepareEquipFromBag, sellProblem } from '@mmo/shared';
 import type { CharacterClass, AffixMap, Bag, EnhanceMap, Equipment, EquipSlot, ItemId } from '@mmo/shared';
 
 export type BagActionId = 'detail' | 'equip' | 'use' | 'sell' | 'move' | 'unequip' | 'discard' | 'shortcut';
@@ -16,6 +17,7 @@ function action(id: BagActionId, label: string, enabled = true, reason?: string)
 export function itemContextActions(options: {
   classId?: CharacterClass;
   level?: number;
+  rank?: number;
   bag: Bag;
   gear: Equipment;
   item: ItemId;
@@ -33,14 +35,15 @@ export function itemContextActions(options: {
   const actions: BagAction[] = [];
   if (def.slot) {
     const classId = options.classId ?? 'adventurer';
-    const allowed = canEquip(classId, options.level ?? 1, item);
+    const allowed = canEquip(classId, options.level ?? 1, item, options.rank);
     const index = options.index ?? bag.slots.findIndex(stack => stack?.item === item);
     const candidate = bag.slots[index];
     const enhances = options.enhances ?? {};
     const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate);
     const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances);
     actions.push(action('equip', '穿戴', alive && allowed && !same && room,
-      !canEquipClass(classId, item) ? '当前职业不可穿戴' : !allowed ? `需要 ${def.requiredLevel} 级` :
+      !canEquipClass(classId, item) ? '当前职业不可穿戴' :
+      !meetsRank(item, options.rank) ? rankRequirement(item, options.rank) : !allowed ? `需要 ${def.requiredLevel} 级` :
       !alive ? '倒地时不能换装' : same ? '已装备同款' : '背包空间不足，无法收回互斥装备'));
   } else if (def.usable) {
     actions.push(action('use', '使用', alive && canUse, !alive ? '倒地时不能使用' : canUseReason ?? '当前无法使用'));

@@ -1,4 +1,4 @@
-import { CLASS_NAMES, ITEMS, isTwoHanded, attackDamage, attackProfile, canEquipClass, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
+import { MILITARY_STYLES, MILITARY_STEEL_FILTER, CLASS_NAMES, ITEMS, isTwoHanded, attackDamage, attackProfile, canEquipClass, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
 import type { CharacterClass, Faction, ItemId } from '@mmo/shared';
 import { equipmentIcon } from './equipmentIcons';
 import { weaponEnchantment } from './enchantments';
@@ -51,6 +51,14 @@ const ADVANCED_ITEM_ICONS: readonly ItemId[] = [
 export function itemIcon(item: ItemId): HTMLElement {
   const icon = document.createElement('span');
   icon.className = `item-icon ${item}`;
+  const def = ITEMS[item];
+  if (def.set && def.set !== 'scavenger') {
+    const style = MILITARY_STYLES[def.tier - 1]!;
+    icon.style.setProperty('--uniform-base', '#' + style.base.toString(16).padStart(6, '0'));
+    icon.style.setProperty('--uniform-trim', '#' + style.trim.toString(16).padStart(6, '0'));
+    icon.style.setProperty('--uniform-filter', style.iconFilter);
+    icon.classList.add('uniform-art');
+  }
   const sprite = equipmentIcon(item);
   if (ITEMS[item].quality === 'legendary') icon.classList.add('legendary-art');
   if (sprite && sprite.index === undefined) {
@@ -72,10 +80,11 @@ export function itemIcon(item: ItemId): HTMLElement {
     const art = document.createElement('span'); art.className = 'mage-item-art';
     art.style.backgroundPosition = item === 'mana_potion' ? '0 0' : '100% 0'; icon.append(art); return icon;
   }
-  const advanced = ADVANCED_ITEM_ICONS.indexOf(item);
+  const advanced = ADVANCED_ITEM_ICONS.indexOf(item === 'military_steel' ? 'refined_iron' : item);
   if (advanced >= 0) {
     const art = document.createElement('span');
     art.className = 'advanced-item-art';
+    if (item === 'military_steel') art.style.filter = MILITARY_STEEL_FILTER;
     art.style.backgroundPosition = `${advanced * 100 / 7}% 0`;
     icon.append(art);
     return icon;

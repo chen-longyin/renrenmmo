@@ -90,7 +90,7 @@ describe('七桥之声', () => {
   it('金币入袋只触发一段原版双响，首次同步、重复确认和取仓不响', () => {
     const game: Game = Object.create(Game.prototype);
     const play = vi.fn();
-    Object.assign(game, { sound: { play }, hud: { setInventory: vi.fn() } });
+    Object.assign(game, { sound: { play }, hud: { setInventory: vi.fn() }, military: { setInventory: vi.fn() } });
     game['onInventory'](readBag({ gold: 4 }), {});
     game['onInventory'](readBag({ gold: 9 }), {}, false, false, undefined, {}, {}, { item: 'gold', amount: 5 });
     expect(play).not.toHaveBeenCalled();

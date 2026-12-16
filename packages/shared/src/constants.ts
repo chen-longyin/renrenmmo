@@ -1,9 +1,9 @@
 import { monsterPopulation } from './monsters';
 
 /** 面向玩家显示的游戏版本，与 README 和 docs/RELEASE_NOTES.md 的最新版本同步。 */
-export const GAME_VERSION = '1.3.0';
+export const GAME_VERSION = '1.4.0';
 /** 入场协议单独版本化，更新战斗消息不能重置以地图版本为键的宝箱。 */
-export const GAME_PROTOCOL_VERSION = 42;
+export const GAME_PROTOCOL_VERSION = 43;
 
 // ---- 铁匠强化 ----
 export const ENHANCE_MAX = 10;
@@ -131,24 +131,7 @@ export const REGEN_DELAY_MS = 6000;
 /** 回血速度（点/秒）。 */
 export const REGEN_PER_SECOND = 4;
 
-// ---- 套装 ----
-/** 套装件最多一条随机词条，通用装备仍是最多两条。 */
-export const SET_MAX_AFFIXES = 1;
-/** 拓荒者 5 件：脱战 5 秒后的下一次普攻强化，内置冷却。 */
-export const SET_AMBUSH_COOLDOWN_MS = 12_000;
-export const SET_AMBUSH_OUT_OF_COMBAT_MS = 5_000;
-export const SET_AMBUSH_DAMAGE_MULTIPLIER = 1.25;
-/** 守备军 5 件：自动格挡。 */
-export const SET_BLOCK_COOLDOWN_MS = 30_000;
-export const SET_BLOCK_PVP_COOLDOWN_MS = 45_000;
-export const SET_BLOCK_DAMAGE_MULTIPLIER = 0.5;
-export const SET_BLOCK_PVP_DAMAGE_MULTIPLIER = 0.65;
-/** 猎风者 5 件：暴击追加斩击。 */
-export const SET_WIND_EXTRA_COOLDOWN_MS = 1_500;
-export const SET_WIND_EXTRA_PVP_COOLDOWN_MS = 2_000;
-export const SET_WIND_EXTRA_CHANCE = 0.3;
-export const SET_WIND_EXTRA_PVP_CHANCE = 0.35;
-export const SET_WIND_EXTRA_DAMAGE_MULTIPLIER = 0.5;
+// ---- 军装效果，沿用原四至六阶的技能参数 ----
 /** 破军者 5 件：碎甲连锁。 */
 export const SET_BREAKER_SPREAD_COOLDOWN_MS = 6_000;
 export const SET_BREAKER_SPREAD_CHANCE = 0.25;
@@ -169,25 +152,6 @@ export const SET_DRAGON_BLOOD_COOLDOWN_MS = 60_000;
 export const SET_DRAGON_BLOOD_LIFESTEAL = 0.08;
 export const SET_DRAGON_BLOOD_THORNS_MULTIPLIER = 2;
 export const SET_DRAGON_BLOOD_INTERVAL_MULTIPLIER = 0.9;
-/** 初星 5 件：脱战首法。 */
-export const SET_FIRST_STAR_OUT_OF_COMBAT_MS = 5_000;
-export const SET_FIRST_STAR_COOLDOWN_MS = 12_000;
-export const SET_FIRST_STAR_DAMAGE_MULTIPLIER = 0.25;
-export const SET_FIRST_STAR_MANA = 10;
-/** 霜语 4/5 件：寒霜回蓝与霜环。 */
-export const SET_FROST_SLOW_BONUS_MS = 1_000;
-export const SET_FROST_MANA = 8;
-export const SET_FROST_RING_COOLDOWN_MS = 8_000;
-export const SET_FROST_RING_RADIUS = 3;
-export const SET_FROST_RING_TARGETS = 3;
-export const SET_FROST_RING_MS = 1_500;
-export const SET_FROST_RING_PVP_MS = 1_000;
-/** 流萤 5 件：法术暴击回响。 */
-export const SET_SPELL_ECHO_CHANCE = 0.3;
-export const SET_SPELL_ECHO_PVP_CHANCE = 0.25;
-export const SET_SPELL_ECHO_COOLDOWN_MS = 1_500;
-export const SET_SPELL_ECHO_PVP_COOLDOWN_MS = 2_000;
-export const SET_SPELL_ECHO_DAMAGE_MULTIPLIER = 0.4;
 /** 裂界 5 件：爆破命中多人后的回响。 */
 export const SET_RIFT_ECHO_MIN_TARGETS = 2;
 export const SET_RIFT_ECHO_DAMAGE_MULTIPLIER = 0.25;
