@@ -25,6 +25,7 @@ import type { DuelRequest } from '@mmo/shared';
 import type { CameraRig } from './camera';
 import type { GameMenu } from './gameMenu';
 import { setPortraitImage } from './portraits';
+import { type OwnRank, setOwnRank } from './militaryBadge';
 import type { GameSettings } from './settings';
 import { ItemTooltip } from './itemTooltip';
 import { Minimap } from './minimap';
@@ -70,7 +71,7 @@ class UnitFrame {
   private hp = -1;
   private maxHp = -1;
 
-  constructor(kind: 'player' | 'target', label: string) {
+  constructor(kind: 'player' | 'target', label: string, rank?: HTMLElement) {
     this.element.className = `unit-frame unit-${kind}`;
     this.element.setAttribute('aria-label', label);
     this.portrait.className = 'unit-portrait';
@@ -83,7 +84,14 @@ class UnitFrame {
     this.fill.className = 'unit-health-fill';
     this.bar.append(this.fill, this.value);
     this.details.append(this.name, this.bar);
-    this.element.append(this.portrait, this.details);
+    if (rank) {
+      const identity = document.createElement('div');
+      identity.className = 'unit-identity';
+      identity.append(this.portrait, rank);
+      this.element.append(identity, this.details);
+    } else {
+      this.element.append(this.portrait, this.details);
+    }
   }
 
   setHp(hp: number, maxHp: number): void {
@@ -102,11 +110,15 @@ class UnitFrame {
 /** 状态框、动作栏、小地图和窗口；输入仍由 Game 处理。 */
 export class Hud {
   private classId: CharacterClass = 'adventurer';
-  militaryRank?: number;
-  setRank(rank?: number): void {
-    this.militaryRank = rank;
+  private readonly rankLabel = uiText('own-rank', '');
+  private rank: OwnRank = null;
+  get militaryRank(): number | undefined { return this.rank ?? undefined; }
+  setRank(rank: OwnRank): void {
+    if (this.rank === rank) return;
+    this.rank = rank;
+    setOwnRank(this.rankLabel, rank);
     this.bag.setRank(rank);
-    this.itemTooltip.setRank(rank);
+    this.itemTooltip.setRank(this.militaryRank);
   }
 
   get characterLevel(): number { return this.level; }
@@ -121,7 +133,7 @@ export class Hud {
   private readonly castText = uiText('mage-cast-text', '');
   onCancelCast: (() => void) | null = null;
   setMana(mana: number, max: number): void {
-    this.mana = mana; this.maxMana = max; this.manaBar.hidden = max <= 0; this.player.element.classList.toggle('mage-unit', max > 0);
+    this.mana = mana; this.maxMana = max; this.manaBar.hidden = max <= 0;
     this.manaFill.style.width = `${max ? mana / max * 100 : 0}%`;
     this.manaFill.style.backgroundColor = this.classId === 'archer' ? '#57b688' : '';
     this.manaText.textContent = `${this.classId === 'archer' ? '专注' : '法力'} ${Number(mana.toFixed(2))} / ${max}`;
@@ -162,7 +174,7 @@ export class Hud {
   onPanelVisibility: ((open: boolean) => void) | null = null;
   onEditAppearance: (() => void) | null = null;
   onBeforePanelOpen: (() => void) | null = null;
-  private readonly player = new UnitFrame('player', '角色状态');
+  private readonly player = new UnitFrame('player', '角色状态', this.rankLabel);
   private readonly target = new UnitFrame('target', '当前目标');
   private readonly targetMenu: TargetMenu;
   private selfName = '';
@@ -284,9 +296,9 @@ export class Hud {
     this.boss.className = 'boss-status';
     this.boss.hidden = true;
     this.boss.append(this.bossName, this.bossText);
-    // 仇恨条和法力条会改变头像区大小，给首领栏留出实际占用的空间。
+    // 军衔、法力条和目标信息会改变头像区大小，首领和单挑提示都按实际高度避让。
     new ResizeObserver(([entry]) => {
-      this.boss.style.setProperty('--unit-frames-height', `${entry.contentRect.height}px`);
+      el.style.setProperty('--unit-frames-height', `${entry.contentRect.height}px`);
       this.boss.style.setProperty('--unit-frames-width', `${entry.contentRect.width}px`);
     }).observe(frames);
 
@@ -492,7 +504,7 @@ export class Hud {
     // 下一次登录的等级可能先于本人入场到达，不能用来校验本次的绑定。
     this.mouseSkills.clearCharacter();
     this.classId = 'adventurer';
-    this.setRank();
+    this.setRank(null);
     this.spellReadyAt = 0;
     this.setCast(null);
     this.setMana(0, 0);

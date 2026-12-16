@@ -30,9 +30,13 @@ it('目标栏在未授衔、首次授衔和等级差变化时更新预计军功�
   expect(setTargetHonor).toHaveBeenLastCalledWith('未授衔 · 护村勇士');
   game.handleMessage({ t: 'level', id: 2, level: 2, maxHp: 100 });
   expect(setTargetHonor).toHaveBeenLastCalledWith('未授衔 · 预计 +10 军功 · 护村勇士');
+  game.handleMessage({ t: 'militaryStatus', status: { ...status, rank: undefined, total: 0 } });
+  expect(game['hud'].setRank).toHaveBeenLastCalledWith(undefined);
   game.handleMessage({ t: 'militaryStatus', status });
+  expect(game['hud'].setRank).toHaveBeenLastCalledWith(0);
   expect(setTargetHonor).toHaveBeenLastCalledWith('未授衔 · 预计 +8 军功 · 护村勇士');
   game.handleMessage({ t: 'militaryBadge', id: 2, badge: { rank: 0 } });
+  expect(game['hud'].setRank).toHaveBeenCalledTimes(2);
   expect(setTargetHonor).toHaveBeenLastCalledWith('列兵 · 预计 +10 军功 · 护村勇士');
   target.faction = 'stonewatch';
   refresh();

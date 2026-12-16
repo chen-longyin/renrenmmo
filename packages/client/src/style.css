@@ -213,6 +213,7 @@ button, input, select, summary {
   --firearm-offset: 8px;
   --hud-gap: 19px;
   --hud-top: max(var(--hud-gap), env(safe-area-inset-top));
+  --below-units: calc(var(--hud-top) + var(--unit-frames-height, 91px) * var(--hud-scale) + 8px);
   --hud-left: max(var(--hud-gap), env(safe-area-inset-left));
   --hud-right: max(var(--hud-gap), env(safe-area-inset-right));
   --hud-bottom: max(var(--hud-gap), env(safe-area-inset-bottom));
@@ -288,6 +289,22 @@ button, input, select, summary {
 
 .unit-target .unit-portrait {
   background: radial-gradient(circle at 55% 24%, #6b4b3e, #301e1b 67%, #180f0d);
+}
+
+.own-rank { color: #f8d597; font-weight: 700; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.own-rank.unranked { color: #c0c5c2; }
+.own-rank:empty { display: none; }
+.unit-identity { display: grid; justify-items: center; }
+.unit-identity .own-rank {
+  position: relative; width: 100%; margin-top: 4px;
+  font-size: 12px; line-height: 14px; text-align: center;
+}
+.unit-identity .rank-emblem {
+  position: absolute; right: -3px; bottom: calc(100% + 2px); width: 21px; height: 24px;
+}
+@media (max-width: 690px), (orientation: landscape) and (max-height: 520px) {
+  .unit-identity .own-rank { font-size: 11px; line-height: 13px; }
+  .unit-identity .rank-emblem { width: 17px; height: 19px; }
 }
 
 .unit-portrait::before {
@@ -459,8 +476,7 @@ button, input, select, summary {
 .unit-xp {
   position: relative;
   grid-column: 1 / -1;
-  height: 8px;
-  margin-top: -2px;
+  height: 12px;
   border: 1px solid #15130f;
   background: #251d2d;
   box-shadow: 0 0 0 1px #655270;
@@ -468,7 +484,7 @@ button, input, select, summary {
 }
 .unit-xp-fill { display: block; height: 100%; background: linear-gradient(90deg, #5d3b88, #b77de1); }
 .unit-xp-value {
-  position: absolute; right: 0; bottom: 7px; color: #dec7f2; font-size: 10px; line-height: 1;
+  position: absolute; inset: 0; padding-right: 2px; text-align: right; color: #dec7f2; font-size: 9px; line-height: 10px;
   text-shadow: 0 1px 2px #000;
 }
 
@@ -495,8 +511,6 @@ button, input, select, summary {
   .unit-name { font-size: 15px; }
   .unit-health { height: 18px; }
   .unit-health-value { font-size: 11px; line-height: 16px; }
-  .unit-xp { height: 7px; }
-  .unit-xp-value { right: 0; bottom: 6px; font-size: 9px; }
   .hud-gold { font-size: 11px; }
   .hud-gold .item-icon { width: 13px; height: 13px; }
 }
@@ -824,7 +838,6 @@ button, input, select, summary {
 }
 
 .boss-status {
-  --below-units: calc(var(--hud-top) + var(--unit-frames-height, 91px) * var(--hud-scale) + 8px);
   --boss-width: min(360px, calc(100vw - 180px));
   position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; z-index: 3;
   display: grid; justify-items: center; min-width: var(--boss-width); padding: 5px 16px;
@@ -1524,7 +1537,6 @@ button.bag-cell { cursor: pointer; }
   .unit-name { font-size: 13px; }
   .unit-health { height: 16px; }
   .unit-health-value { font-size: 11px; line-height: 14px; }
-  .unit-xp { height: 7px; }
   .hud-gold { font-size: 11px; }
   .hud-gold .item-icon { width: 13px; height: 13px; }
   .minimap { padding: 6px; }
@@ -1595,7 +1607,6 @@ button.bag-cell { cursor: pointer; }
   .unit-portrait { width: 39px; height: 39px; }
   .unit-health { height: 16px; }
   .unit-health-value { font-size: 11px; line-height: 14px; }
-  .unit-xp { height: 7px; }
   .hud-gold { font-size: 11px; }
   .hud-gold .item-icon { width: 13px; height: 13px; }
   .hud-bottom { grid-template: 'chat dock' auto 'stats dock' auto / minmax(0, 1fr) auto; column-gap: 8px; }
@@ -1690,9 +1701,14 @@ button.bag-cell { cursor: pointer; }
   border-bottom: 1px solid #776344; background: linear-gradient(105deg,#2a3931,#202a24 70%,#2c3229); color: #f0d9a7;
 }
 .armory-name, .pack-header h3 { margin: 0; font: bold 19px var(--font-display); text-shadow: 0 1px 2px #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.armory-name { max-width: 74%; }
-.armory-home, .armory-capacity { margin-left: auto; color: #c3be9b; font-size: 12px; }
-.armory-home { flex: none; }
+.armory-identity {
+  flex: none; display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: 2px 10px;
+}
+.armory-identity .own-rank:not(:empty) { display: inline-flex; align-items: center; justify-self: start; }
+.armory-identity .own-rank { font-size: 14px; }
+.armory-affiliation { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; align-items: center; }
+.armory-home, .armory-capacity { color: #c3be9b; font-size: 12px; }
+.armory-capacity { margin-left: auto; }
 .pack-tools { display: flex; gap: 5px; }
 .paperdoll {
   position: relative; isolation: isolate; flex: 1; min-height: 288px; overflow: hidden;
@@ -1930,7 +1946,8 @@ button.bag-cell { cursor: pointer; }
   .armory-character .gear-stat { grid-template-columns: auto auto; justify-content: center; column-gap: 2px; align-items: baseline; }
   .armory-character .stat-caption { grid-column: 1 / -1; }
   .armory-character .stat-number { font-size: 13px; }
-  .armory-identity { min-height: 23px; padding-block: 1px; }
+  .armory-identity { min-height: 0; row-gap: 0; padding-block: 1px; }
+  .armory-identity .own-rank { font-size: 12px; }
   .armory-name, .pack-header h3 { font-size: 15px; }
   .paperdoll { min-height: 184px; }
   .gear-socket { width: 44px; height: 44px; padding-bottom: 12px; }
@@ -1950,6 +1967,12 @@ button.bag-cell { cursor: pointer; }
   .pack-filters { padding: 3px 5px; }
   .pack-grid { overflow-y: auto; overscroll-behavior: contain; padding-inline: 5px; }
   .armory-detail { flex-shrink: 0; min-height: 46px; margin-top: 4px; padding: 1px 5px; }
+}
+@media (orientation: landscape) and (min-width: 768px) and (max-height: 520px) {
+  /* 人物信息占两行。未试穿时把属性名和数值并排，给套装摘要留出一行。 */
+  .armory-character .gear-stats:not(:has(.stat-up, .stat-down)) .stat-caption { grid-column: auto; }
+  .armory-character .gear-stats { padding-block: 1px; }
+  .armory-character .gear-sets { padding-block: 0; line-height: 15px; }
 }
 
 /* 买卖分别滚动，只有主指针精细且宽度足够时才并排，手机横屏仍用上下列表。 */
@@ -3232,7 +3255,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .quest-tracker { --quest-width: 128px; --quest-max-height: 114px; }
 }
 
-.armory-honor { color: #d3b279; font-size: .85em; }
+.armory-honor { color: #d3b279; font-size: 12px; }
 .game-panel.story-dialog.village-panel { width: min(46rem, calc(100vw - 24px)); max-height: min(86dvh, 44rem); gap: 8px; overflow: visible; }
 .village-panel .panel-header { flex: none; display: flex; justify-content: space-between; align-items: center; }
 .village-tabs, .village-transfer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -3283,7 +3306,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .target-duel-action { white-space: normal; line-height: 1.4; }
 .unit-target.duel-target .unit-name, .unit-target.duel-target .target-faction { color: #f3d38b; }
 .duel-status {
-  position: absolute; top: calc(var(--hud-top) + 92px * var(--hud-scale)); left: 50%; transform: translateX(-50%); z-index: 35;
+  position: absolute; top: var(--below-units); left: 50%; transform: translateX(-50%); z-index: 35;
   display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(440px, calc(100% - 24px));
   padding: 8px 12px; border: 1px solid #967848; border-radius: 4px;
   background: linear-gradient(145deg,#293129f5,#111711f5); color: #f0dfb7;
@@ -3291,6 +3314,24 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 .duel-status[hidden] { display: none; }
 #hud:has(.boss-status:not([hidden])) .duel-status { margin-top: 66px; }
+/* 单挑提示随对手名和反馈换行。背包占剩余空间，滚动时也不能进入提示所在行。 */
+#hud:has(.armory:not([hidden])):has(.duel-status:not([hidden])) {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+#hud:has(.armory:not([hidden])) .duel-status {
+  position: static; grid-area: 1 / 1; transform: none;
+  margin: max(4px, env(safe-area-inset-top)) auto 0;
+}
+#hud:has(.armory:not([hidden])):has(.duel-status:not([hidden])) .hud-panel-layer {
+  grid-area: 2 / 1; top: 4px; container-type: size;
+}
+/* 选中物品或等待回执时保留操作区，让中间的装备和行囊在剩余空间内滚动。 */
+#hud:has(.duel-status:not([hidden])) .armory:not(:has(.armory-placeholder)) {
+  display: flex; flex-direction: column; max-height: 100cqh;
+}
+#hud:has(.duel-status:not([hidden])) .armory-body { min-height: 0; overflow: auto; }
+#hud:has(.duel-status:not([hidden])) .armory :is(.panel-header, .armory-detail) { flex-shrink: 0; }
 .duel-status p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .duel-copy { min-width: 0; }
 .duel-feedback { color: #e6b28e; }
@@ -3319,11 +3360,8 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .duel-status { gap: 6px; padding: 6px 8px; font-size: 11px; }
   .duel-status button { padding: 4px 9px; }
 }
-@media (max-width: 690px) and (orientation: portrait) {
-  .duel-status { top: calc(var(--hud-top) + 137px * var(--hud-scale) + 8px); }
-}
 @media (pointer: coarse) and (orientation: landscape) {
-  .duel-status { top: calc(var(--hud-top) + 66px * var(--hud-scale) + 8px); max-width: min(340px, 42vw); }
+  .duel-status { max-width: min(340px, 42vw); }
   .duel-dialog { padding: 14px 20px; }
 }
 
@@ -3339,11 +3377,6 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .mage-item-art { width:100%; height:100%; display:block; background:url('/ui/mage-items.webp') no-repeat; background-size:200% 100%; }
 #hud.panel-open .mage-cast { visibility:hidden; }
 @media(pointer:coarse) { .mage-cast { height:calc(44px / var(--hud-scale)); } .mage-cast button { min-height:calc(44px / var(--hud-scale)); } }
-.mage-unit .unit-xp { height:12px; margin-top:0; }
-.mage-unit .unit-xp-value { inset:0; font-size:9px; line-height:10px; text-align:right; padding-right:2px; }
-@media (max-width:690px) and (orientation:portrait) {
-  #hud:has(.mage-unit) .duel-status { top:calc(var(--hud-top) + 163px * var(--hud-scale) + 8px); }
-}
 
 /* 左侧队伍栏：与头像同列，标题固定，两个页签各自保留滚动位置。 */
 .party-panel, .set-status {

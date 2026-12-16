@@ -3,14 +3,15 @@ import { EQUIPMENT_SETS, ITEMS, type ItemId, MILITARY_RANKS, MILITARY_TITLES, ty
 const ns = 'http://www.w3.org/2000/svg';
 const templates = new Map<number, SVGSVGElement>();
 
+/** null 表示尚未收到本人状态，undefined 表示已确认未授衔。列兵编号为 0。 */
+export type OwnRank = number | undefined | null;
+
 /** 徽章只随军衔变化。十六种图案共用模板，头顶、角色页和晋升表使用相同的标识。 */
-function emblem(rank: number): SVGSVGElement {
-  const def = MILITARY_RANKS[rank];
+function emblem(rank?: number): SVGSVGElement {
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 64 72');
   svg.classList.add('rank-emblem');
   svg.setAttribute('aria-hidden', 'true');
-  const metal = def.tier < 3 ? '#edb37e' : def.tier === 3 ? '#cee2de' : '#ffe19a';
   function path(d: string, fill: string, transform = '') {
     const p = document.createElementNS(ns, 'path');
     p.setAttribute('d', d);
@@ -18,14 +19,23 @@ function emblem(rank: number): SVGSVGElement {
     if (transform) p.setAttribute('transform', transform);
     svg.append(p);
   }
+  function shield(edge: string, field: string) {
+    path('M3 5 32 1 61 5V44L54 56 32 71 10 56 3 44Z', edge);
+    path('M6 8 32 4 58 8V43L51 54 32 67 13 54 6 43Z', field);
+    path('M32 4 58 8V43L51 54 32 67Z', '#0c111957');
+  }
+  if (rank === undefined) {
+    shield('#b7bebf', '#51595b');
+    return svg;
+  }
+  const def = MILITARY_RANKS[rank];
+  const metal = def.tier < 3 ? '#edb37e' : def.tier === 3 ? '#cee2de' : '#ffe19a';
   const star = (x: number, y: number, scale = 1) => {
     const pose = 'translate(' + x + ' ' + y + ') scale(' + scale + ')';
     path('M0 -10 2.8 -3 10 -3 4 2 6 9 0 5 -6 9 -4 2 -10 -3 -2.8 -3Z', metal, pose);
     path('M0 -10 0 0 -2.8 -3ZM0 0 10 -3 4 2ZM0 0 6 9 0 5ZM0 0 -6 9 -4 2Z', '#39230555', pose);
   };
-  path('M3 5 32 1 61 5V44L54 56 32 71 10 56 3 44Z', metal);
-  path('M6 8 32 4 58 8V43L51 54 32 67 13 54 6 43Z', def.tier === 7 ? '#181724' : def.tier >= 5 ? '#6c2621' : '#184339');
-  path('M32 4 58 8V43L51 54 32 67Z', '#0c111957');
+  shield(metal, def.tier === 7 ? '#181724' : def.tier >= 5 ? '#6c2621' : '#184339');
   if (def.tier === 1) {
     for (let i = 0; i <= rank; i++) path('M13 0H51V8H13Z', metal, 'translate(0 ' + (31 + i * 12 - rank * 6) + ')');
   } else if (def.tier === 2) {
@@ -65,6 +75,13 @@ export function rankRequirement(item: ItemId, rank?: number): string {
 export function rankEmblem(rank: number): SVGSVGElement {
   if (!templates.has(rank)) templates.set(rank, emblem(rank));
   return templates.get(rank)!.cloneNode(true) as SVGSVGElement;
+}
+
+export function setOwnRank(label: HTMLElement, rank: OwnRank): void {
+  label.classList.toggle('unranked', rank === undefined);
+  if (rank === null) label.replaceChildren();
+  else if (rank === undefined) label.replaceChildren(emblem(), '未授衔');
+  else label.replaceChildren(rankEmblem(rank), MILITARY_RANKS[rank].name);
 }
 
 export function rankLabel(badge: MilitaryBadge): HTMLSpanElement {

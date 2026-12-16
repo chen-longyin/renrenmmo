@@ -1,4 +1,4 @@
-import { rankEmblem, rankRequirement } from './militaryBadge';
+import { type OwnRank, rankEmblem, rankRequirement, setOwnRank } from './militaryBadge';
 import { canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
 import type { CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE } from './actionBindings';
@@ -77,6 +77,7 @@ export class BagPanel {
   onUnsocket?: (target: RuneTarget, rune: Affix) => void;
   private readonly preview = new CharacterPreview();
   private readonly name = uiText('armory-name', '');
+  private readonly rankLabel = uiText('own-rank', '');
   private readonly home = uiText('armory-home', '');
   private readonly wallet = uiText('armory-gold', '0');
   private readonly capacity = uiText('armory-capacity', '');
@@ -154,7 +155,9 @@ export class BagPanel {
     const body = block('armory-body');
     const character = block('armory-character');
     const identity = block('armory-identity');
-    identity.append(this.name, this.home, this.honor);
+    const affiliation = block('armory-affiliation');
+    affiliation.append(this.home, this.honor);
+    identity.append(this.name, this.rankLabel, affiliation);
     const stage = block('paperdoll');
     const compass = block('doll-compass');
     compass.ariaHidden = 'true';
@@ -310,9 +313,11 @@ export class BagPanel {
       this.preview.show(name, appearance, assets, items, this.classId);
     }
   }
-  setRank(rank?: number): void {
-    if (this.rank === rank) return;
-    this.rank = rank;
+  setRank(rank: OwnRank): void {
+    setOwnRank(this.rankLabel, rank);
+    const current = rank ?? undefined;
+    if (this.rank === current) return;
+    this.rank = current;
     if (this.open) { this.closeContextMenu(); this.render(); }
   }
 
@@ -791,7 +796,7 @@ export class BagPanel {
     const choice = this.choice,
       slot = this.slot;
     const id = choice?.item ?? (slot && this.gear[slot]);
-    const title = block('item-detail-name');
+    const title = block(id || slot ? 'item-detail-name' : 'item-detail-name armory-placeholder');
     const actions = block('armory-actions');
     if (!id) {
       title.append(
