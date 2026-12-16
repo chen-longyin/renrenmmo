@@ -394,7 +394,18 @@ Quaternius 的人物、基础动作、怪物、自然模型、三维道具和装
 
 ## 素材
 
-人人大陆的原始素材库是 `/root/workspace/renrenmmo-3dview/material-store`。选材以库内的中文分类和实际文件为准，同名模型用完整相对路径区分。根目录的 `.manifest.json` 记录原包文件到当前文件的映射。通用人物动作见 `动作/UAL1.glb`，双手持物和法师施法另见查看器项目 `renrenmmo-3dview` 下的 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/`。
+材质图鉴项目默认位于 `/root/workspace/renrenmmo-3dview/`。选材时查只读基础库，核对游戏效果时查图鉴扩展包。下表中的路径均相对图鉴项目根目录。
+
+| 目录 | 内容与用途 |
+| --- | --- |
+| `material-store/` | 只读原件，含通用动作 `动作/UAL1.glb`。同名模型按完整分类路径区分，通过 `.manifest.json` 的 `entries[].input` 和 `output` 追溯来源。 |
+| `material-store-extend/game-preview/` | 从游戏导入的职业模型、装配表 `equipment.json`、图标及角色、服装与地表贴图。 |
+| `material-store-extend/audio/` | 图鉴播放器使用的 `catalog.json` 和试听音轨。 |
+| `material-store-extend/thumbnails/` | 根据基础库模型的相对路径和 SHA-256 匹配的预览缩略图。 |
+| `generated/` | Git 维护的专用动作 `animations/TwoHandAxe/`、`animations/Staff/`，以及持盾数据 `shield-grips.json` 和横移数据 `side-steps.json`。 |
+| `.material-work/audio/release/` | 游戏的 `build-audio.mjs` 读取的音频成品和时间表。 |
+
+`MATERIAL_ROOT` 只指定基础库。扩展目录固定在图鉴项目根目录下，两库不能互相嵌套。扩展包的 `manifest.json` 记录基础库清单的版本、SHA-256 和各扩展文件的摘要。仅安装基础库时仍可浏览原件。更换基础库后，须配套更新扩展包才能恢复完整预览。
 
 素材库供离线选材和构建使用。游戏运行和部署无需启动查看器或复制整库。公开仓库包含基础动作，专用持械动作包在本机单独安装。开发中改动素材时，请遵守[素材同步与验收](#素材同步与验收)。
 
@@ -472,7 +483,7 @@ Quaternius 的人物、基础动作、怪物、自然模型、三维道具和装
 
 首次重建前，在游戏根目录运行 `npm --prefix tools/models install --no-package-lock`，在查看器根目录运行 `npm ci`。游戏运行和常规构建直接使用仓库内的地表资源，无需安装这两套制作工具。
 
-从游戏根目录开始执行下列命令。使用其他素材库位置时，给 `build-ground.mjs` 传入查看器根目录下的 `material-store` 路径。最后两行在查看器根目录执行，将参数替换为游戏仓库的绝对路径。
+从游戏根目录开始执行下列命令。使用其他素材库位置时，给 `build-ground.mjs` 传入查看器根目录下的 `material-store` 路径。图鉴会整组导入预览，首次导入前先按[四职业素材与专项验证](#四职业素材与专项验证)导出装备快照。最后两行在查看器根目录执行，将参数替换为游戏仓库的绝对路径。
 
 ```bash
 node tools/models/build-ground.mjs
@@ -493,7 +504,7 @@ npm run generate:preview -- /root/workspace/default --check
 
 | 改动 | 同步顺序 | 核对内容 |
 | --- | --- | --- |
-| 配乐、环境声与短音 | 按[七桥之声](docs/AUDIO.md)在素材库重建和试听，再从游戏执行 `node tools/models/build-audio.mjs` | 素材库 `python scripts/audio/verify.py` 验证时间、音量与接缝，游戏 `node tools/models/build-audio.mjs --check` 检查时间表、来源指纹与 MP3 |
+| 配乐、环境声与短音 | 按[七桥之声](docs/AUDIO.md#文件与制作)在素材库重建，从游戏执行 `node tools/models/build-audio.mjs`，再回图鉴用 `python scripts/audio/preview.py --game /游戏仓库绝对路径` 更新试听 | 素材库 `python scripts/audio/verify.py` 验证时间、音量与接缝，游戏 `node tools/models/build-audio.mjs --check` 检查时间表、来源指纹与 MP3 |
 | 人物、怪物、建筑、植被或道具 | 在素材库保留原件与改进版的制作规则，更新预览，再用[对应工具](#从素材库重建)重建游戏资源 | 按完整路径追溯来源，核对尺寸、朝向、骨骼和材质分区 |
 | 跑步节奏、横移与斜跑 | 在素材库维护 `src/lib/runGaits.json`、`src/lib/stridePose.ts` 和 `scripts/bake-gaits.mjs`，运行 `npm run generate:gaits`。在游戏运行 `node tools/models/build.mjs --complete --bodies-only` | 在素材库运行 `npm run generate:gaits -- --check`。比对两仓的步频表和斜跑姿势代码，游戏用 `footprints.test.ts` 检查六种体型四向跑步及左右偏转 45° 的落脚滑移 |
 | 双手斧锤或持杖施法动作 | 在查看器运行受影响的 `npm run generate:axe` 或 `npm run generate:staff`，改共用骨架时两者都运行。随后在游戏根目录运行 `node tools/models/build-combat.mjs` | 对照 `packages/client/combat-manifest.json`，用 `sourceSha256` 校验查看器源动作，用 `sha256` 校验游戏动作包。检查六种体型的挂点和动作时序 |
@@ -501,20 +512,24 @@ npm run generate:preview -- /root/workspace/default --check
 | 皮肤和服装贴图 | 更新游戏侧生成工具或来源，增强贴图用 `node tools/models/build-surfaces.mjs` 重建，再同步查看器预览 | 核对 `surfaces-v1/manifest.json` 的来源和文件摘要，在高清、流畅两档检查皮肤遮蔽和装备表面 |
 | 盾牌握点或手型 | 握把变动时在游戏运行 `node tools/models/build-weapons.mjs --shield-grips`。手型变动时重新导出人物模型。随后同步查看器预览 | 核对 `shieldGrip`、`Shield_L` 和手指姿势，逐款检查掌心与握把是否贴合 |
 
-**同步查看器预览**时，在 `renrenmmo-3dview` 根目录运行 `npm run generate:preview -- /游戏仓库绝对路径`。当前脚本导入角色、服装与地表贴图、持盾手型和握点。仅更新贴图时重新扫描并刷新页面，着色器、握点或手型变化时重新构建并重启查看器。其他素材需更新相应的源数据、生成工具或导入流程。
+**同步图鉴预览**时，在 `renrenmmo-3dview` 根目录运行 `npm run generate:preview -- /游戏仓库绝对路径`，更新 `material-store-extend/game-preview/` 和 `generated/shield-grips.json`。追加 `--check` 可只读比对游戏产物。缩略图由 `npm run generate:thumbnails` 生成。各组生成器会更新扩展清单，勿手改成品。仅更新贴图时重新扫描并刷新页面，着色器、握点或手型变化时重新构建并重启查看器。
+
+**校验资源包**时，在图鉴根目录运行 `npm run materials:verify` 核对基础库。已安装完整扩展包时运行 `npm run extend:verify`，核对三组文件与基础库清单的对应关系。首次从旧版迁移可用 `npm run extend:prepare` 补齐缺少的分组。分发扩展包时运行 `npm run extend:pack`，得到 `.material-work/material-store-extend.zip`。
 
 提交前逐项确认以下内容。
 
 - [ ] 两边均能从记录的来源重建。相同文件比对 SHA-256，经过裁剪或压缩的文件分别按来源和产物清单校验。删除或替换时清理失效引用。
 - [ ] 游戏运行 `pnpm typecheck`、`pnpm test`、`pnpm build`，查看器运行 `npm test`、`npm run build`。涉及原始素材时另运行 `npm run materials:verify`。缺少动作包而跳过的测试不能计为动作验收通过。
 - [ ] 在游戏和查看器中用相同的体型、装备、动作和画质对照受影响的效果。记录两仓文件、执行命令、结果和待验证项。仍有差异时说明原因并处理，未验证的改动不得标记为已同步。
-- [ ] 分别检查两个仓库的变更，提交时各自包含相关源码、受跟踪的生成物、清单和文档。原始素材库、本地预览贴图和游戏的 `local-assets/combat/` 保持在 Git 之外。
+- [ ] 分别检查两个仓库的变更，提交时各自包含相关源码、受跟踪的生成物、清单和文档。图鉴的基础库、扩展包、`.material-work/` 和游戏的 `local-assets/` 保持在 Git 之外。
 
 ### 从素材库重建
 
-在仓库根目录安装一次工具依赖，按需选择下面的命令。默认读取上面的素材库，其他机器可以通过 `MATERIAL_ROOT` 指定同结构的库，也可以用第一个位置参数指定素材库路径、第二个指定输出目录。命令行路径优先。省略输出目录会更新游戏发布资源，持械动作单独输出到本机并更新仓库里的清单。
+在游戏仓库根目录安装一次工具依赖，按需选择下面的命令。以下八个脚本默认读取只读基础库，可通过 `MATERIAL_ROOT` 或第一个路径参数指定基础库，命令行路径优先。第二个路径参数指定输出目录，应放在基础库和扩展包之外。省略输出目录会更新游戏发布资源，持械动作单独输出到本机并更新仓库里的清单。
 
-以下八个脚本将输入素材库视为只读。请将输出目录放在库外。写入前会检查目录和文件的实际路径，拒绝经符号链接写回库内或覆盖有多个硬链接的文件。项目和输出路径可含中文、空格和 `#`，在命令行中请用引号包住路径。
+身体、持械动作、地表和音频工具还会从基础库的父目录查找图鉴项目文件。单独使用 `build-professions.mjs` 时，`MATERIAL_VIEWER` 指向图鉴项目根目录。
+
+写入前工具会检查目录和文件的实际路径，拒绝经符号链接写回基础库或覆盖有多个硬链接的文件。项目和输出路径可含中文、空格和 `#`，在命令行中请用引号包住路径。
 
 ```bash
 npm --prefix tools/models install --no-package-lock

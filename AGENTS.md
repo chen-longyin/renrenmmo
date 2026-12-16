@@ -12,15 +12,17 @@
 
 ## 人人大陆素材库
 
-- 原始素材统一以 `/root/workspace/renrenmmo-3dview/material-store` 为准。选用、盘点、新增和替换素材都查这个目录，按分类相对路径区分同名模型。通过 `.manifest.json` 的 `entries[].input` 和 `output` 追溯来源，缺项明确说明。
+- 基础库 `/root/workspace/renrenmmo-3dview/material-store/` 只读。`MATERIAL_ROOT` 只指向基础库。选材时按分类相对路径区分同名模型，通过 `.manifest.json` 的 `entries[].input` 和 `output` 追溯原件，缺项明确说明。
+- 图鉴扩展目录固定为 `/root/workspace/renrenmmo-3dview/material-store-extend/`，与基础库分开。游戏预览、试听和缩略图分别由图鉴生成器写入 `game-preview/`、`audio/`、`thumbnails/` 并更新 `manifest.json`。改进素材时维护源数据和生成规则，勿手改扩展成品、将其当作原件或把游戏工具的输出指向这两个目录。
 - 公开仓库保留 `packages/client/combat-manifest.json` 和构建工具。专用动作默认导出到已忽略的 `local-assets/combat/`。不要把这些 GLB 放进 `public/`。Vite、单测和部署共用清单校验，开发或部署可设 `RENRENMMO_COMBAT_DIR` 为动作包绝对路径或 `off`。未安装时沿用基础动作，不请求专用文件。安装不完整或摘要不符时停止构建。
 - 通用人物动作见 `动作/UAL1.glb`。双手持物和法师施法另查查看器项目 `/root/workspace/renrenmmo-3dview` 下 `generated/animations/TwoHandAxe/` 和 `generated/animations/Staff/` 的 `manifest.json` 及对应 GLB。
-- 原始素材目录 `material-store/` 只读。接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
+- 游戏接入素材库的离线工具统一使用 `tools/models/material-store.mjs` 的 `materialOutput`，默认输出目录传入文件 URL，命令行路径保留原文。通过 `write` 写入文件，清理旧产物前用 `file` 校验路径，避免通过链接改动原素材。命令见 [README 的素材说明](README.md#从素材库重建)。游戏只发布选用并加工后的资源。
 
 ### 素材变更必须同步到两个仓库
 
 - 因游戏需求新增、替换、修改或移除音乐、音效、模型、骨骼、动作、材质、贴图、装备挂点或握姿时，必须在同一任务中同步 `renrenmmo-3dview`。素材库先改动了游戏所用的资源时，也必须同步游戏。即使只改了脚本或代码中的参数，只要改变了上述素材效果，也适用本约定。仅调整玩法、数值或界面且不影响素材时免同步。
 - 在素材库维护可复用的源数据、制作规则和预览，保留原件与可重建的游戏版本。游戏负责运行时适配、压缩和加载。先在游戏修正的内容也要回写素材库，再从维护源重新生成并核对。现有工具未覆盖的类型，须补齐相应的生成或导入方式及验证，禁止只改游戏发布文件或在两边手填同一套参数。
+- 在图鉴根目录用 `npm run materials:verify` 校验基础库，用 `npm run extend:verify` 校验完整扩展包及其与基础库的对应关系。更新游戏预览后再用 `npm run generate:preview -- /游戏仓库绝对路径 --check` 比对游戏产物。两份资源包均不入 Git。
 - 提交前按 [素材同步与验收](README.md#素材同步与验收) 核对两边的来源、产物和实际表现。交付时列出两仓变更、生成与验证结果、未完成项。缺少任一仓库、文件不一致或关键检查未执行时，明确标为待同步或待验证，不能判定该素材改动已完成或可发布。
 
 ## 命令
@@ -313,7 +315,7 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 
 **音乐与声效**
 
-- [七桥之声](docs/AUDIO.md)的制作源、校验和试听在素材库 `scripts/audio/`。新增或更改音频先在素材库重建、校验，再从游戏运行 `node tools/models/build-audio.mjs` 和 `node tools/models/build-audio.mjs --check`。游戏提交 `packages/client/src/assets/audio/` 的 MP3、时间表和指纹，禁止手工修改生成物，原始采样留在库内。
+- [七桥之声](docs/AUDIO.md)的制作源、校验和试听在素材库 `scripts/audio/`。新增或更改音频先在素材库重建、校验，再从游戏运行 `node tools/models/build-audio.mjs` 和 `node tools/models/build-audio.mjs --check`，从 `.material-work/audio/release/` 导入并核对成品。随后在图鉴运行 `python scripts/audio/preview.py --game /游戏仓库绝对路径` 更新扩展包试听。游戏提交 `packages/client/src/assets/audio/` 的 MP3、时间表和指纹，禁止手工修改生成物，原始采样留在库内。
 - `valleyAudio.ts` 按本地位置、已有交战事件和服务器巨龙时钟选曲，`audioTracks.ts` 只预取下一段。短声从 `cues.json` 取时间，`sound.ts` 负责混音与节流，`synth.ts` 按设备采样率合成四种原版近战声和金币声，其余应急短声使用 24 kHz。配方、脚步混音和倒地时序从素材库 `scripts/audio/foley.json` 导入，保留 `SOUND_IDS` 中这些声音的位置和原来的噪声种子。金币入袋以背包差分为准，两次碰响来自同一段 `coin`。掉落物进入视野不能触发金币声。近战空挥和命中各按对应事件响一次，不能再叠加起手、接触和暴击音。保留 14 个短声上限，其中 4 个留给本人和重要预警。
 - 有留白的曲目每轮重设节拍起点，持续战鼓跨过留白时让新旋律对齐鼓点。音频重试沿用原请求的取消信号，避免每帧发起新请求。改动后用 `audioTracks.test.ts` 核对多轮循环、联网恢复和取消。
 - 音效不增加网络消息，不参与游戏判定。攻击和受击跟随 `hit`，换弹、施法、强化和符文看确认，穿戴跟随 `equipment`，倒下和复活看快照。背包差分必须扣除丢弃、存仓与取仓。反甲与套装追加伤害不重复发声。首帧、重入视野、重复同步与技能中断不能重放旧提示。

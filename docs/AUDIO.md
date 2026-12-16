@@ -83,8 +83,11 @@
 | `packages/client/src/synth.ts` | 按设备采样率合成原版近战声与金币声，另为其他短音生成备用声音 |
 | `packages/client/src/assets/audio/` | 74 个配乐分段、2 条战鼓、7 条环境声、2 张短音图集及时间表和指纹 |
 | 素材库 `scripts/audio/` | 采样指纹、总谱、混音、导出、验收与本地试听页。倒地采样由 `falls.py` 制作，近战与金币配方、脚步增益、倒地混音和时序由 `foley.json` 维护并写入游戏的 `cues.json` |
+| 素材库 `.material-work/audio/release/` | 游戏导入工具读取的 MP3 和 `cues.json` |
+| 素材库 `.material-work/audio/listen/` | 制作机的离线试听页和选段 |
+| 图鉴扩展包 `material-store-extend/audio/` | 图鉴播放器读取的 `catalog.json` 和清单内的 MP3、WAV |
 
-仅在修改声音素材时执行以下离线步骤。制作环境使用 Python 3.14。采样、成品和试听文件写入素材库忽略的 `.material-work/audio/`。可以把两个仓库放在不同目录中，游戏导入时用 `MATERIAL_ROOT` 指向素材库下的 `material-store`。
+仅在修改声音素材时执行以下离线步骤。制作环境使用 Python 3.14。游戏导入时将 `MATERIAL_ROOT` 指向图鉴项目下的只读基础库 `material-store/`。`build-audio.mjs` 从它的父目录查找 `scripts/audio/` 和 `.material-work/audio/release/`。游戏运行和部署无需安装图鉴试听包。
 
 ```bash
 # 在 renrenmmo-3dview 仓库根目录
@@ -97,7 +100,7 @@ python scripts/audio/verify.py
 python scripts/audio/preview.py
 ```
 
-用浏览器打开 `.material-work/audio/listen/index.html` 试听原声、单项音效和全部变体。单独重做配乐使用 `build.py --music`，重做短曲、环境声与音效使用 `build.py --effects`。修改总谱或采样后应完整重建。
+直接运行 `preview.py` 只生成本机离线试听包。用浏览器打开 `.material-work/audio/listen/index.html` 试听原声、单项音效和全部变体。单独重做配乐使用 `build.py --music`，重做短曲、环境声与音效使用 `build.py --effects`。修改总谱或采样后应完整重建。
 
 仅校验成品时保留 `.material-work/audio/release/` 和上一级的 MP3 选段及长曲即可。`python scripts/audio/verify.py` 不读取 `raw/`。运行 `python -B test/test_audio_verify.py` 可在缺少原始采样的隔离目录复测。
 
@@ -110,7 +113,14 @@ pnpm test
 pnpm build
 ```
 
-同步后在素材库运行 `python scripts/audio/preview.py --game /游戏仓库绝对路径`，试听包会使用已安装依赖的游戏项目合成四种原版打击声和金币入袋声（`coin.wav`）。连续跑步选段按每 0.4 秒一步展示四种音色，游戏实际步频取自跑步动作。
+同步后，在已安装依赖的图鉴项目根目录运行下列命令。`--game` 指向已安装依赖的游戏仓库，导出时加入弓弦回响、四种原版打击声和金币入袋声（`coin.wav`），同时更新扩展包的 `audio/` 和 `manifest.json`。
+
+```bash
+python scripts/audio/preview.py --game /root/workspace/default
+npm run extend:verify  # 核对完整扩展包，需同时安装游戏预览和缩略图
+```
+
+图鉴重新扫描后即可试听。连续跑步选段按每 0.4 秒一步展示四种音色，游戏实际步频取自跑步动作。
 
 在素材库试听页的「动作音效」中，`falls.mp3` 按上表顺序播放 26 段，`fallsCompare.mp3` 对比八类怪物，每类先旧版后新版。两条选段仅供试听，不进入游戏首批下载。
 
