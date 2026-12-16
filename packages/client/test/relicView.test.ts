@@ -40,6 +40,21 @@ function setup(at: Point) {
 }
 
 describe('护送操作与人物移动', () => {
+  it('1 级可以前往导师领取军需和查看军装，但不能搬运物资', () => {
+    const { view, send, move } = setup(mentorPosition(map.size, 'stonewatch'));
+    view.level = 1;
+    const open = vi.fn();
+    view.onSupply = open;
+    view.mentor('supply');
+    view.mentor('armory');
+    expect(open.mock.calls).toEqual([['supply'], ['armory']]);
+    view.mentor('deliver');
+    view.select(view.crates.get(cargo.id)!.id);
+    view['take'].click();
+    expect(send).not.toHaveBeenCalled();
+    expect(move).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('长途导航取消后不再续走，手动改点可接管路线（日志取消 %s）', cancel => {
     const { view, local, move, stop, send, update } = setup({ x: 60.5, z: site.z });
     view['take'].click();

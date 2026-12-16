@@ -107,8 +107,8 @@ export class RelicView {
   }
   private visit(v: Visit): void {
     if (this.dead || !this.faction) return;
-    if (v.action !== 'exchange' && this.level < RELIC.minLevel) {
-      this.props.notify('达到 15 级后可参与物资争夺。'); return;
+    if ((v.action === 'take' || v.action === 'pickup' || v.action === 'deliver') && this.level < RELIC.minLevel) {
+      this.props.notify('达到 ' + RELIC.minLevel + ' 级后可搬运物资。'); return;
     }
     this.interrupt(); this.prepare(); this.journal.open = true;
     if (this.near(v.at)) this.arrive(v);
@@ -201,7 +201,7 @@ export class RelicView {
         this.target.action === 'warehouse' ? '仓库管理员' : '本村导师') :
       held ? '携带封印物资 · 剩余 ' + Math.ceil((this.carriedUntil-now)/1000) + ' 秒。回村找导师交付。' :
       '库存 ' + stock + '/2 · ' + (guard ? '遗迹守卫在场' : '守卫已击败') + (stock < RELIC.stock ? ' · 补给倒计时 ' + left + ' 秒' : '') +
-        (this.level < RELIC.minLevel ? ' · 15 级可参与' : '');
+        (this.level < RELIC.minLevel ? ' · ' + RELIC.minLevel + ' 级可搬运，护送不限等级' : '');
     if (this.description.textContent !== text) this.description.textContent = text;
     this.progress.hidden = !c;
     if (c) { this.progress.max = c.action === 'take' ? RELIC.takeMs : RELIC.pickupMs; this.progress.value = this.progress.max - (c.until-now); }

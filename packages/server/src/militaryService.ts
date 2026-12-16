@@ -1,5 +1,5 @@
 import {
-  MILITARY_LEVEL, MILITARY_RANKS, MILITARY_SUPPLY_MIN, MILITARY_TITLES, militarySupplies, weekKey,
+  MILITARY_RANKS, MILITARY_SUPPLY_MIN, MILITARY_TITLES, militarySupplies, weekKey,
 } from '@mmo/shared';
 import type { Bag, Faction, MilitaryBadge, MilitaryRequest } from '@mmo/shared';
 import type { Player } from './entity';
@@ -71,15 +71,14 @@ export class MilitaryService {
     return events;
   }
 
-  publish(p: Player, notice?: string, entering = false): void {
-    if (p.publishedLevel < MILITARY_LEVEL || !p.faction) return;
+  publish(p: Player, notice?: string): void {
+    if (!p.faction) return;
     const status = this.ledger.status(p.characterId, this.clock());
     const previous = p.military;
-    p.military = { rank: status.rank, title: status.title };
+    p.military = status.rank === undefined ? undefined : { rank: status.rank, title: status.title };
     p.conn.send({ t: 'militaryStatus', status, notice });
-    // 初次入场由 enter 携带徽章。原实体重连时，已有的观察者不会再收到 enter。
-    if (entering && !previous) return;
-    if (previous?.rank !== status.rank || previous.title !== status.title) {
+    // 初次入场尚未加入视野，由 enter 携带徽章。原实体重连和首次授衔要同步给现有观察者。
+    if (p.military && (previous?.rank !== p.military.rank || previous.title !== p.military.title)) {
       this.host.badge(p, p.military);
     }
   }
@@ -91,7 +90,8 @@ export class MilitaryService {
       const player = this.host.find(event.id);
       if (player) this.publish(player, result.notice);
       const rank = result.promoted;
-      if (rank !== undefined && MILITARY_RANKS[rank].tier > MILITARY_RANKS[rank - 1].tier && MILITARY_RANKS[rank].tier >= 5) {
+      if (rank === undefined || rank === 0) continue;
+      if (MILITARY_RANKS[rank].tier >= 5 && MILITARY_RANKS[rank].tier > MILITARY_RANKS[rank - 1].tier) {
         this.host.notice(event.faction, event.name + ' 晋升为' + MILITARY_RANKS[rank].name + '！');
       }
     }
@@ -109,7 +109,7 @@ export class MilitaryService {
 
   request(p: Player, msg: MilitaryRequest): void {
     const fail = (text: string) => p.conn.send({ t: 'militaryError', text });
-    if (!p.faction || p.publishedLevel < MILITARY_LEVEL) return fail('军衔在 15 级解锁。');
+    if (!p.faction) return fail('请先选择阵营。');
     const at = this.clock();
     if (msg.t === 'militaryBoard') {
       const last = this.lastBoard.get(p);
@@ -124,7 +124,7 @@ export class MilitaryService {
     const status = this.ledger.status(p.characterId, at);
     if (msg.week !== status.week) { this.publish(p); return fail('本周军需已刷新。'); }
     if (status.current.claimed) return fail('本周军需已经领取。');
-    if (status.current.total < MILITARY_SUPPLY_MIN) return fail('本周军功不足。');
+    if (status.current.total < MILITARY_SUPPLY_MIN || status.rank === undefined) return fail('本周军功不足。');
     const bag = militarySupplies(p.bag, status.rank);
     if (!bag) return fail('行囊空间不足，请先腾出位置。');
     this.host.supply(p, bag, status.rank, this.ledger.reserve(p, 'supply', at));

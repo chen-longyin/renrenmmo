@@ -1,6 +1,6 @@
 import { MilitaryService } from './militaryService';
 import type { Results } from './military';
-import { MILITARY_LEVEL, militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/shared';
+import { militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/shared';
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
@@ -883,8 +883,7 @@ export class World {
 
   /** 旧档和原实体重连共用校验。只处理套装，保留散件原有位置和旧档等级豁免。 */
   private checkWornSets(p: Player, now: number): boolean {
-    const rank = p.faction && p.publishedLevel >= MILITARY_LEVEL
-      ? this.military.ledger.status(p.characterId, this.wallClock()).rank : undefined;
+    const rank = p.faction ? this.military.ledger.status(p.characterId, this.wallClock()).rank : undefined;
     const returnedGear: BagStack[] = [];
     let removed = 0;
     for (const slot of EQUIP_SLOTS) {
@@ -930,7 +929,7 @@ export class World {
     this.interactions.welcome(p);
     this.relics.welcome(p);
     p.conn.send({ t: 'merit', ...p.publishedMerit });
-    this.military.publish(p, undefined, true);
+    this.military.publish(p);
     if (this.boss) p.conn.send({ t: 'bossStatus', status: this.dragon.status });
   }
 
@@ -4123,7 +4122,6 @@ export class World {
   private publishLevel(p: Player): void {
     if (p.level === p.publishedLevel || p.dragonClaims.size) return;
     p.publishedLevel = p.level;
-    if (!p.military) this.military.publish(p, '已授予列兵军衔，在角色装备页查看军衔与军需。');
     this.broadcastNear(p.id, { t: 'level', id: p.id, level: p.level, maxHp: p.maxHp });
   }
 

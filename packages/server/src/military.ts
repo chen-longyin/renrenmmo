@@ -1,6 +1,6 @@
 import {
-  FACTIONS, MILITARY_BOARDS, MILITARY_LEVEL, MILITARY_LEVEL_GAP, MILITARY_POINTS, MILITARY_RANKS,
-  eligibleForTitle, killPoints, militaryRank, nonKillPoints, weekKey,
+  FACTIONS, MILITARY_BOARDS, MILITARY_POINTS, MILITARY_RANKS,
+  eligibleForTitle, killPoints, militaryRank, nonKillPoints, weekKey, withinMilitaryLevelGap,
 } from '@mmo/shared';
 import type { Faction, MilitaryBoard, MilitaryStandings, MilitaryStatus, MilitaryWeek } from '@mmo/shared';
 
@@ -186,11 +186,11 @@ export class MilitaryLedger {
     // 世界时钟可能含小数毫秒，存档和排名统一使用整数毫秒。
     at = Math.floor(at);
     const id = p.characterId;
-    if (!p.faction || p.level < MILITARY_LEVEL) return [];
+    if (!p.faction) return [];
     if (source === 'kill' || source === 'assist') {
       // 已确认的间隔直接拒绝。仅被预留挡住的反向击杀或助攻交给 stage，保留撤销后重算的机会。
-      if (!enemy?.faction || enemy.faction === p.faction || enemy.level < MILITARY_LEVEL ||
-          p.level - enemy.level > MILITARY_LEVEL_GAP || !this.pairReady(id, enemy.characterId, at)) return [];
+      if (!enemy?.faction || enemy.faction === p.faction || !withinMilitaryLevelGap(p.level, enemy.level) ||
+          !this.pairReady(id, enemy.characterId, at)) return [];
     }
     // 已确认的军衔不会回退。仅因在途奖励达到少校时，仍保留非击杀候选。
     if (source !== 'kill' && source !== 'supply' && !isTransport(source) &&
@@ -245,9 +245,11 @@ export class MilitaryLedger {
     const detail = e.source === 'kill' ? (delta ? '（军衔加减分 ' + (delta > 0 ? '+' : '') + delta + '）' : '（同衔）') : '';
     const label = { kill: '主攻', assist: '助攻', escort: '护送', delivery: '交付', dragon: '巨龙', weekly: '悬赏全清' }[e.source];
     const transport = isTransport(e.source) ? '护运积分 +' + MILITARY_POINTS[e.source] : '';
-    const text = [e.points ? '军功 +' + e.points + detail : '', transport,
-      rank > old ? '晋升' + MILITARY_RANKS[rank].name : ''].filter(Boolean);
-    return { notice: label + ' · ' + text.join(' · '), ...(rank > old && { promoted: rank }) };
+    const promoted = rank !== undefined && (old === undefined || rank > old);
+    const promotion = !promoted ? '' : old === undefined
+      ? `恭喜获得${MILITARY_RANKS[rank].name}军衔` : `晋升${MILITARY_RANKS[rank].name}`;
+    const text = [e.points ? '军功 +' + e.points + detail : '', transport, promotion].filter(Boolean);
+    return { notice: label + ' · ' + text.join(' · '), ...(promoted && { promoted: rank }) };
   }
 
   private recordWeek(e: MilitaryEvent): void {

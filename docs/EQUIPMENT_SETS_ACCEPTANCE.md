@@ -1,6 +1,6 @@
 # 装备套装验收记录
 
-当前版本见 [v1.4.0 军衔套装验收](acceptance/military-sets/README.md)。
+[v1.4.0 军衔套装验收](acceptance/military-sets/README.md)记录套装改版时的结果。当前授衔规则见[军衔与军功](MILITARY_RANKS.md)。
 
 > 本文是 PR #6 原分支的验收记录，数值、截图和 Windows 单测失败均不代表合入 PR #4、#5 后的 v0.20.0。集成结果见[集成验收记录](EQUIPMENT_SETS_INTEGRATION.md)。
 

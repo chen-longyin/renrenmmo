@@ -1,5 +1,5 @@
 import {
-  FACTION_NAMES, MAJOR, MILITARY_BOARDS, MILITARY_LEVEL, MILITARY_LEVEL_GAP, MILITARY_MIN, MILITARY_POINTS,
+  FACTION_NAMES, MAJOR, MILITARY_BOARDS, MILITARY_LEVEL_GAP, MILITARY_MIN, MILITARY_POINTS,
   CLASS_NAMES, CLASS_SETS, EQUIPMENT_SETS, MILITARY_GRADES, SET_PIECE_SLOTS, SLOT_NAMES,
   bagTotals, canEquip, craftMilitary, enhanceName, militaryQuote, militarySource, runeName,
   ITEMS, MILITARY_RANKS, MILITARY_SUPPLY_MIN, MILITARY_TITLES, eligibleForTitle, militarySupplyItems,
@@ -193,7 +193,7 @@ export class MilitaryPanel {
       return;
     }
     if (!s) {
-      this.content.append(rankEmblem(0), node('p', 'military-locked', '角色达到 ' + MILITARY_LEVEL + ' 级后自动授予列兵军衔。'));
+      this.content.append(node('p', 'military-locked', '正在读取军功记录…'));
       return;
     }
     if (this.tab === 'career') this.career(s, expanded);
@@ -359,21 +359,33 @@ export class MilitaryPanel {
   }
 
   private career(s: MilitaryStatus, expanded = false): void {
-    const rank = MILITARY_RANKS[s.rank], next = MILITARY_RANKS[s.rank + 1];
+    const rank = s.rank === undefined ? undefined : MILITARY_RANKS[s.rank];
+    const next = MILITARY_RANKS[s.rank === undefined ? 0 : s.rank + 1];
     const hero = node('div', 'military-hero');
     const overview = node('div', 'military-progress');
     const heading = node('div', 'military-line');
-    heading.append(node('b', '', rank.name), node('span', '', s.title ? MILITARY_TITLES[s.title] : `第 ${s.rank + 1} / ${MILITARY_RANKS.length} 衔`));
+    heading.append(node('b', '', rank?.name ?? '未授衔'));
+    if (s.rank !== undefined) {
+      hero.append(rankEmblem(s.rank));
+      heading.append(node('span', '', s.title ? MILITARY_TITLES[s.title] : `第 ${s.rank + 1} / ${MILITARY_RANKS.length} 衔`));
+    }
+    overview.append(heading);
+    if (!rank) overview.append(node('div', '', '首次获得军功后自动授予列兵军衔。'));
     const bar = node('progress', 'military-bar');
-    bar.max = next ? next.total - rank.total : 1;
-    bar.value = next ? s.total - rank.total : 1;
-    bar.ariaLabel = '本级晋升进度';
-    const gap = next ? Math.max(0, next.combat - s.combat) : 0;
-    overview.append(heading, bar, node('div', '', next ?
-      '距' + next.name + '还需 ' + Math.max(0, next.total - s.total) + ' 军功' + (gap ? '，含对战 ' + gap : '') : '已达最高军衔'));
-    hero.append(rankEmblem(s.rank), overview);
+    bar.max = next?.total ?? 1;
+    bar.value = next ? s.total : 1;
+    bar.ariaLabel = '累计军功晋升进度';
+    overview.append(bar);
+    if (next) {
+      const line = node('div', 'military-line');
+      line.append(node('span', '', '下一军衔 · ' + next.name), node('span', '', s.total + ' / ' + next.total));
+      const gap = Math.max(0, next.combat - s.combat);
+      overview.append(line, node('div', '', '还需 ' + Math.max(0, next.total - s.total) + ' 军功' +
+        (gap ? '，含对战 ' + gap : '')));
+    } else overview.append(node('div', '', '已达最高军衔'));
+    hero.append(overview);
     this.content.append(hero, node('div', 'military-line military-lifetime', '累计军功 ' + s.total + '　其中对战 ' + s.combat));
-    this.content.append(node('p', 'military-note', s.rank >= MAJOR
+    this.content.append(node('p', 'military-note', s.rank !== undefined && s.rank >= MAJOR
       ? '当前军衔仅可通过击杀敌方阵营玩家获得军功。助攻、护运及协作不再增加军功。'
       : `晋升少校前，交付 +${points.delivery}、护送 +${points.escort}、助攻 +${points.assist}、巨龙 +${points.dragon}、悬赏全清 +${points.weekly}。少校起仅主攻击杀计军功。`));
     this.content.append(node('h3', '', '本周贡献'));
@@ -390,7 +402,8 @@ export class MilitaryPanel {
     const details = node('details', 'military-ranks');
     details.open = expanded;
     details.append(node('summary', '', '全部军衔与击杀规则'),
-      node('p', '', `同衔主攻击杀 +10，对手每高一衔多得 2，每低一衔少得 2，最低 4、最高 20。双方须满 ${MILITARY_LEVEL} 级，对手最多低 ${MILITARY_LEVEL_GAP} 级。`),
+      node('p', '', '军衔只看累计军功及其中的对战军功。角色升级不授衔，套装另有穿戴等级。'),
+      node('p', '', `同衔主攻击杀 +10，对手每高一衔多得 2，每低一衔少得 2，最低 4、最高 20。未授衔按比列兵低一衔计分。角色等级高出对手超过 ${MILITARY_LEVEL_GAP} 级时，击杀和助攻都不得分。`),
       node('p', '', '倒地前 15 秒内实扣伤害最高且达到对手生命上限 10% 的为主攻。对手需有反击或正在携货。复活后 30 秒不计，同一对手双向间隔 30 分钟，每日最多 2 次。'));
     MILITARY_RANKS.forEach((r, i) => {
       const row = node('div', 'military-line' + (i === s.rank ? ' current' : ''));
@@ -446,7 +459,7 @@ export class MilitaryPanel {
       if (!this.waiting) this.error('连接已断开，请重新进入。');
       this.render();
     }, 'story-primary military-claim');
-    claim.disabled = this.waiting || current.claimed || needed > 0;
+    claim.disabled = this.waiting || current.claimed || needed > 0 || s.rank === undefined;
     this.content.append(items, node('p', 'military-note', '本村战团导师每周发放一次，按领取时的军衔结算。晋升不补差，未领不结转。'), claim);
   }
 }

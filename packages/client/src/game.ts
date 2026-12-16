@@ -1,5 +1,5 @@
 import { MilitaryPanel } from './militaryPanel';
-import { killPoints, MILITARY_LEVEL_GAP, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
+import { killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
@@ -820,7 +820,7 @@ export class Game {
         if (changed) {
           this.relics.panel.levelChanged();
           const target = this.remotes.get(this.selectedId);
-          if (target?.military) this.targetHonor(target);
+          if (target?.kind === 'player') this.targetHonor(target);
         }
         this.hud.setHp(this.selfHp, this.selfMaxHp);
         break;
@@ -909,7 +909,7 @@ export class Game {
             view?.setMaxHp(msg.maxHp, remote.hp);
             if (msg.id === this.selectedId) {
               this.hud.setTargetHp(remote.hp, msg.maxHp);
-              if (remote.military) this.targetHonor(remote);
+              if (remote.kind === 'player') this.targetHonor(remote);
               if (remote.monsterKind) this.portraits.queue.bind('target', monsterPortraitRequest(remote.monsterKind, msg.level),
                 image => this.hud.setTargetPortrait(image));
             }
@@ -2299,14 +2299,13 @@ export class Game {
   }
 
   private targetHonor(remote: Remote): void {
+    if (remote.kind !== 'player' || !remote.faction) { this.hud.setTargetHonor(remote.honor ?? ''); return; }
     const badge = remote.military;
-    if (!badge) { this.hud.setTargetHonor(remote.honor ?? ''); return; }
-    const own = this.military.rank;
-    const enemy = remote.faction !== this.selfFaction;
-    const expected = own !== undefined && enemy && this.relics.level - remote.view.characterLevel <= MILITARY_LEVEL_GAP
-      ? '预计 +' + killPoints(own, badge.rank) + ' 军功' : '';
-    this.hud.setTargetHonor([MILITARY_RANKS[badge.rank].name, expected,
-      badge.title && MILITARY_TITLES[badge.title], remote.honor].filter(Boolean).join(' · '));
+    const enemy = this.selfFaction && remote.faction !== this.selfFaction;
+    const expected = enemy && withinMilitaryLevelGap(this.relics.level, remote.view.characterLevel)
+      ? '预计 +' + killPoints(this.military.rank, badge?.rank) + ' 军功' : '';
+    this.hud.setTargetHonor([badge ? MILITARY_RANKS[badge.rank].name : '未授衔', expected,
+      badge?.title && MILITARY_TITLES[badge.title], remote.honor].filter(Boolean).join(' · '));
   }
 
   /** 只更新查看的对象；单挑接受时显示对手，但不替玩家发出攻击或追击。 */

@@ -3800,7 +3800,6 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   margin-top: 11px; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
   padding: 1px 3px 1px 1px; scrollbar-width: thin; scrollbar-color: #8d714b #181f1a;
 }
-.military-content > .rank-emblem { display: block; margin: 20px auto 0; width: 64px; height: 72px; }
 .military-locked { text-align: center; }
 .military-hero { display: flex; gap: 18px; align-items: center; padding: 14px; border: 1px solid #87734c;
   background: radial-gradient(ellipse at top left, #395547, transparent 68%), #192620; }

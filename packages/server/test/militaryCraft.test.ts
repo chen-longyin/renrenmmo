@@ -132,11 +132,40 @@ describe('战团导师和军装存档', () => {
     expect(s.player.bag.slots[1]).toBeNull();
   });
 
-  it('退装先回行囊，背包满时待领凭据与卸下状态一同入库，重连不重复发放', () => {
+  it('满级未授衔和低等级已授衔都不能制作或穿戴列兵套装', () => {
+    const item = 'mil_adventurer_1_head';
+    for (const config of [{ level: 30, total: 0 }, { level: 14, total: 1 }, { level: 1, total: 3000 }]) {
+      const s = setup({ ...config, slots: [{ item, count: 1 }, { item: 'military_steel', count: 5 }] });
+      expect(s.world.equip(s.id, item, 0, 1)).toBe(false);
+      s.world.militaryCraft(s.id, { ...craft, item }, 10000);
+      expect(s.messages.at(-1)).toMatchObject({ t: 'militaryCraftResult', ok: false });
+      expect(s.transfers).toHaveLength(0);
+    }
+  });
+
+  it('原来依靠等级穿戴的列兵军装退回后，首笔军功确认即可重新穿戴', () => {
+    const item = 'mil_adventurer_1_head';
+    const s = setup({ level: 15, total: 0, gear: { head: item } });
+    s.confirm();
+    const reward = s.world.military.ledger.reserve(s.player, 'escort', Date.now());
+    expect(s.world.equip(s.id, item, 0, 1)).toBe(false);
+    s.world.military.confirm(reward);
+    expect(s.world.equip(s.id, item, 0, 2)).toBe(true);
+    s.confirm();
+    expect(s.player.publishedEquipment.head).toBe(item);
+    expect(s.player.publishedEnhance.head).toBe(8);
+    expect(s.player.publishedAffixes.head).toEqual([rune]);
+  });
+
+  it.each([
+    { total: 40, item: craft.item },
+    { total: 0, item: 'mil_adventurer_1_head' as const },
+    { total: 0, item: 'scavenger_head' as const },
+  ])('$total 军功退回 $item，满包转待领，重连不重复发放', ({ total, item }) => {
     for (const full of [false, true]) {
       const slots: BagStack[] = full ? Array.from({ length: BAG_SIZE }, () => ({ item: 'sword', count: 1 })) : [];
-      const s = setup({ total: 40, slots, gear: { head: craft.item, chest: 'dragonspawn_chest' } });
-      const expected = { item: craft.item, count: 1, enhance: 8, affixes: [rune] };
+      const s = setup({ level: 30, total, slots, gear: { head: item, chest: 'dragonspawn_chest' } });
+      const expected = { item, count: 1, enhance: 8, affixes: [rune] };
       expect(s.player.publishedEquipment).toEqual({ chest: 'dragonspawn_chest' });
       expect(s.player.equipmentAffixes).toEqual({});
       expect(s.player.equipmentEnhance).toEqual({});

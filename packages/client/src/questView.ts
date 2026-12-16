@@ -4,7 +4,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
   ANCIENT_DRAGON, BOUNTY_OFFICER_NAME, bountyOfficerPosition, CLIENT_QUEST_INTERACTION_RANGE, CLIENT_WEEKLY_RANGE,
   contractBoardPosition, ELITE_MONSTER_COUNT, ITEMS, MAX_ACTIVE_CONTRACTS, mentorPosition, MONSTERS, patrolSites, SITE_NAMES,
-  MILITARY_LEVEL, MILITARY_POINTS, STORY_CHAPTERS, STORY_CONTENT, storyClue, storyReady, placeStorySites,
+  MILITARY_POINTS, STORY_CHAPTERS, STORY_CONTENT, storyClue, storyReady, placeStorySites,
   WEEKLY_CLEAR_EMBER, WEEKLY_CLEAR_MERIT, WEEKLY_DRAGON_STORY, WEEKLY_ERRORS, WEEKLY_FREE_REFRESHES,
   WEEKLY_REFRESH_COSTS, WEEKLY_SLOTS, WEEKLY_UNLOCK_LEVEL, WEEKLY_UNLOCK_STORY,
 } from '@mmo/shared';
@@ -529,7 +529,7 @@ export class QuestView {
     const abandoned = weekly.abandoned.length > 0;
     bonus.textContent = weekly.clearClaimed ? '本周全清奖励已领取。'
       : abandoned ? '本周有放弃的悬赏，全清奖励已失效。'
-        : `六条全清另得 ${WEEKLY_CLEAR_MERIT} 功勋、${WEEKLY_CLEAR_EMBER} 龙心余烬。满 ${MILITARY_LEVEL} 级且未晋升少校时，还可获得最多 ${MILITARY_POINTS.weekly} 军功。`;
+        : `六条全清另得 ${WEEKLY_CLEAR_MERIT} 功勋、${WEEKLY_CLEAR_EMBER} 龙心余烬。晋升少校前还可获得最多 ${MILITARY_POINTS.weekly} 军功。`;
     const refresh = document.createElement('button');
     refresh.type = 'button';
     refresh.className = 'quest-weekly-refresh';

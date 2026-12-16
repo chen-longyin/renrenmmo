@@ -42,8 +42,39 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
         return { panel, requests, status };
       });
       const content = page.locator('.military-content');
-      expect(await content.innerText()).toContain('15 级');
-      await fixture.evaluate(({ panel, status }: Fixture) => { panel.update(status); panel.setNear(true); });
+      expect(await content.innerText()).toContain('正在读取军功记录');
+      const hero = page.locator('.military-hero');
+      await fixture.evaluate(({ panel, status }: Fixture) => {
+        panel.setPlayer('adventurer', 30);
+        panel.update({ ...status, rank: undefined, total: 0, combat: 0,
+          current: { ...status.current, total: 0, combat: 0, opponents: 0 } });
+      });
+      expect(await hero.innerText()).toContain('未授衔');
+      expect(await hero.innerText()).toContain('0 / 1');
+      expect(await hero.locator('.rank-emblem').count()).toBe(0);
+      await page.locator('[data-page=supply]')[activate]();
+      expect(await page.locator('.military-claim').isDisabled()).toBe(true);
+      expect(await content.locator('.military-item').count()).toBe(0);
+      await page.locator('[data-page=armory]')[activate]();
+      expect(await content.innerText()).toContain('未授衔');
+      expect(await content.locator('.uniform-confirm').isDisabled()).toBe(true);
+      await fixture.evaluate(({ panel, status }: Fixture) => {
+        panel.setPlayer('adventurer', 1);
+        panel.update({ ...status, rank: 0, total: 30, combat: 30 });
+        panel.setNear(true);
+      });
+      expect(await content.locator('.uniform-confirm').isDisabled()).toBe(true);
+      await page.locator('[data-page=career]')[activate]();
+      expect(await hero.innerText()).toContain('列兵');
+      expect(await hero.innerText()).toContain('30 / 40');
+      expect(await hero.locator('.rank-emblem').count()).toBe(1);
+      await page.locator('[data-page=supply]')[activate]();
+      expect(await page.locator('.military-claim').isEnabled()).toBe(true);
+      await page.locator('[data-page=career]')[activate]();
+      await fixture.evaluate(({ panel, status }: Fixture) => panel.update({ ...status, rank: 5, total: 460 }));
+      expect(await hero.innerText()).toContain('460 / 540');
+      expect(await hero.innerText()).toContain('还需 80 军功');
+      await fixture.evaluate(({ panel, status }: Fixture) => panel.update(status));
       expect(await content.innerText()).toContain('上尉');
       await page.locator('.military-ranks summary')[activate]();
       expect(await page.locator('.military-ranks .military-line').count()).toBe(16);

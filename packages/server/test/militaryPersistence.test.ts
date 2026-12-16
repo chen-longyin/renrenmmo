@@ -40,7 +40,9 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('军功、周榜与军需跟随原�
       () => military.forEach(e => ledger.confirm(e)));
     await expect(store.flush()).rejects.toThrow('模拟回执丢失');
     expect(ledger.status(a.characterId, now).total).toBe(0);
+    expect(ledger.status(a.characterId, now).rank).toBeUndefined();
     await store.flush();
+    expect(ledger.status(a.characterId, now)).toMatchObject({ total: 10, rank: 0 });
     for (let i = 0; i < 5; i++) {
       const delivery = ledger.reserve(a, 'delivery', now);
       await writeLootTransfer(db, randomUUID(), a.characterId, initial, { kind: 'inventory', military: delivery });
@@ -51,6 +53,10 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('军功、周榜与军需跟随原�
     for (let i = 0; i < 2; i++) await writeLootTransfer(db,id,a.characterId,
       {...initial,items:{potion:2,rations:2,battle_sigil:1}}, {kind:'inventory', military:supply});
     ledger.confirm(supply[0]);
+    // 护送随同队交付者的存档结算，不改护送者已领取的背包。
+    const escort = ledger.reserve(a, 'escort', now);
+    await writeLootTransfer(db, randomUUID(), b.characterId, initial, { kind: 'inventory', military: escort });
+    ledger.confirm(escort[0]);
     const next = await make('tidebound');
     await writeLootTransfer(db, randomUUID(), next.characterId, initial,
       { kind: 'death', stacks: [], military: ledger.reserve(a, 'kill', now, next) });
@@ -59,8 +65,8 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('军功、周榜与军需跟随原�
     expect(after?.assets).toMatchObject({merit:10,earned:50});
     const reloaded = new MilitaryLedger();
     reloaded.restore(await loadMilitary(db, now));
-    expect(reloaded.status(a.characterId, now)).toMatchObject({ rank: 1, total: 40, combat: 20,
-      current: { total: 40, combat: 20, opponents: 2, transport: 20, claimed: true, claimedRank: 0 } });
+    expect(reloaded.status(a.characterId, now)).toMatchObject({ rank: 1, total: 40, combat: 18,
+      current: { total: 40, combat: 18, opponents: 2, transport: 22, claimed: true, claimedRank: 0 } });
     expect(reloaded.status(b.characterId, now)).toMatchObject({total:5,combat:5,current:{opponents:0}});
     expect(reloaded.reserve(enemy,'kill',now+1,a)).toEqual([]);
 
@@ -79,7 +85,7 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('军功、周榜与军需跟随原�
     await expect(store.flush()).rejects.toThrow('模拟回执丢失');
     expect(reloaded.status(next.characterId, now).total).toBe(0);
     await store.flush();
-    expect(reloaded.status(next.characterId, now).total).toBe(10);
+    expect(reloaded.status(next.characterId, now).total).toBe(12);
     expect(reloaded.status(b.characterId, now).total).toBe(5);
 
     const week = '1999-01-04';
@@ -95,7 +101,7 @@ it.runIf(process.env.MMO_TEST_DATABASE_URL)('军功、周榜与军需跟随原�
     expect(archive.status(a.characterId,now).history.combat).toBe(1);
     expect(archive.status(a.characterId,now).week).toBe(weekKey(now));
     expect(archive.status(a.characterId,now).title).toBeUndefined();
-    expect(archive.status(next.characterId, now)).toMatchObject({ total: 10, combat: 10, current: { opponents: 1 } });
+    expect(archive.status(next.characterId, now)).toMatchObject({ total: 12, combat: 12, current: { opponents: 1 } });
     expect(archive.status(b.characterId, now).total).toBe(5);
     expect(archive.reserve(b, 'kill', now + 1, next)).toEqual([]);
   } finally {

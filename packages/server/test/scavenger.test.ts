@@ -32,6 +32,7 @@ class Sim {
 }
 
 function join(world: World, gear: Equipment) {
+  world.military.ledger.restore({ totals: [{ id: 7, total: 2, combat: 0 }], results: [], open: [], recent: [] });
   const messages: ServerMsg[] = [];
   const id = world.join('scavenger', { send: (msg) => messages.push(msg) }, 0, { x: 40.5, z: 40.5 }, 100, {}, null, {
     characterId: 7, xp: totalXpForLevel(25),

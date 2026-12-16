@@ -32,19 +32,65 @@ function setup(store?: WorldPersistence) {
 }
 
 describe('军功结算与重连', () => {
-  it('15 级自动授衔，旧功勋不折算，进出视野、重连和跨级升级都能拿到军衔', () => {
+  it('升级跨过 15 级直到满级都不授衔，旧功勋不折算，重连仍可查看零军功进度', () => {
     const { world, add, latest } = setup();
     const { p, messages } = add(1, 'stonewatch', 14);
-    expect(latest(messages)).toBeUndefined();
+    expect(latest(messages)?.status.total).toBe(0);
+    expect(latest(messages)?.status.rank).toBeUndefined();
     p.assets.merit = p.assets.earned = 800;
-    world['awardXp'](p, totalXpForLevel(16) - p.xp);
-    expect(latest(messages)?.status).toMatchObject({rank: 0, total: 0});
-    expect(messages.find(m => m.t === 'militaryBadge')).toMatchObject({badge: {rank: 0}});
+    for (const level of [15, 30]) {
+      world['awardXp'](p, totalXpForLevel(level) - p.xp);
+      expect(p.publishedLevel).toBe(level);
+      expect(p.military).toBeUndefined();
+    }
+    expect(messages.filter(m => m.t === 'militaryStatus')).toHaveLength(1);
+    expect(messages.some(m => m.t === 'militaryBadge')).toBe(false);
     const peer = add(2);
-    expect(peer.messages.flatMap(m => m.t === 'enter' ? m.entities : []).find(e => e.id === p.id)).toMatchObject({military: {rank: 0}});
+    const info = peer.messages.flatMap(m => m.t === 'enter' ? m.entities : []).find(e => e.id === p.id);
+    expect(info).toBeDefined();
+    expect(info).not.toHaveProperty('military');
     const next: ServerMsg[] = [];
     world.reconnect(p.id, {send: m => next.push(m)}, 10);
     expect(latest(next)?.status.total).toBe(0);
+    expect(latest(next)?.status.rank).toBeUndefined();
+  });
+
+  it('1 级首次获得军功，确认后才显示列兵并通知已有观察者，重连和升级不重复授衔', () => {
+    const { world, add, latest } = setup();
+    const { p, messages } = add(1, 'stonewatch', 1);
+    const peer = add(2, 'tidebound', 1);
+    const badges = () => peer.messages.filter(m => m.t === 'militaryBadge' && m.id === p.id);
+    world.military.hit(peer.p, p, 1, 10);
+    world.military.hit(p, peer.p, peer.p.maxHp, 20);
+    const reward = world.military.defeat(peer.p, 20);
+    expect(reward[0].points).toBe(10);
+    expect(p.military).toBeUndefined();
+    expect(badges()).toEqual([]);
+    world.military.confirm(reward);
+    world.military.confirm(reward);
+    expect(latest(messages)).toMatchObject({ status: { rank: 0, total: 10, combat: 10 },
+      notice: expect.stringContaining('恭喜获得列兵军衔') });
+    expect(messages.filter(m => m.t === 'militaryStatus' && m.notice)).toHaveLength(1);
+    expect(messages.some(m => m.t === 'systemNotice')).toBe(false);
+    const later = add(3);
+    expect(later.messages.flatMap(m => m.t === 'enter' ? m.entities : []).find(e => e.id === p.id))
+      .toMatchObject({ military: { rank: 0 } });
+    const next: ServerMsg[] = [];
+    world.reconnect(p.id, {send: m => next.push(m)}, 10);
+    world['awardXp'](p, totalXpForLevel(30));
+    expect(latest(next)?.status.rank).toBe(0);
+    expect(latest(next)?.notice).toBeUndefined();
+    expect(badges()).toEqual([{ t: 'militaryBadge', id: p.id, badge: { rank: 0 } }]);
+  });
+
+  it('同样的军功在 1、14、15、30 级均可授予大元帅', () => {
+    const { add, seed, latest } = setup();
+    for (const level of [1, 14, 15, 30]) {
+      seed([level, 3000, 2120]);
+      const { p, messages } = add(level, 'stonewatch', level);
+      expect(p.military?.rank).toBe(15);
+      expect(latest(messages)?.status).toMatchObject({ rank: 15, total: 3000, combat: 2120 });
+    }
   });
 
   it('多人战斗按实扣伤害认定主攻，最后一击照常获得战利品，确认前不发布，少校以上助攻为零', () => {
@@ -99,16 +145,31 @@ describe('军功结算与重连', () => {
     expect(service.defeat(victim, 31001)).toEqual([]);
   });
 
-  it('不向同阵营、未满 15 级或角色等级相差过大的高等级一方发分', () => {
-    const ledger = new MilitaryLedger();
-    const enemy = participant(2, 'tidebound', 15);
+  it('对战没有最低等级，仅排除非敌方和比对手高出超过 5 级的得分者', () => {
+    const enemy = participant(2, 'tidebound', 1);
     for (const source of ['kill','assist'] as const) {
-      expect(ledger.reserve(participant(1), source, monday, enemy)).toEqual([]);
+      const ledger = new MilitaryLedger();
+      expect(ledger.reserve(participant(1, 'stonewatch', 7), source, monday, enemy)).toEqual([]);
       expect(ledger.reserve(participant(1), source, monday, participant(2))).toEqual([]);
-      expect(ledger.reserve(participant(1, 'stonewatch', 14), source, monday, enemy)).toEqual([]);
-      expect(ledger.reserve(participant(1, 'stonewatch', 15), source, monday, {...enemy, level: 14})).toEqual([]);
+      expect(ledger.reserve(participant(1, 'stonewatch', 6), source, monday, enemy)[0].points).toBe(source === 'kill' ? 10 : 5);
+      expect(ledger.reserve(participant(3, 'stonewatch', 1), source, monday, participant(4, 'tidebound', 30)))
+        .toHaveLength(1);
     }
-    expect(ledger.reserve(participant(1, 'stonewatch', 20), 'kill', monday, enemy)).toHaveLength(1);
+  });
+
+  it('预留首次授衔影响后续双方分差，撤销时按未授衔重算，不提前发布徽章', () => {
+    const { ledger, add, world } = setup();
+    const { p } = add(1, 'stonewatch', 1);
+    const pending = ledger.reserve(p, 'escort', monday);
+    const own = ledger.reserve(p, 'kill', monday + 1, participant(2, 'tidebound', 1));
+    const enemy = ledger.reserve(participant(3, 'tidebound', 1), 'kill', monday + 2, p);
+    expect([own[0].points, enemy[0].points]).toEqual([8, 12]);
+    ledger.cancel(pending);
+    expect([own[0].points, enemy[0].points]).toEqual([10, 12]);
+    ledger.cancel(own);
+    expect(enemy[0].points).toBe(10);
+    world.military.confirm([...pending, ...own, ...enemy]);
+    expect(p.military).toBeUndefined();
   });
 
   it('跨日不重置 30 分钟间隔，同一对角色主攻助攻双向每日两次，未确认时已预留', () => {
@@ -125,7 +186,7 @@ describe('军功结算与重连', () => {
     const [first] = ledger.reserve(b, 'kill', at + PAIR_INTERVAL, a);
     const [second] = ledger.reserve(a, 'kill', at + PAIR_INTERVAL * 2, b);
     const [third] = ledger.reserve(b, 'assist', at + PAIR_INTERVAL * 3, a);
-    expect([first.points, second.points, third.points]).toEqual([10, 10, 0]);
+    expect([first.points, second.points, third.points]).toEqual([12, 10, 0]);
     ledger.confirm(first);
     ledger.cancel([second]);
     expect(third.points).toBe(5);
@@ -223,19 +284,21 @@ describe('军功结算与重连', () => {
     ledger.cancel(unrelated);
     expect(ledger.confirm(reverse)).toBeUndefined();
     expect(ledger.status(2, monday).total).toBe(0);
-    expect(ledger.reserve(b, 'kill', monday, a)[0].points).toBe(10);
+    expect(ledger.reserve(b, 'kill', monday, a)[0].points).toBe(12);
   });
 
   it('并发护运到 880 后只增加护运积分，助攻和补领巨龙凭据不再计分', () => {
     const {ledger, seed, status, world, add} = setup();
     seed([1,879,0]);
     const {p} = add(1);
-    const delivery = ledger.reserve(p, 'delivery', monday);
     const escort = ledger.reserve(p, 'escort', monday);
+    const delivery = ledger.reserve(p, 'delivery', monday);
+    expect(escort[0].points).toBe(1);
+    expect(delivery[0].points).toBe(0);
     const tentative = [...ledger.reserve(p, 'assist', monday, participant(2, 'tidebound')),
       ...ledger.reserve(p, 'weekly', monday), ...ledger.reserve(p, 'dragon', monday)];
     expect(tentative.filter(paysMilitary)).toEqual([]);
-    world.military.confirm([...delivery, ...escort, ...tentative]);
+    world.military.confirm([...escort, ...delivery, ...tentative]);
     expect(ledger.busy(1)).toBe(false);
     expect(ledger.reserve(p, 'assist', monday, participant(2, 'tidebound'))).toEqual([]);
     expect(status(1)).toMatchObject({ total: 880, rank: 8, current: { total: 1, transport: 6 } });
@@ -267,7 +330,7 @@ describe('军功结算与重连', () => {
     }, undefined, undefined, undefined, () => 1, () => at);
     const boss = world['monstersById'].get(world.spawnWorldBoss()!)!;
     const join = (characterId: number) => world.join('旅者' + characterId, { send() {} }, 0, boss, undefined, {}, null,
-      { characterId, faction: 'stonewatch', xp: totalXpForLevel(25), appearance: defaultAppearance('female') });
+      { characterId, faction: 'stonewatch', xp: totalXpForLevel(characterId === 1 ? 10 : 25), appearance: defaultAppearance('female') });
     const first = join(1), next = join(2), player = world['players'].get(first)!;
     world.military.roll(79000);
     boss.hp = 2700;
@@ -305,7 +368,7 @@ describe('军功结算与重连', () => {
     expect(ally.messages.filter(m => m.t === 'systemNotice').map(m => m.text)).toEqual(['旅者1 晋升为少将！','旅者2 晋升为元帅！']);
     expect(enemy.messages.filter(m => m.t === 'systemNotice')).toHaveLength(0);
     clock.at += day * 7;
-    expect(MILITARY_RANKS[status(2).rank].name).toBe('元帅');
+    expect(status(2).rank).toBe(MILITARY_RANKS.findIndex(r => r.name === '元帅'));
     expect(status(2).current.total).toBe(0);
   });
 });
@@ -314,7 +377,7 @@ describe('阵营周榜与补给', () => {
   it('跨周后先重连再切榜，旁观者也立即收到一次旧称号移除通知', () => {
     const { world, clock, ledger, add, latest } = setup();
     clock.at = monday - 300;
-    ledger.restore({ totals: [], open: [], recent: [], results: [{
+    ledger.restore({ totals: [{ id: 1, total: 40, combat: 40 }], open: [], recent: [], results: [{
       week: weekKey(clock.at - 7 * day), winners: [{ id: 1, name: '旅者1', faction: 'stonewatch', board: 'combat' }],
     }] });
     world.military.roll(50);
@@ -331,7 +394,7 @@ describe('阵营周榜与补给', () => {
     reconnect();
     expect(latest(messages)?.status.week).toBe(weekKey(monday));
     expect(latest(messages)?.status.title).toBeUndefined();
-    expect(badges()).toEqual([{ t: 'militaryBadge', id: p.id, badge: { rank: 0 } }]);
+    expect(badges()).toEqual([{ t: 'militaryBadge', id: p.id, badge: { rank: 1 } }]);
     clock.at = monday + 700;
     world.military.roll(1050);
     expect(badges()).toHaveLength(1);
@@ -353,13 +416,18 @@ describe('阵营周榜与补给', () => {
 
   it('北京跨周先清本周分、等旧事务确认才封榜，三榜按先后顺延，称号只保留一周', () => {
     const pending: {result: Results; done: () => void}[] = [];
-    const { world, ledger, add, status, clock } = setup({save() {}, transfer() {}, results(result, done) { pending.push({result, done}); }});
+    const { world, ledger, add, status, clock, seed } = setup({save() {}, transfer() {}, results(result, done) { pending.push({result, done}); }});
     const a = add(1), b = add(2), c = add(3), other = add(4, 'tidebound');
     const credit = (events: MilitaryEvent[]) => world.military.confirm(events);
     for (const {p} of [a,b,c,other]) {
       for (let i = 0; i < 15; i++) credit(ledger.reserve(p, 'delivery', clock.at));
-      for (let i = 0; i < 9; i++) credit(ledger.reserve(p, 'kill', clock.at,
-        participant(100 + i, p.faction === 'stonewatch' ? 'tidebound' : 'stonewatch')));
+      // 60 护运积分，再击败 6 名同衔对手，恰好达到总榜的 120 军功门槛。
+      for (let i = 0; i < 6; i++) {
+        const enemy = participant(100 * p.characterId + i, p.faction === 'stonewatch' ? 'tidebound' : 'stonewatch');
+        seed([enemy.characterId, status(p.characterId).total, 0]);
+        credit(ledger.reserve(p, 'kill', clock.at, enemy));
+      }
+      expect(status(p.characterId).current.total).toBe(120);
     }
     const late = ledger.reserve(a.p, 'escort', clock.at);
     expect(ledger.standings(3, 'stonewatch', monday).boards.total.place).toBe(3);
@@ -395,6 +463,24 @@ describe('阵营周榜与补给', () => {
     expect(list.rows.slice(0, 3).map(r => r.name)).toEqual(['旅者12','旅者1','旅者2']);
     expect(list.place).toBe(33);
     expect(ledger.standings(33, 'tidebound', monday).boards.total.rows).toEqual([]);
+  });
+
+  it('1 级未授衔可查榜，护送满 30 军功后可领列兵军需，晋升不补领', () => {
+    const { world, ledger, add, mentor, status } = setup();
+    const { p, messages } = add(1, 'stonewatch', 1, mentor);
+    const claim = { t: 'claimMilitary', week: weekKey(monday) } as const;
+    world.militaryAction(p.id, { t: 'militaryBoard' });
+    expect(messages.at(-1)).toMatchObject({ t: 'militaryBoard', standings: { boards: { total: { rows: [] } } } });
+    world.militaryAction(p.id, claim);
+    expect(messages.at(-1)).toMatchObject({ t: 'militaryError', text: expect.stringContaining('不足') });
+    for (let n = 0; n < 15; n++) world.military.confirm(ledger.reserve(p, 'escort', monday));
+    world.militaryAction(p.id, claim);
+    expect(status(1)).toMatchObject({ rank: 0, current: { total: 30, claimed: true, claimedRank: 0 } });
+    for (let n = 0; n < 5; n++) world.military.confirm(ledger.reserve(p, 'escort', monday));
+    expect(status(1)).toMatchObject({ rank: 1, current: { claimed: true, claimedRank: 0 } });
+    world.militaryAction(p.id, claim);
+    expect(messages.at(-1)).toMatchObject({ t: 'militaryError', text: expect.stringContaining('已经领取') });
+    expect(world.getPlayer(p.id)?.items).toMatchObject({ potion: 2, rations: 2, battle_sigil: 1 });
   });
 
   it('领取校验导师、周键、30 分、容量和在途操作，断线换实体后仍然每周一次', () => {

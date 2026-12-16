@@ -27,12 +27,12 @@ const board = contractBoardPosition(map.size, 'stonewatch');
 const officer = bountyOfficerPosition(map.size, 'stonewatch');
 
 /** 主线推进到第 2 章，满足周悬赏的解锁条件。 */
-function profile() {
-  const quests = readQuestState(undefined, 15);
+function profile(level = 15) {
+  const quests = readQuestState(undefined, level);
   quests.storyChapter = 1;
   return {
     characterId, faction: 'stonewatch' as const, appearance: defaultAppearance('male'),
-    xp: totalXpForLevel(15), quests,
+    xp: totalXpForLevel(level), quests,
   };
 }
 
@@ -154,9 +154,9 @@ describe('每周悬赏', () => {
     expect(world.weekly(id, 'abandon', entry.id)).toBe(false);
   });
 
-  it('六条全部交付时同一笔发放全清奖励', () => {
+  it.each([5, 15])('%i 级六条全部交付时同一笔发放全清奖励并授予列兵', (level) => {
     const world = new World(map), conn = new Conn();
-    const id = world.join('悬赏全清', conn, 0, officer, undefined, {}, null, profile());
+    const id = world.join('悬赏全清', conn, 0, officer, undefined, {}, null, profile(level));
     const p = player(world, id);
     const offers = weeklyOffers(p.quests.weekly, p.characterId);
     const last = offers.find((entry) => entry && entry.kind !== 'supply')!;
@@ -167,7 +167,7 @@ describe('每周悬赏', () => {
     const merit = p.assets.merit;
     expect(world.weekly(id, 'turnIn', last.id)).toBe(true);
     expect(p.quests.weekly.clearClaimed).toBe(true);
-    expect(conn.messages.filter(m => m.t === 'militaryStatus').at(-1)?.status.total).toBe(8);
+    expect(conn.messages.filter(m => m.t === 'militaryStatus').at(-1)?.status).toMatchObject({ total: 8, rank: 0 });
     expect(p.assets.merit).toBe(merit + last.merit + WEEKLY_CLEAR_MERIT);
     expect(world.getPlayer(id)!.items.dragon_ember ?? 0).toBeGreaterThanOrEqual(WEEKLY_CLEAR_EMBER);
   });

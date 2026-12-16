@@ -3,7 +3,7 @@ import { putInBag } from './bag';
 import type { Bag } from './bag';
 import type { Faction } from './villages';
 
-import { MAJOR, MILITARY_RANKS } from './militaryRanks';
+import { MAJOR, MILITARY_LEVEL_GAP, MILITARY_RANKS } from './militaryRanks';
 export * from './militaryRanks';
 export const MILITARY_SUPPLY_MIN = 30;
 export const MILITARY_POINTS = { delivery: 4, escort: 2, dragon: 4, weekly: 8, assist: 5 } as const;
@@ -12,17 +12,22 @@ export type MilitaryBoard = typeof MILITARY_BOARDS[number];
 export const MILITARY_TITLES = { total: '三军之冠', transport: '护运先锋', combat: '破阵勇士' } as const;
 export const MILITARY_MIN = { total: 120, transport: 24, combat: 20, escortTitle: 60, battleTitle: 40, opponents: 3 } as const;
 
-/** 军衔在协议和数组中均从零开始。角色等级不足时不授衔。 */
-export function militaryRank(total: number, combat: number): number {
-  for (let i = MILITARY_RANKS.length - 1; i > 0; i--) {
+/** 只按累计军功和其中的对战军功授衔。未授衔没有编号，列兵仍为 0。 */
+export function militaryRank(total: number, combat: number): number | undefined {
+  for (let i = MILITARY_RANKS.length - 1; i >= 0; i--) {
     const rank = MILITARY_RANKS[i];
     if (total >= rank.total && combat >= rank.combat) return i;
   }
-  return 0;
 }
 
-export function killPoints(ownRank: number, enemyRank: number): number {
-  return Math.max(4, Math.min(20, 10 + 2 * (enemyRank - ownRank)));
+export function withinMilitaryLevelGap(level: number, opponentLevel: number): boolean {
+  return level - opponentLevel <= MILITARY_LEVEL_GAP;
+}
+
+export function killPoints(ownRank: number | undefined, enemyRank: number | undefined): number {
+  // 仅在计算军衔差时，把未授衔视为比列兵低一档。
+  const difference = (enemyRank ?? -1) - (ownRank ?? -1);
+  return Math.max(4, Math.min(20, 10 + 2 * difference));
 }
 
 export function nonKillPoints(total: number, source: keyof typeof MILITARY_POINTS): number {
@@ -60,7 +65,10 @@ export function eligibleForTitle(board: MilitaryBoard, week: MilitaryWeek): bool
   }
 }
 
-export interface MilitaryStatus extends MilitaryBadge {
+export interface MilitaryStatus {
+  /** 所有阵营角色都有进度。未授衔时不下发 rank，也不显示头顶徽章。 */
+  rank?: number;
+  title?: MilitaryBoard;
   total: number;
   combat: number;
   week: string;

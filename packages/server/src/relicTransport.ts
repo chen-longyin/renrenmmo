@@ -72,7 +72,7 @@ export class RelicTransport {
     if (reason) p.conn.send({ t: 'villageHint', text: reason });
   }
   private problem(p: Player, action: RelicChannel, now: number, cargo?: Cargo): string | undefined {
-    if (!this.depot || !p.faction || p.dead || p.disconnectedUntil !== null || p.level < RELIC.minLevel) return '物资争夺需要达到 15 级并存活。';
+    if (!this.depot || !p.faction || p.dead || p.disconnectedUntil !== null || p.level < RELIC.minLevel) return `搬运物资需要达到 ${RELIC.minLevel} 级并存活。`;
     if (p.motion || p.path || p.moving || p.pendingTarget || p.pathJobSeq !== null) return '请先站定。';
     if (action === 'deliver') {
       if (!this.held(p)) return '身上没有封印物资。';
