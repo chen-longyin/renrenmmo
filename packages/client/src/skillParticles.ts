@@ -66,6 +66,9 @@ export class SkillParticles {
     for (const batch of this.batches.values()) batch.count = 0;
   }
 
+  /** 发射挂点已经位于模型表面，弹道不能再叠加身体光效的镜头偏移。 */
+  clearCameraOffset(): void { this.towardCamera.setScalar(0); }
+
   quad(texture: SkillTexture, at: THREE.Vector3, width: number, height: number,
     color: number, opacity: number, angle = 0, ground = false, facing?: THREE.Vector3): void {
     const batch = this.batches.get(texture)!;

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { defaultAppearance, JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, SKILLS } from '@mmo/shared';
 import { CharacterAssets, EntityView } from '../src/entities';
+import { BowEffects } from '../src/bowEffects';
 import { KeyboardMovement } from '../src/keyboardMovement';
 import runGaits from '../src/runGaits.json';
 import manifest from '../combat-manifest.json';
@@ -60,7 +61,7 @@ function fixture(creature = false, skeleton?: THREE.Object3D) {
   const view = new EntityView({
     id: 7, kind: creature ? 'monster' : 'player', name: '动作衔接验证', hp: 100, maxHp: 100,
     appearance: defaultAppearance('male'), ...(creature ? { monsterKind: 'slime' as const } : {}),
-  }, !creature, assets, { sword: item, pistol_1: item, mage_staff_1: item, axe_3: item, shield_1: item, potion: item });
+  }, !creature, assets, { sword: item, bow_1: item, bow_2: item, pistol_1: item, mage_staff_1: item, axe_3: item, shield_1: item, potion: item });
   views.push(view);
   const bone = view.root.getObjectByName('arm')!;
   const shownLeg = view.root.getObjectByName('leg')!;
@@ -78,6 +79,29 @@ function fixture(creature = false, skeleton?: THREE.Object3D) {
 }
 
 describe('角色单次动作衔接', () => {
+  it('持弓起手时重复同步装备不打断，相同武器类型换弓、死亡和复位会取消待发的箭', () => {
+    const { view } = fixture();
+    const bows = new BowEffects();
+    const draw = () => {
+      view.performTechnique('attack', 0, 10);
+      return bows.fire(7, view, 0, undefined, { x: 0, z: 1 });
+    };
+    view.setEquipment({ mainHand: 'bow_1' });
+    const first = draw();
+    view.setEquipment({ mainHand: 'bow_1' });
+    expect(first?.cancelled).toBe(false);
+    view.setEquipment({ mainHand: 'bow_2' });
+    expect(first?.cancelled).toBe(true);
+    const second = draw();
+    view.setDead(true);
+    expect(second?.cancelled).toBe(true);
+    expect(draw()).toBeUndefined();
+    view.setDead(false);
+    const third = draw();
+    view.place(10, 20);
+    expect(third?.cancelled).toBe(true);
+  });
+
   it.each([[2, .933], [3, 1.133]])('慢帧下远端玩家 %i 的倒地动作追上音频时钟，保留触地帧', (id, contact) => {
     let now = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -909,6 +933,27 @@ describe('持械时的全身与上身衔接', () => {
     view.setDead(true);
     expect(item.visible).toBe(true);
     expect(bottle.visible).toBe(false);
+  });
+
+  it.each(['attack','powerShot','multiShot','flurry','arrowRain'] as const)('喝药中开始持弓射击 %s，抬弓前恢复弓并收起药瓶', skill => {
+    const node = (name: string) => Object.assign(new THREE.Group(), { name });
+    const body = node('spine_01');
+    body.add(node('hand_r'), node('hand_l').add(node('Shield_L')));
+    const { view, current } = fixture(false, body);
+    view.setEquipment({ mainHand: 'bow_1' });
+    view.drink();
+    const bow = view.root.getObjectByName('item_bow_1')!;
+    const bottle = view.root.getObjectByName('DrinkBottle')!;
+    expect(current()).toBe('Drink');
+    expect(bow.visible).toBe(false);
+    expect(bottle.visible).toBe(true);
+    view.performTechnique(skill, 0, 10);
+    expect(current()).not.toBe('Drink');
+    expect(bow.visible).toBe(true);
+    expect(bottle.visible).toBe(false);
+    view.update(.15);
+    expect(bow.visible).toBe(true);
+    expect(view.bowDraw?.skill).toBe(skill === 'arrowRain' ? undefined : skill);
   });
 
   it('喝药中换装和模型迟到仍隐藏新武器，出手打断后立即恢复', () => {

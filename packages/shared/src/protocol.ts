@@ -78,6 +78,8 @@ export interface SkillHitFx {
   technique?: SkillId;
   /** 起手由 technique 播放，连射后续命中和多重射击副目标另补弹道。 */
   pistolShot?: 'primary' | 'extra';
+  /** 持弓疾风连射的实际结算段，从 0 开始。只用于表现，不能据此补发缺失的命中。 */
+  flurryIndex?: number;
   overcharge?: true;
   absorbed?: number;
   /** 套装追加伤害或特殊命中，用来选择飘字与音效。 */

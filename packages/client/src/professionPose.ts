@@ -4,6 +4,25 @@ type Joint = { node: Object3D; original: Quaternion };
 const ease = (t: number) => MathUtils.smoothstep(t,0,1);
 const pulse = (t: number, peak: number) => t <= peak ? ease(t / peak) : ease((1-t)/(1-peak));
 
+/** 每段从起手计时。图鉴采样、游戏手臂、弹道和反馈共用这条时间轴。 */
+const basicShot = { releaseMs: 150, cycleMs: 630, count: 1 };
+export const BOW_SHOTS = {
+  attack: basicShot, multiShot: basicShot,
+  powerShot: { releaseMs: 180, cycleMs: 850, count: 1 },
+  flurry: { releaseMs: 120, cycleMs: 400, count: 3 },
+} as const;
+export type BowShot = keyof typeof BOW_SHOTS;
+export const BOW_FLIGHT_MS = 160;
+export function isBowShot(id: string): id is BowShot { return Object.hasOwn(BOW_SHOTS, id); }
+
+/** 七阶手持模型的局部原点都是握点。挂在手持副本上，继承体型、转向和抬弓姿势。 */
+export function mountBowRelease(bow: Object3D): Object3D {
+  const point = new Object3D();
+  point.name = 'BowRelease';
+  bow.add(point);
+  return point;
+}
+
 /** 人形动作在基础步态采样后叠加。手腕目标按本人臂长缩放，双脚继续跟随移动。 */
 export class ProfessionPose {
   private readonly joints: Joint[];
@@ -30,9 +49,10 @@ export class ProfessionPose {
   }
   start(id: string): void {
     this.action=id;
-    this.elapsed=0;
-    this.length=id==='whirlwind'?1.5:id==='flurry'?1.2:id==='backstep'?.4:id==='shieldBash'?.52:
-      id==='powerShot' || id==='arrowRain'?.85:id==='bastion' || id==='pledge'?1.15:.63;
+    this.elapsed=id ? 0 : 1;
+    this.length=isBowShot(id) ? BOW_SHOTS[id].cycleMs * BOW_SHOTS[id].count / 1000 :
+      id==='whirlwind'?1.5:id==='backstep'?.4:id==='shieldBash'?.52:
+      id==='arrowRain'?.85:id==='bastion' || id==='pledge'?1.15:.63;
   }
   restore(): void {
     if (this.applied) for(const j of this.joints) j.node.quaternion.copy(j.original);
@@ -67,9 +87,9 @@ export class ProfessionPose {
     this.q.setFromUnitVectors(original,target).multiply(joint.quaternion);
     joint.quaternion.slerp(this.q,weight);
   }
-  apply(dt:number, root:Object3D, bow?:Object3D):void {
+  apply(dt:number, root:Object3D, bow?:Object3D, shotElapsedMs?:number):void {
     if (this.joints.length!==7) return;
-    this.elapsed+=dt;
+    this.elapsed=shotElapsedMs === undefined ? this.elapsed + dt : Math.max(0,shotElapsedMs)/1000;
     const t=Math.min(1,this.elapsed/Math.max(.001,this.length));
     if (!bow && t>=1) return;
     for(const j of this.joints) j.original.copy(j.node.quaternion);
@@ -78,10 +98,14 @@ export class ProfessionPose {
     const kind=this.action;
     if (bow) {
       // 预备、抬弓、拉满、松弦、回收，连射时保持抬弓。
-      const phase=kind==='flurry' && t<1 ? (t*3)%1 : t;
-      const draw=ease(phase/.53)*(1-ease((phase-.55)/.21));
+      const shot=isBowShot(kind) ? BOW_SHOTS[kind] : undefined;
+      const phase=shot && t<1 ? (t*shot.count)%1 : t;
+      const release=shot ? shot.releaseMs/shot.cycleMs : .55;
+      const draw=ease(phase/(shot ? release*.96 : .53))*(1-ease((phase-release)/.21));
       const retreat=kind==='backstep' ? pulse(t,.38) : 0;
-      const lift=kind==='backstep' ? 0 : ease(t/.27)*(1-ease((t-.74)/.26));
+      const raised=shot ? release*.6/shot.count : .27;
+      const lower=kind==='flurry' ? .84 : .74;
+      const lift=kind==='backstep' ? 0 : ease(t/raised)*(1-ease((t-lower)/(1-lower)));
       const rise=kind==='arrowRain'?.38*lift:0;
       this.spine.rotateY(-.32*lift+.19*retreat);
       this.spine.rotateX(-.22*retreat);

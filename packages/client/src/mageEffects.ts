@@ -5,8 +5,9 @@ import { SkillParticles } from './skillParticles';
 import type { EffectTextureLoader } from './skillParticles';
 import type { SkillActor } from './skillEffects';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
+import { BowEffects } from './bowEffects';
 
-type SpellVisual = import('@mmo/shared').SkillId | 'star' | 'arrow' | 'bulletRain';
+type SpellVisual = import('@mmo/shared').SkillId | 'star' | 'bulletRain';
 interface SpellActor extends SkillActor {
   staffTip?(out: THREE.Vector3): boolean;
   staffGuide?(out: THREE.Vector3): boolean;
@@ -14,6 +15,7 @@ interface SpellActor extends SkillActor {
 
 /** 复用 Kenney 贴图和固定批次，法术与状态均由可靠消息驱动。 */
 export class MageEffects {
+  readonly bows = new BowEffects();
   private readonly batch: SkillParticles;
   private readonly actors = new Map<number, { actor: SpellActor; shield: number; frost: number; cast: MageCast | null }>();
   private readonly releases = Array.from({ length: 32 }, () => ({ owner: 0, until: 0, at: 0, skill: 'fireBolt' as SpellVisual, pendingTip: false, from: new THREE.Vector3(), to: new THREE.Vector3() }));
@@ -37,8 +39,12 @@ export class MageEffects {
     Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + (skill === 'arrowRain' || skill === 'bulletRain' ? 3100 : skill === 'whirlwind' ? 1500 : skill === 'starfall' ? 900 : skill === 'arcaneBurst' ? 700 : 450) });
     burst.from.set(from.x, 1.2, from.z); burst.to.set(to.x, skill === 'arcaneBurst' ? .12 : 1.1, to.z);
   }
-  remove(id: number): void { this.actors.delete(id); for (const b of this.releases) if (b.owner === id) b.until = 0; }
-  update(now: number, camera: THREE.Camera, selfId: number, selectedId: number, low: boolean): void {
+  remove(id: number): void {
+    this.actors.delete(id);
+    this.bows.remove(id);
+    for (const b of this.releases) if (b.owner === id) b.until = 0;
+  }
+  update(now: number, camera: THREE.Camera, selfId: number, selectedId: number, low: boolean, frameTime = performance.now()): void {
     // 法术光点贴着杖头和掌心，近景时过大的镜头偏移会让光点脱离挂点。
     this.batch.begin(camera, .025);
     let enhanced = 0;
@@ -96,12 +102,6 @@ export class MageEffects {
           this.point.set(b.to.x + r * Math.cos(i * 2.4), .1 + 7 * (1-phase*phase), b.to.z + r * Math.sin(i * 2.4));
           this.batch.quad('light_01', this.point, star ? .75 : .14, 2, tint, .85 * Math.min(1,(1-t)*9));
         }
-      } else if (b.skill === 'arrow' || b.skill === 'powerShot') {
-        for (let i = 0; i < (low ? 3 : 7); ++i) {
-          this.point.lerpVectors(b.from, b.to, THREE.MathUtils.clamp((t - .18)*1.65 - i*.035, 0, 1));
-          const size = (b.skill === 'powerShot' ? .46 : .25) * (1-i*.1);
-          this.batch.quad('light_01', this.point, size, size, i ? 0x4de194 : 0xfff5ae, 1-t*t);
-        }
       } else if (b.skill === 'whirlwind' || b.skill === 'holyShock' || b.skill === 'taunt' || b.skill === 'bastion') {
         const spin = b.skill === 'whirlwind';
         const pos = this.actors.get(b.owner)?.actor.root.position ?? b.from;
@@ -133,7 +133,10 @@ export class MageEffects {
         this.batch.quad('magic_02', this.point, .7+t, .7+t, hue, 1-t*t, t*2);
       }
     }
+    this.batch.clearCameraOffset();
+    this.bows.setFocus(selfId, selectedId);
+    this.bows.update(this.batch, low, frameTime);
     this.batch.end();
   }
-  dispose(): void { this.actors.clear(); this.batch.dispose(); }
+  dispose(): void { this.actors.clear(); this.bows.remove(); this.batch.dispose(); }
 }

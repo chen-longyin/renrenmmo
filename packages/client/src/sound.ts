@@ -236,7 +236,7 @@ export class SoundPlayer {
     this.setScene(TITLE);
   }
 
-  cancel(key: string): void {
+  cancel(key: SoundGroup): void {
     for (const [source, { group }] of this.playing) if (key === group) this.stopSource(source);
   }
 

@@ -15,7 +15,8 @@ import type {
   ActiveEffect, Appearance, AvatarModel, CharacterKind, Equipment, EquipSlot, Faction,
   ItemId, MonsterKind, SkillHitFx, WeaponKind,
 } from '@mmo/shared';
-import { ProfessionPose } from './professionPose';
+import { isBowShot, mountBowRelease, ProfessionPose } from './professionPose';
+import { BowDraw } from './bowEffects';
 import { createHeldWeapon, loadQuiver, watchItemModel } from './drops';
 import type { ItemAssets, ItemModel } from './drops';
 import { BASE_BODY_LAYERS, npcOutfitRef, wornModelRef } from './equipmentModels';
@@ -411,6 +412,8 @@ export class EntityView {
   }
 
   private professionPose?: ProfessionPose;
+  bowDraw?: BowDraw;
+  private bowRelease?: THREE.Object3D;
   private quiver?: THREE.Object3D;
   private relicBag?: THREE.Object3D;
   setRelicBag(carrying: boolean, create: () => THREE.Object3D | undefined): void {
@@ -856,7 +859,10 @@ export class EntityView {
       this.pistolSocket = model.getObjectByName('Pistol_R') ?? null;
       this.shieldSocket = model.getObjectByName('Shield_L') ?? null;
       this.shieldPose = ShieldGripPose.fromModel(model);
-      if (this.player) this.professionPose = new ProfessionPose(model);
+      if (this.player) {
+        this.professionPose = new ProfessionPose(model);
+        if (this.bowDraw) this.professionPose.start(this.bowDraw.skill);
+      }
       if (this.player) this.stridePose = StridePose.fromModel(model);
       this.bindPose = source.scene;
       this.attachRelicBag();
@@ -1024,6 +1030,7 @@ export class EntityView {
 
   /** 直接放到某个位置，不改变朝向。 */
   place(x: number, z: number): void {
+    this.interruptBow();
     this.contacts?.reset();
     this.displacedUntil = 0;
     this.motionDistance = 0; this.motionRatio = 1; this.walking = false;
@@ -1128,6 +1135,7 @@ export class EntityView {
     this.deathStartedAt = dead && this.remotePlayer && !instant ? performance.now() : undefined;
     this.contacts?.reset();
     if (dead) {
+      this.interruptBow();
       this.combatStance = false;
       this.magePose = null;
       this.reloadDeadline = null;
@@ -1152,6 +1160,7 @@ export class EntityView {
     const before = this.equipment;
     this.equipment = { ...gear };
     const change = before.mainHand !== gear.mainHand || motionStyle(before) !== motionStyle(gear);
+    if (change) this.interruptBow();
     for (const slot of EQUIP_SLOTS) if (before[slot] !== gear[slot] || (slot === 'mainHand' && change)) this.attachItem(slot);
     this.refreshSetGlow();
     if (change) {
@@ -1202,6 +1211,7 @@ export class EntityView {
       this.enchantEffect = undefined;
       this.weaponObject?.removeFromParent();
       this.weaponObject = null;
+      this.bowRelease = undefined;
     }
     const item = this.equipment[slot], body = this.model, appearance = this.mountedAppearance;
     if (!item || !body || !appearance) return;
@@ -1257,6 +1267,7 @@ export class EntityView {
     }
     weapon.scale.multiplyScalar(handScale(item, bodyScale));
     if (this.weaponKind === 'bow' && this.itemAssets[item]?.held) {
+      this.bowRelease = mountBowRelease(weapon);
       const spine = this.model?.getObjectByName('spine_02');
       const rest = this.bindPose?.getObjectByName('spine_02');
       if (spine && rest) void loadQuiver().then(bag => {
@@ -1427,8 +1438,30 @@ export class EntityView {
     if (this.hairAnchor) this.hairAnchor.visible = !this.worn.has('head');
   }
 
-  /** 朝目标攻击一次，返回是否播出了需要等到接触帧的持械挥击。 */
+  /** 手持模型延迟加载时仍使用当前左手。远端简化模型没有骨骼才回退至身体。 */
+  bowPosition(out: THREE.Vector3): void {
+    const anchor = this.bowRelease ?? this.shieldSocket;
+    if (anchor) anchor.getWorldPosition(out);
+    else out.copy(this.root.position).addScaledVector(THREE.Object3D.DEFAULT_UP, this.height * .65);
+  }
+
+  private interruptBow(): void {
+    if (!this.bowDraw) return;
+    this.bowDraw.interrupt();
+    this.bowDraw = undefined;
+    this.professionPose?.start('');
+  }
+
   performTechnique(skill: import('@mmo/shared').SkillId | 'attack', x: number, z: number): void {
+    this.interruptBow();
+    if (!this.dead && this.weaponKind === 'bow' && (isBowShot(skill) || skill === 'arrowRain')) {
+      // 喝药时武器被隐藏。先结束举瓶动作，再让本次射击采样可见的弓。
+      if (this.drinkAction && this.transient === this.drinkAction) {
+        this.transient = null;
+        this.refreshAction();
+      }
+      if (skill !== 'arrowRain') this.bowDraw = new BowDraw(skill);
+    }
     if (skill === 'chargedStrike') { this.attack(x, z, { chargedStrike: true }); return; }
     if (skill === 'manaFlow') { this.releaseSpell('arcaneShield',x,z); return; }
     this.professionPose?.start(skill);
@@ -1442,6 +1475,7 @@ export class EntityView {
     else if (skill === 'whirlwind' || skill === 'holyShock') this.attack(x,z);
   }
 
+  /** 朝目标攻击一次，返回是否播出了需要等到接触帧的持械挥击。 */
   attack(x: number, z: number, skillFx?: SkillHitFx): boolean {
     this.setResting(false, true);
     if (this.dead) return false;
@@ -1583,6 +1617,7 @@ export class EntityView {
   setResting(resting: boolean, interrupted = false): void {
     if (resting && (this.dead || this.moving || this.punching)) return;
     if (this.resting === resting) return;
+    if (resting) this.interruptBow();
     this.resting = resting;
     this.sittingDown = resting;
     this.transient = null;
@@ -1595,6 +1630,7 @@ export class EntityView {
   setCombatPose(skill: CombatPose, until: number, duration: number, landing?: JumpLanding): void {
     const now = performance.now();
     if (this.dead || until <= now) return;
+    this.interruptBow();
     const current = this.combatPose;
     if (skill === this.motionPrediction) {
       this.motionPrediction = null;
@@ -1680,6 +1716,7 @@ export class EntityView {
   drink(): void {
     if (this.dead || this.moving || this.punching || this.magePose || this.combatPose ||
         this.reloadDeadline !== null || !this.drinkAction) return;
+    this.interruptBow();
     this.playTransient(this.drinkAction);
   }
 
@@ -1711,7 +1748,7 @@ export class EntityView {
     this.playTransient(this.castAction);
   }
 
-  update(dt: number, screenUp = THREE.Object3D.DEFAULT_UP): void {
+  update(dt: number, screenUp = THREE.Object3D.DEFAULT_UP, frameTime = performance.now()): void {
     this.enchantEffect?.update(dt);
     if (this.magePose && (this.dead || performance.now() >= this.mageDeadline || this.combatPose)) {
       this.magePose = null; this.refreshAction();
@@ -1788,7 +1825,7 @@ export class EntityView {
     }
     // 远处玩家仍逐帧插值位置与朝向，只降低骨骼采样频率。
     dt += this.animationElapsed;
-    if (!this.foreground && dt < 1 / 12) {
+    if (!this.foreground && dt < 1 / 12 && !this.bowDraw) {
       this.animationElapsed = dt;
       return;
     }
@@ -1805,7 +1842,7 @@ export class EntityView {
     const steps = this.punching && this.trail?.sampling && edge ? Math.max(1, Math.ceil(dt * 60)) : 1;
     const step = dt / steps;
     for (let i = 0; i < steps; i++) {
-      this.updateAnimation(step);
+      this.updateAnimation(step, frameTime);
       this.trail?.update(step, this.punching ? (this.heldMotions ? this.weaponObject : this.weaponSocket) : null, edge);
     }
   }
@@ -1901,6 +1938,7 @@ export class EntityView {
     this.punching = false;
     this.talkLeft = this.idleElapsed = 0;
     this.weaponSocket = this.weaponObject = this.drinkBottle = this.pistolSocket = null;
+    this.bowRelease = undefined;
     this.hairAnchor = null;
     for (const { material } of this.ownedMaterials) material.dispose();
     this.ownedMaterials.length = 0;
@@ -2038,7 +2076,7 @@ export class EntityView {
     }
   }
 
-  private updateAnimation(dt: number): void {
+  private updateAnimation(dt: number, frameTime = performance.now()): void {
     this.professionPose?.restore();
     this.stridePose?.restore();
     this.shieldPose?.restore();
@@ -2054,7 +2092,11 @@ export class EntityView {
     }
     const bow = this.weaponKind === 'bow' ? this.weaponObject ?? undefined : undefined;
     this.shieldPose?.apply(dt, this.worn.has('offHand') || !!bow, FADE_SECONDS);
-    if (!this.dead && !this.resting && !this.drinkBottle?.visible) this.professionPose?.apply(dt, this.root, bow);
+    if (!this.dead && !this.resting && !this.drinkBottle?.visible) {
+      const elapsed = this.bowDraw && frameTime - this.bowDraw.startedAt;
+      this.professionPose?.apply(dt, this.root, bow, elapsed);
+      if (this.bowDraw?.finished(frameTime)) this.bowDraw = undefined;
+    }
   }
 
   private playTransient(action: THREE.AnimationAction): void {

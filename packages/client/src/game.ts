@@ -2,6 +2,8 @@ import { MilitaryPanel } from './militaryPanel';
 import { killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
+import type { BowImpact } from './bowEffects';
+import { isBowShot } from './professionPose';
 import { STAFF_FLIGHT_MS, STAFF_RELEASE_MS } from './weaponMotions';
 import { professionSpeed, frostSpeedFactor, firearmProblem, isRangerShot, SPARK_MAX_STACKS } from '@mmo/shared';
 import type { MageCast, CharacterClass } from '@mmo/shared';
@@ -365,6 +367,8 @@ export class Game {
     this.firearmEffects = new FirearmEffects(this.world.scene);
     this.skillEffects = new SkillEffects(this.world.scene);
     this.mageEffects = new MageEffects(this.world.scene);
+    this.mageEffects.bows.onRelease = (id, at) => this.playAt('bowString', at.x, at.z, id === this.selfId);
+    this.mageEffects.bows.onCancel = hit => this.sound.cancel(hit);
     this.telegraphs = new BossTelegraphs(this.world.scene);
     this.appearanceEditor = new AppearanceEditor(assets);
     this.appearanceEditor.onSave = (appearance) => this.net.send({ t: 'changeAppearance', appearance });
@@ -852,6 +856,12 @@ export class Game {
         }
         // 持枪的印记与后跃保留原持枪／装填动画，不能套用弓或盾的手臂姿势。
         if (msg.weapon !== 'pistol') actor.performTechnique(msg.skill, center.x, center.z);
+        if (msg.weapon === 'bow' && isBowShot(msg.skill)) {
+          // 强力射击有唯一目标。多重射击和连射等实际 hit 再登记各支箭。
+          if (msg.skill === 'powerShot' && msg.target)
+            this.fireBow(msg.id, actor, msg.target, center);
+          break;
+        }
         this.mageEffects.release(msg.id, msg.skill, origin, center, msg.at);
         if (msg.skill !== 'taunt' && msg.skill !== 'backstep') {
           const cue = msg.skill === 'mark' ? 'charge' : msg.weapon === 'bow' ? 'bowString' :
@@ -1304,16 +1314,25 @@ export class Game {
     }
   }
 
+  private fireBow(from: number, actor: EntityView, to: number, aim: Point, flurryIndex?: number): BowImpact | undefined {
+    // 两帧之间也可能换目标并收到一批命中，池满时用此刻的选中对象决定保留哪支箭。
+    const bows = this.mageEffects.bows;
+    bows.setFocus(this.selfId, this.selectedId);
+    return bows.fire(from, actor, to, to ? this.viewOf(to)?.root.position : undefined, aim, flurryIndex);
+  }
+
   private onHit(from: number, to: number, damage: number, shot?: Extract<ServerMsg, { t: 'hit' }>['shot'], skillFx?: SkillHitFx): void {
     if (to === this.selfId) { this.attackerId = from; this.attackerUntil = performance.now() + 6000; }
     const attacker = this.viewOf(from);
     const target = this.viewOf(to);
     const secondary = skillFx?.thorns || skillFx?.set === 'windExtra' || skillFx?.set === 'spellEcho' || skillFx?.set === 'riftEcho';
+    let bow: BowImpact | undefined;
     if (!secondary && shot?.bow) {
       const point = target?.root.position ?? shot.target;
-      attacker?.performTechnique('attack', point.x, point.z);
-      this.mageEffects.release(from, 'arrow', shot.origin, point, this.net.serverNow());
-      this.playAt('bowString', shot.origin.x, shot.origin.z, from === this.selfId);
+      if (attacker?.alive) {
+        attacker.performTechnique('attack', point.x, point.z);
+        bow = this.fireBow(from, attacker, to, point);
+      }
     } else if (!secondary && shot?.staff) {
       const position = target?.root.position ?? shot.target;
       if (attacker?.weaponKind === 'staff') attacker.shoot(position.x, position.z, target?.height ?? 1.1, shot.interval);
@@ -1354,11 +1373,11 @@ export class Game {
     const remote = this.remotes?.get(from === this.selfId ? to : from);
     if (own) this.soundtrack?.hit(performance.now(),remote?.kind === 'player',remote?.monsterKind === 'ancientDragon');
     const melee = !shot && !skillFx?.spell && !skillFx?.technique;
-    if (attacker && (skillFx?.technique === 'flurry' || skillFx?.technique === 'multiShot')) {
+    if (attacker && skillFx?.technique && isBowShot(skillFx.technique)) {
       if (skillFx.pistolShot === 'extra') {
         this.rangerShot(from, attacker, target.root.position, target.height, skillFx.technique, skillFx.overcharge, skillFx.technique === 'multiShot');
-      } else if (!skillFx.pistolShot) {
-        this.mageEffects.release(from, 'arrow', attacker.root.position, target.root.position, this.net.serverNow());
+      } else if (!skillFx.pistolShot && attacker.bowDraw?.skill === skillFx.technique) {
+        bow = this.fireBow(from, attacker, to, target.root.position, skillFx.flurryIndex);
       }
     }
     const swing = melee && !skillFx?.repel && (attacker?.attack(x, z, skillFx) ?? false);
@@ -1371,10 +1390,11 @@ export class Game {
     }
     const staffBolt = shot?.staff || (attacker?.weaponKind === 'staff' &&
       (skillFx?.spell === 'fireBolt' || skillFx?.spell === 'frostBolt'));
-    const flight = staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : 0;
+    const flight = bow ? Math.max(0, bow.impactAt - performance.now()) / 1000 :
+      staffBolt ? (STAFF_RELEASE_MS + STAFF_FLIGHT_MS) / 1000 : 0;
     if (!melee) {
       // 飞行音效交给音频时钟。等到渲染帧再响会晚于已排程的倒地声。
-      const group = flight ? { from, to } : undefined;
+      const group = bow ?? (flight ? { from, to } : undefined);
       const impact = rangedImpactCue(skillFx, staffBolt);
       if (impact) this.playAt(impact, x, z, own, group, flight);
       if (skillFx?.crit && own) this.playAt('crit', x, z, true, group, flight);
@@ -1382,7 +1402,7 @@ export class Game {
         this.playAt(damage >= this.selfMaxHp * .2 ? 'wound' : 'hurt', x, z, true, group, flight);
     }
     this.sparks.hit({
-      target: target.root, attacker: attacker?.root, height: target.height,
+      target: target.root, attacker: attacker?.root, height: target.height, bow,
       from: attacker?.root.position, kind: shot?.bow ? 'bow' : shot?.staff ? 'staff' : shot ? 'pistol' : skillFx?.repel ? undefined : attacker?.weaponKind, swing,
       contactTime: swing ? attacker?.meleeContactTime : flight,
       onImpact: () => {
@@ -1404,8 +1424,7 @@ export class Game {
     const x = pos.x + direction.x * range, z = pos.z + direction.z * range;
     if (shot?.bow) {
       view.performTechnique('attack', x, z);
-      this.mageEffects.release(id, 'arrow', pos, { x, z }, this.net.serverNow());
-      this.playAt('bowString', pos.x, pos.z, id === this.selfId);
+      this.fireBow(id, view, 0, direction);
     } else if (shot?.staff) {
       if (view.weaponKind === 'staff') view.shoot(x, z, pos.y + view.height * .6, shot.interval);
       this.mageEffects.release(id, 'star', pos, { x, z }, this.net.serverNow(), true);
@@ -2680,7 +2699,7 @@ export class Game {
       if (this.selfRestAt && !this.local.moving && !this.selfDead) {
         this.selfView.setResting(true); this.selfView.turnTo(this.selfRestAt.x, this.selfRestAt.z);
       }
-      this.selfView.update(dt, this.rig.screenUp);
+      this.selfView.update(dt, this.rig.screenUp, now);
     }
 
     // 其他实体显示的是稍早一点的状态，这样总有前后两个快照可以插值。
@@ -2711,7 +2730,7 @@ export class Game {
           remote.view.setResting(true); remote.view.turnTo(remote.restAt.x, remote.restAt.z);
         } else if (!remote.restAt) remote.view.setResting(false);
       }
-      remote.view.update(dt, this.rig.screenUp);
+      remote.view.update(dt, this.rig.screenUp, now);
     }
     for (const drop of this.drops.values()) drop.update(dt, renderTime + INTERP_DELAY_MS, this.rig.screenUp);
     this.updateMerchant(dt);
@@ -2759,7 +2778,7 @@ export class Game {
     const appearance = this.appearanceAvailability(now);
     this.hud.setAppearanceAvailability(appearance.available, appearance.note);
 
-    this.mageEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId, this.quality.lowDetail);
+    this.mageEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId, this.quality.lowDetail, now);
     this.renderer.render(this.world.scene, this.rig.camera);
     this.labels.render(this.world.scene, this.rig.camera);
     this.portraits.queue.update();

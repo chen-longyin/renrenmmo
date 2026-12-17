@@ -1787,6 +1787,7 @@ export class World {
         const landed = this.dealDamage(p, t, Math.round(damage * (crit ? p.stats.critDamage : 1)), now, undefined,
           { technique: skill, ...(crit ? { crit: true } : {}),
             ...(pistol ? { pistolShot: seq.remaining === def.count && t.id === seq.target ? 'primary' : 'extra' } : {}),
+            ...(skill === 'flurry' && !pistol ? { flurryIndex: def.count - seq.remaining } : {}),
             ...(seq.sparkBonus ? { overcharge: true } : {}) }, skill === 'arrowRain' ? 'ground' : ranged ? 'ranged' : 'melee');
         if (landed !== false && !t.dead && skill === 'shieldBash' && t.kind === 'monster' && !t.elite && t !== this.boss && !t.relicGuard) {
           t.stunnedUntil = now + 1000;

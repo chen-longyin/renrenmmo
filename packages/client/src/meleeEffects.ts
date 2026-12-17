@@ -165,6 +165,7 @@ interface Burst {
 }
 
 interface Contact {
+  bow?: { readonly cancelled: boolean };
   target: THREE.Object3D;
   attacker?: THREE.Object3D;
   height: number;
@@ -202,7 +203,7 @@ export class HitSparks {
     const now = this.now();
     let remaining = 0;
     for (const hit of this.pending) {
-      if (hit.target !== target) continue;
+      if (hit.target !== target || hit.bow?.cancelled) continue;
       const seconds = (hit.impactAt - now) / 1000;
       remaining = Math.max(remaining, Math.min(hit.delay, seconds));
     }
@@ -241,7 +242,7 @@ export class HitSparks {
     for (const contact of this.pending) {
       // 动画 dt 会被截断；用实际经过时间丢弃后台期间错过的接触，避免恢复后补播。
       const remaining = (contact.impactAt - now) / 1000;
-      if (remaining <= -BURST_LIFETIME || !contact.target.parent || (contact.attacker && !contact.attacker.parent)) continue;
+      if (contact.bow?.cancelled || remaining <= -BURST_LIFETIME || !contact.target.parent || (contact.attacker && !contact.attacker.parent)) continue;
       // 挥击随骨骼动画推进。弹道按真实时间飞行，慢帧下第一帧经过落点即可闪光。
       contact.delay = contact.flight ? remaining : contact.delay - dt;
       if (contact.delay > 0) {

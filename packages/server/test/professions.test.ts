@@ -66,6 +66,30 @@ describe('职业战斗', () => {
     expect(m.hp).toBe(hp);
   });
 
+  it('服药后立刻持弓普攻，保留治疗、消耗和补给冷却', () => {
+    const { world, id, p, messages } = setup('archer', { mainHand: 'bow_1' });
+    p.bag.slots[1] = { item: 'potion', count: 2 };
+    p.hp = 1;
+    p.nextPotionAt = 0;
+    expect(world.useItem(id, 'potion', 1000)).toBe(true);
+    world['playerAttack'](p, 1020);
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'heal', id, source: 'potion' }));
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'hit', from: id, shot: expect.objectContaining({ bow: true }) }));
+    expect(world.useItem(id, 'potion', 1100)).toBe(false);
+    expect(world.getPlayer(id)?.items.potion).toBe(1);
+    expect(p.hp).toBe(1 + ITEMS.potion.heal!);
+  });
+
+  it('持弓连射按实际结算段编号，服务器延迟处理两段时仍各有段号', () => {
+    const { world, id, p, messages } = setup('archer', { mainHand: 'bow_7' });
+    expect(world.useSkill(id, 'flurry', 0)).toBe(true);
+    world['tickTechnique'](p, 810);
+    world['tickTechnique'](p, 860);
+    const hits = messages.filter(m => m.t === 'hit' && m.from === id);
+    expect(hits.map(m => m.t === 'hit' && m.skillFx?.flurryIndex)).toEqual([0, 1, 2]);
+    expect(p.focus).toBe(70);
+  });
+
   it('游侠的连射逐次校验目标，后跃中断连射，消耗只结算一次', () => {
     const { world, id, p, m } = setup('archer', { mainHand: 'bow_7' });
     p.focus = 29;
@@ -232,6 +256,7 @@ describe('游侠持枪战斗', () => {
     const hits = messages.filter(msg => msg.t === 'hit' && msg.skillFx?.overcharge);
     expect(hits).toHaveLength(n!);
     if (skill === 'flurry') expect(hits.map(msg => msg.t === 'hit' && msg.skillFx?.pistolShot)).toEqual(['primary', 'extra', 'extra']);
+    for (const msg of hits) if (msg.t === 'hit') expect(msg.skillFx?.flurryIndex).toBeUndefined();
   });
 
   it('同一发多重射击按目标区分 PvP 星火加成，副目标只补弹道', () => {
