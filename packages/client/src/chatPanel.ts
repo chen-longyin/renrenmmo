@@ -120,9 +120,18 @@ export class ChatPanel {
       const name = ev.target instanceof Element ? ev.target.closest<HTMLButtonElement>('button[data-reply]')?.dataset.reply : undefined;
       if (name) this.openWhisper(name, ev.detail === 0 ? 'keyboard' : this.touchInput ? 'touch' : 'mouse');
     };
+    let restoreReading: (() => void) | undefined;
+    const rememberReading = () => { restoreReading = this.history.capturePosition(); };
+    document.fonts?.addEventListener('loading', rememberReading);
+    document.fonts?.addEventListener('loadingdone', () => {
+      restoreReading?.();
+      restoreReading = undefined;
+      this.scheduleRender();
+    });
     this.log.onscroll = () => {
       if (this.element.hidden) return;
       this.history.scrolled();
+      if (document.fonts?.status === 'loading') rememberReading();
       this.updateReading();
     };
     this.latest.onclick = () => { this.history.goToLatest(); this.updateReading(); };

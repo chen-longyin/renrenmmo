@@ -1,0 +1,86 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Hud } from '../src/hud';
+import { DEFAULT_SETTINGS, type GameSettings } from '../src/settings';
+import { setupHud } from './hudFixture';
+
+const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
+
+describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
+  let fixture: Awaited<ReturnType<typeof setupHud>>;
+  beforeAll(async () => { fixture = await setupHud(chromiumPath!); }, 30_000);
+  afterAll(async () => { await fixture?.browser.close(); });
+
+  async function open(mobile: boolean) {
+    const view = await fixture.open(mobile ? 390 : 1366, mobile ? 844 : 768, mobile);
+    await view.handle.evaluate(async (hud: Hud) => {
+      hud.enterPlayer({ name: '星辰守护者', classId: 'mage', level: 30 }, 'male');
+      hud.setInventory({ gold: 0, slots: [] }, { mainHand: 'mage_staff_1' });
+      hud.chat.start('星辰守护者', () => true);
+      await document.fonts.ready;
+    });
+    return view;
+  }
+
+  it('触屏横竖屏每行五格，四字技能完整，十格与四个功能按钮都能点中', async () => {
+    const { page, handle } = await open(true);
+    for (const [width, height] of [[320, 568], [360, 800], [375, 812], [390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      for (const hudScale of [85, 100, 115] as const) {
+        const result = await handle.evaluate((hud: Hud, settings: GameSettings) => {
+          hud.setSettings(settings);
+          const slots = [...document.querySelectorAll('.action-slots .action-slot')];
+          const actions = [...document.querySelectorAll('.action-utilities button')];
+          const labels = [...document.querySelectorAll<HTMLElement>('.action-slots .hud-action-label')];
+          const dock = document.querySelector('.hud-dock')!.getBoundingClientRect();
+          const blocked = [...slots, ...actions].filter(button => {
+            const r = button.getBoundingClientRect();
+            return r.left < Math.max(0, dock.left) || r.right > Math.min(innerWidth, dock.right)
+              || r.top < 0 || r.bottom > innerHeight
+              || !button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          });
+          return {
+            firstRow: slots.filter(s => s.getBoundingClientRect().top === slots[0].getBoundingClientRect().top).length,
+            slots: slots.length, actions: actions.length, blocked: blocked.map(b => b.textContent),
+            fourChars: labels.some(l => l.textContent?.length === 4),
+            clipped: labels.filter(l => l.scrollWidth > l.clientWidth).map(l => l.textContent),
+          };
+        }, { ...DEFAULT_SETTINGS, hudScale });
+        expect(result, width + '×' + height + ' ' + hudScale + '%').toEqual({
+          firstRow: 5, slots: 10, actions: 4, blocked: [], fourChars: true, clipped: [],
+        });
+      }
+    }
+    await page.close();
+  }, 20_000);
+
+  it('电脑 WASD 模式能输入和发送消息，动作栏不遮挡聊天框', async () => {
+    const { page, handle } = await open(false);
+    await page.locator('.chat-open').click();
+    await page.locator('#chat-text').fill('测试聊天输入框');
+    for (const [width, height] of [
+      [771, 600], [801, 600], [844, 390], [1131, 720], [1280, 390], [1280, 720], [1366, 768], [1536, 864], [1920, 1080],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const hudScale of [85, 100, 115] as const) {
+        const result = await handle.evaluate((hud: Hud, settings: GameSettings) => {
+          hud.setSettings(settings);
+          const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+          const panel = rect('.chat-panel'), dock = rect('.hud-dock');
+          const accessible = ['#chat-text', '.chat-send', '.chat-close', '.action-edit'].every(selector => {
+            const r = rect(selector);
+            return r.right <= innerWidth && document.querySelector(selector)!.contains(
+              document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          });
+          return {
+            accessible, clear: panel.bottom <= dock.top || panel.right <= dock.left,
+            input: rect('#chat-text').width > 120, mouse: rect('.mouse-skills').width > 0,
+          };
+        }, { ...DEFAULT_SETTINGS, hudScale, controlMode: 'wasd' });
+        expect(result, width + '×' + height + ' ' + hudScale + '%').toEqual({ accessible: true, clear: true, input: true, mouse: true });
+      }
+    }
+    await page.locator('.chat-send').click();
+    expect(await page.locator('#chat-text').inputValue()).toBe('');
+    await page.close();
+  }, 20_000);
+});

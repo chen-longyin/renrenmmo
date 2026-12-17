@@ -85,6 +85,7 @@ export class QuestTrackerLayout {
     for (const element of hud.querySelectorAll('.party-panel, .set-status')) {
       attributes.observe(element, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
     }
+    document.fonts?.addEventListener('loadingdone', this.schedule);
     window.addEventListener('resize', this.schedule);
     window.visualViewport?.addEventListener('resize', this.schedule);
     window.visualViewport?.addEventListener('scroll', this.schedule);

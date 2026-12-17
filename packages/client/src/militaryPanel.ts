@@ -275,7 +275,9 @@ export class MilitaryPanel {
       if (this.gear[slot] === part || this.bag.slots.some(x => x?.item === part)) b.dataset.owned = 'true';
       parts.append(b);
     }
-    form.append(parts, node('b', 'uniform-piece', ITEMS[item].name + ' · 护甲 ' + ITEMS[item].armor + ' · 1 孔'));
+    const piece = node('div', 'uniform-piece');
+    piece.append(node('b', 'uniform-item-name', ITEMS[item].name), ' · 护甲 ' + ITEMS[item].armor + ' · 1 孔');
+    form.append(parts, piece);
     const source = node('select', 'uniform-select');
     source.ariaLabel = '选择制作方式和行囊原件';
     source.disabled = this.pending !== undefined;

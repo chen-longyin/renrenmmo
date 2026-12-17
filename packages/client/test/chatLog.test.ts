@@ -29,18 +29,18 @@ function viewport() {
   return { history, list, rows, render, resize: (height: number) => { lineHeight = height; } };
 }
 
-it('收起的手机聊天栏按实际 8px 行高判断多行消息已读，边缘露出的半行仍未读', () => {
+it('收起的手机聊天栏按实际 13px 行高判断多行消息已读，边缘露出的半行仍未读', () => {
   const { history, list, rows, render, resize } = viewport();
-  resize(8);
-  list.clientHeight = 8;
+  resize(13);
+  list.clientHeight = 13;
   render([3]);
   list.scrollTop = 0;
-  const view = { innerWidth: 390, innerHeight: 844, getComputedStyle: () => ({ visibility: 'visible', lineHeight: '8px' }) };
+  const view = { innerWidth: 390, innerHeight: 844, getComputedStyle: () => ({ visibility: 'visible', lineHeight: '13px' }) };
   const rect = (height: number) => ({ top: 0, bottom: height, left: 0, right: 130, height });
   Object.assign(list, { ownerDocument: { defaultView: view }, getBoundingClientRect: () => rect(list.clientHeight) });
   Object.assign(rows[0], { getBoundingClientRect: () => rect(rows[0].offsetHeight) });
   expect(history.isVisible(3)).toBe(true);
-  list.clientHeight = 4;
+  list.clientHeight = 6;
   expect(history.isVisible(3)).toBe(false);
 });
 
@@ -106,4 +106,24 @@ it('队伍栏把聊天记录压到不足一行时，不会把边缘露出的未�
   list.clientHeight = 18;
   history.goToLatest();
   expect(history.isVisible(2)).toBe(true);
+});
+
+it('异步换字后恢复当前阅读位置，锚点被移除或已回到最新时不回跳', () => {
+  const { history, list, render, resize } = viewport();
+  render([1, 2, 3, 4, 5, 6]);
+  list.scrollTop = 50;
+  history.scrolled();
+  const restore = history.capturePosition();
+  resize(16);
+  restore();
+  expect(list.scrollTop).toBe(40);
+  render([1, 2, 4, 5, 6]);
+  const next = list.scrollTop;
+  restore();
+  expect(list.scrollTop).toBe(next);
+  const last = history.capturePosition();
+  history.goToLatest();
+  resize(24);
+  last();
+  expect(list.scrollTop).toBe(list.scrollHeight - list.clientHeight);
 });

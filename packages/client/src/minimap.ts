@@ -1,3 +1,4 @@
+import { loadMapFont, mapFont } from './mapFonts';
 import { paintAtlas } from './atlas';
 import { bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
@@ -50,6 +51,7 @@ export class Minimap {
   setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
     this.carriers = [];
     this.terrain = atlas ?? terrainImage(map);
+    loadMapFont('hud', () => { this.lastX = -Infinity; });
     this.bridges = map.bridges.flatMap(b => b.name ? [{ ...bridgeCenter(b), name: b.name }] : []);
     this.merchants = villagePositions(map.size).map(({ faction }) => merchantPosition(map.size, faction));
     this.warehouses = villagePositions(map.size).map(({ faction }) => warehousePosition(map.size, faction));
@@ -87,7 +89,7 @@ export class Minimap {
       const marker = minimapMarker(x, z, bridge);
       if (!marker || Math.hypot(marker.x, marker.z) > .76) continue;
       const px = half + marker.x * half, pz = half + marker.z * half - 19;
-      ctx.save(); ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+      ctx.save(); ctx.font = mapFont('hud', 20); ctx.textAlign = 'center';
       ctx.lineWidth = 4; ctx.strokeStyle = '#362717'; ctx.strokeText(bridge.name, px, pz);
       ctx.fillStyle = '#ffedb7'; ctx.fillText(bridge.name, px, pz); ctx.restore();
     }

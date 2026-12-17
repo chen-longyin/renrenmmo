@@ -18,6 +18,7 @@ import type { CharacterAssets } from './entities';
 import type { ItemAssets } from './drops';
 import type { WorldReflections } from './daylight';
 import { loadItemModel } from './drops';
+import { uiText } from './ui';
 import { StoryDialog } from './storyDialog';
 import { NAVIGATION_PROBLEMS, QuestNavigation } from './questNavigation';
 import type { NavigationProblem } from './questNavigation';
@@ -376,11 +377,13 @@ export class QuestView {
     }
     const chapter = STORY_CHAPTERS[state.storyChapter];
     const clue = storyClue(state.storyChapter);
-    this.story.textContent = chapter
-      ? `第 ${state.storyChapter + 1} 章 · ${STORY_CONTENT[state.storyChapter].title}\n` +
-        `击败 ${monsterName(chapter.target)} ${state.storyCount}/${chapter.count}` +
-        (clue ? `\n${!state.storyAccepted ? '先与导师交谈' : state.storyClues.includes(clue.id) ? '调查已完成' : `待调查：${clue.name}`}` : '')
-      : '主线已完成 · 远古威胁暂时平息';
+    if (chapter) {
+      const title = `第 ${state.storyChapter + 1} 章 · ${STORY_CONTENT[state.storyChapter].title}`;
+      let progress = `\n击败 ${monsterName(chapter.target)} ${state.storyCount}/${chapter.count}`;
+      if (clue) progress += '\n' + (!state.storyAccepted ? '先与导师交谈'
+        : state.storyClues.includes(clue.id) ? '调查已完成' : '待调查：' + clue.name);
+      this.story.replaceChildren(uiText('quest-title', title), uiText('quest-progress', progress));
+    } else this.story.textContent = '主线已完成 · 远古威胁暂时平息';
     this.clueDetails.hidden = !clue || !state.storyClues.includes(clue.id);
     this.clueText.textContent = this.clueDetails.hidden ? '' : clue!.discovery;
     this.reviewButton.hidden = false;
@@ -395,7 +398,7 @@ export class QuestView {
       const row = document.createElement('div');
       row.className = 'quest-row active';
       const text = document.createElement('span');
-      text.textContent = `${offerTitle(offer)} ${Math.min(progress.count, offer.required)}/${offer.required}`;
+      text.append(uiText('quest-title', offerTitle(offer)), uiText('quest-progress', ` ${Math.min(progress.count, offer.required)}/${offer.required}`));
       const turnIn = document.createElement('button');
       turnIn.type = 'button';
       turnIn.textContent = progress.count >= offer.required ? '交付' : '进行中';
@@ -417,7 +420,8 @@ export class QuestView {
       const row = document.createElement('div');
       row.className = 'quest-row';
       const text = document.createElement('span');
-      text.textContent = `${DIFFICULTY[offer.difficulty]} · ${offerTitle(offer)} · ${offer.xp} 经验 / ${offer.gold} 金 / ${offer.sigils} 徽记`;
+      text.append(uiText('quest-title', DIFFICULTY[offer.difficulty] + ' · ' + offerTitle(offer)),
+        uiText('quest-reward', ` · ${offer.xp} 经验 / ${offer.gold} 金 / ${offer.sigils} 徽记`));
       const accept = document.createElement('button');
       accept.type = 'button';
       accept.textContent = active ? '已接受' : '接受';

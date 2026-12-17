@@ -1,0 +1,102 @@
+{
+  "sources": {
+    "serif": {
+      "base": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/2.003R/",
+      "path": "Variable/TTF/SourceHanSerifSC-VF.ttf",
+      "sha256": "04f163fb935acd9c0caa79e535a43d510a724d25e584d36212e494a9f9db64f4",
+      "license": "LICENSE.txt",
+      "licenseFile": "Serif.txt",
+      "licenseSha256": "9ff5bb567e1b92c801fc1069e5fbf992ff8efccacb9db94e5959a5b3ba9bb903"
+    },
+    "sans": {
+      "base": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/",
+      "path": "Variable/TTF/SourceHanSansSC-VF.ttf",
+      "sha256": "68f866374d8ff04d2103c5b2907f1cab2dbec91ac0fb6ad0b801c6db0c1faa80",
+      "license": "LICENSE.txt",
+      "licenseFile": "Sans.txt",
+      "licenseSha256": "fcac737e761ec63dbfbdce11030a1780161920d80315edba9c8beff1c2bac5a2"
+    },
+    "symbols": {
+      "base": "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosanssymbols/",
+      "path": "NotoSansSymbols[wght].ttf",
+      "sha256": "f7e7e04b4a24b6c78893d50cbfd2b2f6cae49617ab047bfef668d252adb128f7",
+      "license": "OFL.txt",
+      "licenseFile": "OFL.txt",
+      "licenseSha256": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+      "characters": "⚔"
+    },
+    "symbols2": {
+      "base": "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosanssymbols2/",
+      "path": "NotoSansSymbols2-Regular.ttf",
+      "sha256": "7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21",
+      "license": "OFL.txt",
+      "licenseFile": "OFL.txt",
+      "licenseSha256": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+      "characters": "▴▾♜✦➶"
+    }
+  },
+  "faces": [
+    {
+      "file": "serif-first.woff2",
+      "family": "Renren Serif",
+      "group": "first",
+      "characters": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·–…、。一下不与世两个中乐人从以位余作你保信候入册再冒写准出切划创刷加南即发口只可号名后启和响善器囊在型塑处备大奇好妥始字定密对小已并幻庄应座建开归录待念息意戏或择指换探提操数文新方旅时显景暂有村来查核检次欢歇正没河注浏游源烬然物理用由界留登的码确示种秘程稍章符等管篇索线络继续网置者背能致色若营藏行裂览角认设证试请谷账踏载较输迎这进选通造里重锁长间阵陆险隐隙需面音页，；"
+    },
+    {
+      "file": "serif-game.woff2",
+      "family": "Renren Serif",
+      "group": "game",
+      "characters": "°×—“”‹›ⅠⅡⅢ→↓−∞≤≥⋯◆○✓　「」七三上专且业东丢丸为主久么之乘也习买了予争二于互五亚些交产享京亮什仅仇介仍仓他付令仪们件价任份伍伏伐休优伙会传伤伴但低住体佩使例供依侠侧侵修俯倒值停健像允元充先光免兑兜全公六共关兵其具典内军冠冰冲决冷减几凭击刀刃分列则初判利别到制刻剂前剑剧剩副力功务动助励勇勋募勿包化北匙匠匣匹区十升半协单卖卜占卫印危却卷卸历厚原去参及友双反取受变叠古另台右各合同向否吧含听吸告员周味命品哨哪售商喜喝嗜嘲四回团园围固图圆圣地场址均坊坐块坚坡垒垣基堂堆塔填境增壁士壮声复外多夜够天太失头夺奖套奥女委威子孔存孢它守安完官宝实审害家容寒寸寻导封射将尉少尚尝就尺尾局层屈屋屏展属履山岁岗岩岸嵌巡工左巨差己币布帅帆师希带帧帮常帽幕干平年幽庇库底店废度庭延异弃式弓引张弹强当彩影彼往征径得御循徽心必志快态性怪总恢恨恭恶悬情想愿慑慧懂戍成我战戴所手才打托扣执扩扫批找承技抄把投抗抛护报披抬拆拉拍拒拓拖招拾持挂按挑挡挥损捡据捷授掉排接控推握搬搭携摇摊撤攒收改攻放效敌敏散敲整斗料斜斥斧斩断施旋无日旧明易星是晋晕晚晨普晶智暖暗暮暴曜更最月服望朝期木未本术机杀权杆材杖束条杯松板林枚果枪架栅标栈栏树校样格档桥桦桩桶械棕棘概榜槛槽模横橡款止此步武残段毅每比毫气水永求汲治沼沿法泡波泥泽活流浅浊浑浓浮消深混添清渔渡湖溪滑滚滞满滩漏潮激火灯灰灼点炼烂烛热焰照熔爆片版牌牙牛牢牧状狂独狮狼猎猛献率王玩环现玻珍璃瓶瓷生田甲申电男甸画畅疗疫疾痕白百皆皮皿监盒盔盟目直相盾看眩眼着瞬知短石矿砍破础碍碎碧磋磨神禁离私秃秒积称移稀稿穹空穿突站端笔第筹签简箍算箭箱篮米类粗粮精系素紫累繁纠红约级纱纹组细终经绑结绘给绝统绳维绷绿编缝缩缺罕署群翻翼老考耐耗聊职联肤肩胁胜胡胸脉脊脏脑脚脱腕腮腾腿自至航良艰节芦花苍苗英草荒荡荣荫药莫获菇菜萝萤落蓄蓝蔓虚蚀蛮蜜蜡融血衔衣补表袋袍被裁装裔裤褪西要见观规视觉解触言誉誓警计讨让记许讽评词话询该详语说读调谈负贡败货质购贴费资赏赢赤走起超越足跃跑距跨路跳身躲车轨转轮软轴辉辑辨辫辰边达迁过运近返还远连迟迹追退送适逆逐途速逻道遗遮遵避邀那部都配醒采釉释野量金釜针钝钟钢钥钮铁铜铠铳银铸链销锋锐错锤锭键锻镀镌镐镜镶门闪闭闲闻阅阔队防阶阻附际陈降限除陨随隔障隼难集雕雨雷霆震霜露青静非靠靴顶项顺须顾预领颈频额风食餐饷馈首马驿验骑骨骷髅高鬓魂魔鲜鳞鸢鸣鹰麻黄黎黑默鼠齐龙！（）：？"
+    },
+    {
+      "file": "serif-story.woff2",
+      "family": "Renren Serif",
+      "group": "story",
+      "characters": "临事今代似何八兽办压又史因如弄形怨慎抱描敢曾染歧民污沉滋灾盘矛研究艺苏谨象贸赶踞踪述逃逼遇郊驱"
+    },
+    {
+      "file": "sans-first.woff2",
+      "family": "Renren Sans",
+      "group": "first",
+      "characters": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·–…、。一下不与世两个中乐人从以位余作你保信候入册再冒写准出切划创刷加南即发口只可号名后启和响善器囊在型塑处备大奇好妥始字定密对小已并幻庄应座建开归录待念息意戏或择指换探提操数文新方旅时显景暂有村来查核检次欢歇正没河注浏游源烬然物理用由界留登的码确示种秘程稍章符等管篇索线络继续网置者背能致色若营藏行裂览角认设证试请谷账踏载较输迎这进选通造里重锁长间阵陆险隐隙需面音页，；"
+    },
+    {
+      "file": "sans-game.woff2",
+      "family": "Renren Sans",
+      "group": "game",
+      "characters": "°×—“”‹›ⅠⅡⅢ→↓−∞≤≥⋯◆○✓　「」七三上专且业东丢丸为主久么之乘也习买了予争二于互五亚些交产享京亮什仅仇介仍仓他付令仪们件价任份伍伏伐休优伙会传伤伴但低住体佩使例供依侠侧侵修俯倒值停健像允元充先光免兑兜全公六共关兵其具典内军冠冰冲决冷减几凭击刀刃分列则初判利别到制刻剂前剑剧剩副力功务动助励勇勋募勿包化北匙匠匣匹区十升半协单卖卜占卫印危却卷卸历厚原去参及友双反取受变叠古另台右各合同向否吧含听吸告员周味命品哨哪售商喜喝嗜嘲四回团园围固图圆圣地场址均坊坐块坚坡垒垣基堂堆塔填境增壁士壮声复外多夜够天太失头夺奖套奥女委威子孔存孢它守安完官宝实审害家容寒寸寻导封射将尉少尚尝就尺尾局层屈屋屏展属履山岁岗岩岸嵌巡工左巨差己币布帅帆师希带帧帮常帽幕干平年幽庇库底店废度庭延异弃式弓引张弹强当彩影彼往征径得御循徽心必志快态性怪总恢恨恭恶悬情想愿慑慧懂戍成我战戴所手才打托扣执扩扫批找承技抄把投抗抛护报披抬拆拉拍拒拓拖招拾持挂按挑挡挥损捡据捷授掉排接控推握搬搭携摇摊撤攒收改攻放效敌敏散敲整斗料斜斥斧斩断施旋无日旧明易星是晋晕晚晨普晶智暖暗暮暴曜更最月服望朝期木未本术机杀权杆材杖束条杯松板林枚果枪架栅标栈栏树校样格档桥桦桩桶械棕棘概榜槛槽模横橡款止此步武残段毅每比毫气水永求汲治沼沿法泡波泥泽活流浅浊浑浓浮消深混添清渔渡湖溪滑滚滞满滩漏潮激火灯灰灼点炼烂烛热焰照熔爆片版牌牙牛牢牧状狂独狮狼猎猛献率王玩环现玻珍璃瓶瓷生田甲申电男甸画畅疗疫疾痕白百皆皮皿监盒盔盟目直相盾看眩眼着瞬知短石矿砍破础碍碎碧磋磨神禁离私秃秒积称移稀稿穹空穿突站端笔第筹签简箍算箭箱篮米类粗粮精系素紫累繁纠红约级纱纹组细终经绑结绘给绝统绳维绷绿编缝缩缺罕署群翻翼老考耐耗聊职联肤肩胁胜胡胸脉脊脏脑脚脱腕腮腾腿自至航良艰节芦花苍苗英草荒荡荣荫药莫获菇菜萝萤落蓄蓝蔓虚蚀蛮蜜蜡融血衔衣补表袋袍被裁装裔裤褪西要见观规视觉解触言誉誓警计讨让记许讽评词话询该详语说读调谈负贡败货质购贴费资赏赢赤走起超越足跃跑距跨路跳身躲车轨转轮软轴辉辑辨辫辰边达迁过运近返还远连迟迹追退送适逆逐途速逻道遗遮遵避邀那部都配醒采釉释野量金釜针钝钟钢钥钮铁铜铠铳银铸链销锋锐错锤锭键锻镀镌镐镜镶门闪闭闲闻阅阔队防阶阻附际陈降限除陨随隔障隼难集雕雨雷霆震霜露青静非靠靴顶项顺须顾预领颈频额风食餐饷馈首马驿验骑骨骷髅高鬓魂魔鲜鳞鸢鸣鹰麻黄黎黑默鼠齐龙！（）：？"
+    },
+    {
+      "file": "sans-story.woff2",
+      "family": "Renren Sans",
+      "group": "story",
+      "characters": "临事今代似何八兽办压又史因如弄形怨慎抱描敢曾染歧民污沉滋灾盘矛研究艺苏谨象贸赶踞踪述逃逼遇郊驱"
+    },
+    {
+      "file": "symbols.woff2",
+      "family": "Renren Symbols",
+      "group": "symbols",
+      "characters": "⚔"
+    },
+    {
+      "file": "symbols2.woff2",
+      "family": "Renren Symbols",
+      "group": "symbols2",
+      "characters": "▴▾♜✦➶"
+    }
+  ],
+  "sha256": {
+    "Serif.txt": "9ff5bb567e1b92c801fc1069e5fbf992ff8efccacb9db94e5959a5b3ba9bb903",
+    "serif-first.woff2": "9d535f4f70dab197558f646ec3425f2b874046d2cea7004b142ed951daf2d7aa",
+    "serif-game.woff2": "82f143b2bbdb8a1cf1ff7628a25477afa8da75071046974a470c389b5df9c25b",
+    "serif-story.woff2": "d7cf82eb8abab9c5674a59823bc2018cc4d8bca803f503d980b81d8c8a53623c",
+    "Sans.txt": "fcac737e761ec63dbfbdce11030a1780161920d80315edba9c8beff1c2bac5a2",
+    "sans-first.woff2": "3c2064d58fdc73254cb38cd6d280f5295355a1beca0ba63ca5e99ea3b15eb3c1",
+    "sans-game.woff2": "ae08544c06b7f7bd4528e765921d34a0b8e67d533d321854d216bbe5d2e371c6",
+    "sans-story.woff2": "fffd63a441022d3996ef9c13273b4a3ff09788cc5f068acb47d07b1627d4f3b4",
+    "OFL.txt": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+    "symbols.woff2": "afdb2c03f5cc854ce5daae8dd09dbbc795174205026d325d7e511c416b4f3a4e",
+    "symbols2.woff2": "69b4cef7ea1201168f9e357eebbe7552cf6ec678472a346996d0b31fae390e7e",
+    "fonts.css": "4d8d0e44a1683b626082ab9d2ec20f2ae2708eaa9f09ea96a472312734cdb038"
+  }
+}

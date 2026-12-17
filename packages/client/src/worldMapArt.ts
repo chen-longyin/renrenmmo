@@ -1,3 +1,4 @@
+import { mapFont } from './mapFonts';
 type Pen = CanvasRenderingContext2D;
 const brown = '#503118', cream = '#ffedbf';
 const paths = new Map<string, Path2D>();
@@ -40,7 +41,7 @@ export function compass(ctx: Pen) {
   }
   circle(ctx, 5, '#bc8137', brown);
   circle(ctx, 2.5, cream, brown, .8);
-  ctx.font = 'bold 13px "Songti SC", SimSun, serif';
+  ctx.font = mapFont('display', 13);
   ctx.fillStyle = brown;
   ctx.fillText('北', 0, -36);
 }

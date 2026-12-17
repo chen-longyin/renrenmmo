@@ -1,3 +1,4 @@
+import { loadMapFont } from './mapFonts';
 import { MAP_SIZE, type GameMap, type Point } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
@@ -127,8 +128,14 @@ export class WorldMapPanel {
     if (now - this.lastPlayerPaint >= 100) { this.lastPlayerPaint = now; this.draw(); }
   }
 
+  private fontRequested = false;
+
   show(): void {
     if (!this.map) return;
+    if (!this.fontRequested) {
+      this.fontRequested = true;
+      loadMapFont('display', () => this.draw());
+    }
     // 不支持 Worker 离屏绘制时，只在第一次打开全图时补画。
     if (!this.atlas) {
       const atlas = document.createElement('canvas');

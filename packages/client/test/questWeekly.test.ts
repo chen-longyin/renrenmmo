@@ -157,6 +157,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('日志标题和数值可以独立排版，保留原有的章节顺序和换行', () => {
+  const { view } = setup(makeState());
+  const story = view['story'];
+  expect(story.querySelector('.quest-title')?.textContent).toBe('第 2 章 · 浑浊之水');
+  expect(story.querySelector('.quest-progress')?.textContent).toMatch(/^\n击败 .+ 0\/\d+/);
+  expect(view['offers'].querySelector('.quest-reward')?.textContent).toContain('经验');
+});
+
 describe('冒险日志里的每周悬赏', () => {
   it('一条都没接时整块不显示，走到悬赏官身边才展开完整的六条板面', () => {
     const { at, weekly, board } = setup(makeState());

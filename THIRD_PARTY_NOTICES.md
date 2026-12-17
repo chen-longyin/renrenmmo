@@ -52,6 +52,18 @@ TextureCan 的[许可说明](https://www.texturecan.com/terms/)声明资源采�
 
 作品页面：<https://www.nga.gov/artworks/166439-departure>
 
+## 中文字体与符号
+
+游戏在 `packages/client/src/assets/fonts/` 分发下列字体的 WOFF2 子集，使用 SIL Open Font License 1.1。裁剪、去除提示信息并改名后的字体保留原始版权声明。字体随构建产物一起分发，许可原文位于站点的 `licenses/fonts/` 目录。
+
+| 派生字体 | 原始字体 | 版权及许可原文 |
+| --- | --- | --- |
+| Renren Serif | [Adobe 思源宋体 SC 2.003R](https://github.com/adobe-fonts/source-han-serif/tree/2.003R) | [Adobe · Serif.txt](packages/client/public/licenses/fonts/Serif.txt) |
+| Renren Sans | [Adobe 思源黑体 SC 2.005R](https://github.com/adobe-fonts/source-han-sans/tree/2.005R) | [Adobe · Sans.txt](packages/client/public/licenses/fonts/Sans.txt) |
+| Renren Symbols | [Noto Sans Symbols](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosanssymbols) 和 [Noto Sans Symbols 2](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosanssymbols2) 的六个符号 | [The Noto Project Authors · OFL.txt](packages/client/public/licenses/fonts/OFL.txt) |
+
+原始文件地址、SHA-256 和分包字符见[字体清单](packages/client/src/assets/fonts/manifest.json)。
+
 ## 软件依赖
 
 项目依赖列在各 `package.json` 和 `pnpm-lock.yaml` 中。依赖包适用其各自许可证，安装后的许可证文本由包管理器保留在对应软件包中。

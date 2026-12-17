@@ -69,21 +69,32 @@ export class ChatLog {
 
   /** 切换字号或删除旧消息时，保留第一条可见消息和在该条中的相对位置。 */
   preservePosition(update: () => void, retained?: ReadonlySet<number>): void {
-    let anchor: HTMLLIElement | undefined;
+    const restore = this.capturePosition(retained);
+    update();
+    restore();
+  }
+
+  /** 字体下载时布局可能跨帧变化。回看期间滚动、换频道或移除锚点后不恢复过期位置。 */
+  capturePosition(retained?: ReadonlySet<number>): () => void {
+    let anchor: HTMLLIElement | undefined, anchorId = 0;
     let fraction = 0;
     if (!this.following) {
       const top = this.list.scrollTop;
       for (const [id, row] of this.rows) {
         if ((!retained || retained.has(id)) && row.offsetTop + row.offsetHeight > top && row.offsetHeight) {
           anchor = row;
+          anchorId = id;
           fraction = (top - row.offsetTop) / row.offsetHeight;
           break;
         }
       }
     }
-    update();
-    if (this.following) this.goToLatest();
-    else if (anchor) this.list.scrollTop = anchor.offsetTop + fraction * anchor.offsetHeight;
+    return () => {
+      if (this.following) this.goToLatest();
+      else if (anchor && this.rows.get(anchorId) === anchor) {
+        this.list.scrollTop = anchor.offsetTop + fraction * anchor.offsetHeight;
+      }
+    };
   }
 
   render(messages: readonly ChatEntry[], makeRow: (message: ChatEntry) => HTMLLIElement): void {

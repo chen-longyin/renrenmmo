@@ -1,0 +1,5 @@
+# 字体生成物与原始授权文件按字节校验。保留上游许可原文的换行和空白。
+packages/client/src/assets/fonts/*.woff2 binary
+packages/client/src/assets/fonts/*.css text eol=lf
+packages/client/src/assets/fonts/*.json text eol=lf
+packages/client/public/licenses/fonts/*.txt -text whitespace=-blank-at-eol

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChatPanel } from '../src/chatPanel';
+import { clientStyles } from './fontFixture';
 
 // 复用素材工具的 Chromium，只在内存中构建聊天组件，不启动游戏服务器。
 const chromiumPath = process.env.MMO_CHAT_TEST_CHROMIUM;
@@ -19,7 +20,7 @@ async function setup() {
   const code = bundle.output[0].code;
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const panel = html.match(/<section id="chat-panel"[\s\S]*?<\/section>/)![0];
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const css = clientStyles();
   const { chromium } = createRequire(new URL('../../../tools/models/package.json', import.meta.url))('playwright-core');
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
   async function open(width: number, height: number) {

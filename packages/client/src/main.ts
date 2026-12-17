@@ -1,3 +1,4 @@
+import './assets/fonts/fonts.css';
 import './style.css';
 import {
   CHAT_VERSION,

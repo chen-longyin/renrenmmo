@@ -4,6 +4,11 @@ import { ACTION_DRAG_TYPE, ACTION_SLOT_COUNT, defaultBindings, readBinding, read
 import type { ActionBinding } from './actionBindings';
 import { itemIcon, uiIcon, uiText } from './ui';
 
+// 只缩短格内显示，编辑器、悬停说明和无障碍名称沿用完整物品名。
+const compactItems: Partial<Record<ItemId, string>> = {
+  greater_potion: '强效治疗', greater_mana_potion: '强效法力', concentrated_potion: '浓缩治疗', carrot: '胡萝卜',
+};
+
 const keyFor = (i: number) => String((i + 1) % 10);
 export function skillLabel(id: SkillId, pistol: boolean): string {
   return pistol && id === 'arrowRain' ? '弹雨' : SKILLS[id].name;
@@ -143,9 +148,11 @@ export class ActionBar {
   private render(): void {
     this.cells.forEach(({ button, count, seconds }, i) => {
       const binding = this.bindings[i];
+      const label = binding?.kind === 'item' ? compactItems[binding.id] ?? ITEMS[binding.id].name
+        : binding ? this.label(binding) : '设置';
       button.draggable = !!binding;
       button.replaceChildren(binding ? bindingIcon(binding) : uiText('empty-slot', '+'),
-        uiText('hud-key', keyFor(i)), count, seconds, uiText('hud-action-label', binding ? this.label(binding) : '设置'));
+        uiText('hud-key', keyFor(i)), count, seconds, uiText('hud-action-label', label));
       button.setAttribute('aria-keyshortcuts', keyFor(i));
     });
     this.update(this.state, performance.now());

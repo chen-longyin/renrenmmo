@@ -1,3 +1,4 @@
+import { mapFont } from './mapFonts';
 import { bridgeCenter, habitatCenter, LAKES, MOUNTAINS, villageAt, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
@@ -51,7 +52,7 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
   const project = (p: Point) => ({ x: side / 2 + (p.x - center.x) * scale, z: side / 2 + (p.z - center.z) * scale });
   const zoom = scale * map.size / side;
   const small = side < 420, unit = small ? .76 : 1;
-  const size = small ? 11 : 14;
+  const size = small ? 12 : 14;
   const labels = new MapLabels(side);
   const villages = villagePositions(map.size);
   const icon = (p: Point, draw: (c: CanvasRenderingContext2D) => void, factor = unit) => {
@@ -60,7 +61,7 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
   const label = (p: Point, text: string, color = '#4d301c', font = size,
     positions: Position[] = ['center', 'below', 'above'], gap = 2,
     mode: Placement = 'fixed', badge?: typeof art.cargo) => {
-    ctx.font = 'bold ' + font + 'px "Songti SC", "STSong", SimSun, "Noto Serif CJK SC", serif';
+    ctx.font = mapFont('display', font);
     const extra = badge ? 28 * unit : 0;
     const width = ctx.measureText(text).width;
     const at = labels.place(p, width + extra, badge ? 24 * unit : font, positions, gap, mode);

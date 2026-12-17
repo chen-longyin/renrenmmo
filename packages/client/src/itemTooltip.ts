@@ -322,6 +322,9 @@ export class ItemTooltip {
     this.element.setAttribute('role', 'tooltip');
     this.element.hidden = true;
     document.body.append(this.element);
+    document.fonts?.addEventListener('loadingdone', () => {
+      if (this.active) this.position(this.active.placement);
+    });
     window.addEventListener('resize', this.hideAll);
     window.addEventListener('scroll', this.hideAll, true);
     document.addEventListener('keydown', this.onKeyDown, true);
