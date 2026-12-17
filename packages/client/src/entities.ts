@@ -1,3 +1,5 @@
+import { loadPickaxe } from './drops';
+import { MiningSwing } from './miningPose';
 import { rankLabel } from './militaryBadge';
 import type { MilitaryBadge } from '@mmo/shared';
 import type { MageCast, MageSpell } from '@mmo/shared';
@@ -411,6 +413,10 @@ export class EntityView {
     this.contacts.sample(now, this.root, gait, this.worn.has('feet'), emit);
   }
 
+  private miningSwing?: MiningSwing;
+  private mining?: import('@mmo/shared').MiningPose;
+  private miningSince = 0;
+  private pickaxe?: THREE.Object3D;
   private professionPose?: ProfessionPose;
   bowDraw?: BowDraw;
   private bowRelease?: THREE.Object3D;
@@ -861,6 +867,7 @@ export class EntityView {
       this.shieldPose = ShieldGripPose.fromModel(model);
       if (this.player) {
         this.professionPose = new ProfessionPose(model);
+        if (this.mining) this.miningSwing = new MiningSwing(model);
         if (this.bowDraw) this.professionPose.start(this.bowDraw.skill);
       }
       if (this.player) this.stridePose = StridePose.fromModel(model);
@@ -1049,7 +1056,8 @@ export class EntityView {
     const travelling = moving && !correcting;
     if (this.monsterKind || (this.player && travelling)) this.motionDistance += Math.hypot(dx, dz);
     const jumping = this.combatPose?.skill === 'jump';
-    if (combatFacing !== undefined && !jumping) this.targetYaw = combatFacing;
+    if (this.mining && !moving) this.targetYaw = Math.atan2(this.mining.x-x, this.mining.z-z);
+    else if (combatFacing !== undefined && !jumping) this.targetYaw = combatFacing;
     else if (facing !== undefined) this.targetYaw = facing;
     // 停步后的快照对齐只修正坐标。几毫米的反向补差也会算出 180° 的转身。
     else if ((travelling || !this.player) && dx * dx + dz * dz > 1e-6) this.targetYaw = Math.atan2(dx, dz);
@@ -1614,6 +1622,28 @@ export class EntityView {
   }
 
   /** 服务器确认的营火状态驱动坐姿；移动和战斗可以立即抢占，不等待起身动画。 */
+  setMining(pose?: import('@mmo/shared').MiningPose | null): void {
+    if (!this.player || (!pose && !this.mining)) return;
+    this.miningSwing?.restore();
+    this.pickaxe?.removeFromParent();
+    this.pickaxe = undefined;
+    this.mining = pose ?? undefined;
+    this.updateHeldItems();
+    if (!pose) return;
+    this.turnTo(pose.x, pose.z);
+    this.interruptBow();
+    this.miningSince = performance.now();
+    if (!this.miningSwing && this.model) this.miningSwing = new MiningSwing(this.model);
+    void loadPickaxe(pose.pickaxe).then(tool => {
+      if (this.disposed || this.mining !== pose) return;
+      tool.name = 'MiningTool';
+      tool.visible = false;
+      this.root.add(tool);
+      this.pickaxe = tool;
+      this.updateHeldItems();
+    }).catch(() => { /* 下载失败时仍显示读条，下一次采矿再加载。 */ });
+  }
+
   setResting(resting: boolean, interrupted = false): void {
     if (resting && (this.dead || this.moving || this.punching)) return;
     if (this.resting === resting) return;
@@ -1723,7 +1753,11 @@ export class EntityView {
   /** 喝药动作占用右手。跟随当前实际播放的动作，换装、动作打断或模型迟到都能立即恢复。 */
   private updateHeldItems(): void {
     const drinking = !!this.drinkAction && this.current === this.drinkAction;
-    if (this.weaponObject) this.weaponObject.visible = !drinking && (!this.magePose || this.weaponKind === 'staff');
+    const mining = !!this.pickaxe && !this.dead && !this.moving;
+    if (this.pickaxe) this.pickaxe.visible = mining;
+    for (const part of this.worn.get('offHand')?.parts ?? []) part.visible = !mining;
+    if (this.quiver) this.quiver.visible = !mining && !this.relicBag;
+    if (this.weaponObject) this.weaponObject.visible = !mining && !drinking && (!this.magePose || this.weaponKind === 'staff');
     if (drinking && this.weaponSocket && !this.drinkBottle) {
       // 复用预加载的治疗药水。按六种身体在 Drink 中段的掌心朝向校准瓶口。
       const potion = this.itemAssets.potion;
@@ -1893,6 +1927,7 @@ export class EntityView {
     this.stridePose = null;
     this.strideAngle = this.strideTarget = 0;
     this.shieldSocket = null;
+    this.miningSwing?.restore(); this.miningSwing = undefined;
     this.professionPose = undefined;
     this.quiver = undefined;
     this.trail?.dispose();
@@ -2077,6 +2112,7 @@ export class EntityView {
   }
 
   private updateAnimation(dt: number, frameTime = performance.now()): void {
+    this.miningSwing?.restore();
     this.professionPose?.restore();
     this.stridePose?.restore();
     this.shieldPose?.restore();
@@ -2089,6 +2125,13 @@ export class EntityView {
         this.strideAngle + THREE.MathUtils.clamp(target - this.strideAngle, -limit, limit);
       const carry = this.current?.getClip().name.startsWith('Axe_1H_Run') ? this.current.getEffectiveWeight() : 0;
       this.stridePose.apply(this.strideAngle, carry);
+    }
+    if (this.pickaxe && this.miningSwing) {
+      this.updateHeldItems();
+      if (this.pickaxe.visible) {
+        this.miningSwing.apply(this.root, this.pickaxe, (frameTime - this.miningSince) / 1000);
+        return;
+      }
     }
     const bow = this.weaponKind === 'bow' ? this.weaponObject ?? undefined : undefined;
     this.shieldPose?.apply(dt, this.worn.has('offHand') || !!bow, FADE_SECONDS);

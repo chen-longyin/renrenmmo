@@ -9,6 +9,12 @@ const names = { strength: '力量', dexterity: '敏捷', intelligence: '智慧' 
 const empty = (): AttributePoints => ({ strength: 0, dexterity: 0, intelligence: 0 });
 const preview = (before: number, after: number, unit = '') =>
   before === after ? `${before}${unit}` : `${before}${unit} → ${after}${unit}`;
+const bonus = (before: number, after: number) => before === after ? `+${before}` : `+${before}→+${after}`;
+
+function equipmentChanged(before: AttributeState, after: AttributeState): boolean {
+  return before.weaponGem !== after.weaponGem ||
+    ATTRIBUTE_KEYS.some(key => (before.equipment?.[key] ?? 0) !== (after.equipment?.[key] ?? 0));
+}
 
 function block(className: string, ...children: HTMLElement[]) {
   const node = document.createElement('div');
@@ -105,6 +111,9 @@ export class AttributePanel {
       this.dismiss();
       this.draft = empty();
       this.notice.textContent = accepted ? '属性已永久增加。' : '';
+    } else if (equipmentChanged(this.state, state) && this.dialog.open) {
+      this.dismiss();
+      this.notice.textContent = '装备属性已变化，请重新核对加点效果。';
     }
     this.state = state;
     this.render();
@@ -161,17 +170,20 @@ export class AttributePanel {
       return;
     }
     const { classId, level, allocation } = state;
-    const next = attributeStats(classId, level, sumAttributes(allocation, this.draft));
+    const next = attributeStats(classId, level, sumAttributes(allocation, this.draft), state.equipment);
     this.title.textContent = `基础属性 · ${CLASS_NAMES[classId]} Lv.${level}`;
     this.free.textContent = `可用 ${next.remaining} 点`;
     if (this.pending) this.notice.textContent = '正在保存，请稍候…';
     for (const [key, r] of this.rows) {
       r.value.textContent = preview(state.total[key], next.total[key]);
       r.value.classList.toggle('changed', this.draft[key] > 0);
-      r.detail.textContent = `基础 ${BASE_ATTRIBUTES[classId][key]}  ·  永久 +${allocation[key]}`;
+      const permanent = bonus(allocation[key], allocation[key] + this.draft[key]);
+      const equipped = bonus(state.equipment?.[key] ?? 0, next.equipment?.[key] ?? 0);
+      r.detail.textContent = `基础 ${BASE_ATTRIBUTES[classId][key]} · 永久 ${permanent} · 装备 ${equipped}`;
       r.benefit.textContent = key === 'strength' ? '每点 +2 生命上限' :
         key === 'intelligence' ? (classId === 'mage' ? '每点 +2 法力上限' : '当前职业不使用法力') :
-        next.total.dexterity >= MAX_DEXTERITY ? '已达到当前版本敏捷上限' : `每点 +${ACCURACY_PER_DEXTERITY} 命中值`;
+        BASE_ATTRIBUTES[classId].dexterity + allocation.dexterity + this.draft.dexterity >= MAX_DEXTERITY ? '已达到当前版本敏捷上限' :
+        next.total.dexterity >= MAX_DEXTERITY ? '敏捷已满，继续加点会替代宝石加成' : `每点 +${ACCURACY_PER_DEXTERITY} 命中值`;
       r.less.disabled = locked || this.draft[key] === 0;
       r.more.disabled = locked || !!attributeIncreaseProblem(classId, level, allocation,
         { ...this.draft, [key]: this.draft[key] + 1 });
@@ -208,10 +220,15 @@ export class AttributePanel {
     const state = this.state;
     if (!state || this.review.disabled || this.dialog.open || this.pending) return;
     const increase = { ...this.draft };
-    const next = attributeStats(state.classId, state.level, sumAttributes(state.allocation, increase));
+    const next = attributeStats(state.classId, state.level, sumAttributes(state.allocation, increase), state.equipment);
     this.changes.replaceChildren(...ATTRIBUTE_KEYS.map(key => block('attribute-stat', uiText('', names[key]),
       uiText(increase[key] ? 'changed' : '', preview(state.total[key], next.total[key])))), ...this.statLines(state, next));
     this.spend.textContent = `本次消耗 ${attributeCount(increase)} 点 · 剩余 ${next.remaining} 点`;
+    const replaced = (state.equipment?.dexterity ?? 0) - (next.equipment?.dexterity ?? 0);
+    if (replaced > 0) {
+      const gain = next.accuracy - state.accuracy;
+      this.spend.textContent += `。其中 ${replaced} 点敏捷会替代宝石加成，当前命中值${gain ? '增加 ' + gain : '不变'}。`;
+    }
     // 防止按住后才启用、快速连点或长按回车跳过确认。返回修改始终可用。
     this.accept.disabled = true;
     let readyOnPress = false;
@@ -219,11 +236,13 @@ export class AttributePanel {
     this.accept.onclick = e => {
       if (!this.dialog.open || this.accept.disabled || (e.detail > 0 && !readyOnPress) || this.pending) return;
       this.dismiss();
-      if (state.allocation.revision !== this.state?.allocation.revision || state.level !== this.state.level) return;
+      if (state.allocation.revision !== this.state?.allocation.revision || state.level !== this.state.level ||
+          equipmentChanged(state, this.state)) return;
       const requestId = ++this.sequence;
       this.pending = requestId;
       this.render();
-      if (!this.onSubmit?.({ t: 'addAttributes', revision: state.allocation.revision, requestId, increase }))
+      if (!this.onSubmit?.({ t: 'addAttributes', revision: state.allocation.revision, requestId, increase,
+          ...(state.weaponGem && { expectedGem: state.weaponGem }) }))
         this.error(requestId, '尚未发送，请检查连接后重试。');
     };
     this.dialog.showModal();

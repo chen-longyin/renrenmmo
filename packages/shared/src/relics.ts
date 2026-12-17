@@ -45,7 +45,7 @@ export function warehouseTransfer(bag: Bag, bank: Bag, r: WarehouseRequest): { b
   const enhance = sanitizeEnhance(source?.enhance);
   if ((affixes || enhance) && r.count !== 1) return null;
   if (bagRoom(to, r.item, enhance) < r.count || !takeFromBag(from, r.item, r.count, r.index)) return null;
-  if (putInBag(to, r.item, r.count, affixes, enhance) !== r.count) return null;
+  if (putInBag(to, r.item, r.count, affixes, enhance, source?.gem) !== r.count) return null;
   return next;
 }
 export interface MeritOffer { id: string; cost: number; items: { item: ItemId; count: number }[] }

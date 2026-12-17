@@ -192,22 +192,22 @@ describe('世界交互', () => {
     const w = setup(),
       a = join(w, 70, 52, { blade_1: 1, whetstone: 2, gold: 100 });
     const index = w.getPlayer(a.id)!.slots.findIndex((s) => s?.item === 'blade_1');
-    expect(w.enhance(a.id, 'forge_test', index, 'blade_1', 1, 6000)).toBe(true);
+    expect(w.enhance(a.id, 'forge_test', index, 'blade_1', 1, 6000, 'gold', 1)).toBe(true);
     expect(w.getPlayer(a.id)!.slots[index]).toMatchObject({ item: 'blade_1', enhance: 1 });
     expect(w.getPlayer(a.id)!.items.gold).toBe(98);
     expect(a.messages).toContainEqual({
-      t: 'enhanceResult', index, item: 'blade_1', from: 0, to: 1, success: true, downgraded: false, gold: 2,
+      t: 'enhanceResult', requestId: 1, index, item: 'blade_1', from: 0, to: 1, success: true, downgraded: false, gold: 2,
     });
-    expect(w.enhance(a.id, 'forge_test', index, 'blade_1', 1, 6001)).toBe(false);
+    expect(w.enhance(a.id, 'forge_test', index, 'blade_1', 1, 6001, 'gold', 2)).toBe(false);
     const b = join(w, 90, 52, { blade_1: 1, whetstone: 2, gold: 100 });
-    expect(w.enhance(b.id, 'forge_test', 0, 'blade_1', 1, 0)).toBe(false);
+    expect(w.enhance(b.id, 'forge_test', 0, 'blade_1', 1, 0, 'gold', 1)).toBe(false);
   });
   it('交互协议拒绝任意对象类型、越界格子与非法强化目标', () => {
     for (const m of [
       { t: 'interact', id: 1 },
       { t: 'interact', id: 'x'.repeat(100) },
-      { t: 'enhance', id: 'forge_test', index: 0, item: 'blade_1', target: 0 },
-      { t: 'enhance', id: 'forge_test', index: 40, item: 'blade_1', target: 1 },
+      { t: 'enhance', mode: 'gold', requestId: 1, id: 'forge_test', index: 0, item: 'blade_1', target: 0 },
+      { t: 'enhance', mode: 'gold', requestId: 1, id: 'forge_test', index: 40, item: 'blade_1', target: 1 },
     ])
       expect(decodeClientMsg(JSON.stringify(m))).toBeNull();
   });
@@ -216,7 +216,9 @@ describe('交互布局', () => {
   it.each([1, 99, 12345, 20261127])('种子 %s 包含全部点位且每个操作点可到达', (seed) => {
     const map = generateMap(seed),
       path = new Pathfinder(map);
-    expect(map.sites!.objects).toHaveLength(14);
+    expect(map.sites!.objects).toHaveLength(34);
+    expect(map.sites!.objects.filter(o => o.mine === 'normal')).toHaveLength(16);
+    expect(map.sites!.objects.filter(o => o.mine === 'rich')).toHaveLength(4);
     for (const o of map.sites!.objects) {
       expect(isWalkable(map, o.at.x, o.at.z), o.id).toBe(true);
       expect(path.findPath(map.size / 2, map.size / 2, o.at.x, o.at.z, 65536), o.id).not.toBeNull();

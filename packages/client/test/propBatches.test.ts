@@ -31,7 +31,7 @@ function setup(failOnce?: string) {
       failOnce = undefined;
       throw new Error('模拟下载失败');
     }
-    const file = new URL('../public/models/props/' + url.split('/').at(-1), import.meta.url);
+    const file = new URL('../public/' + url.slice(url.indexOf('models/')), import.meta.url);
     return loader.parseAsync(Uint8Array.from(readFileSync(file)).buffer, '');
   });
   const map = generateMap(20261127);
@@ -39,12 +39,14 @@ function setup(failOnce?: string) {
   const retry = { hidden: true }, decorations: Decoration[] = [], batches: THREE.Mesh[] = [];
   // 核心交互物有独立骨架和 512 像素贴图，不参与三个静态包的合批。
   Object.assign(view, {
-    map, scene: new THREE.Scene(), targets: map.sites!.objects.map(object => ({ object })),
+    map, scene: new THREE.Scene(), states: new Map(),
+    targets: map.sites!.objects.map(object => ({ object, root: new THREE.Group(),
+      marker: { position: new THREE.Vector3(), element: { classList: { add: vi.fn() } } } })),
     loaded: new Set(['core']), resources: [], retry, reflections: new WorldReflections({ has: () => true }), decorations, batches,
   });
   const load = () => Reflect.apply(Reflect.get(view, 'load'), view, []);
   const clear = () => Reflect.apply(Reflect.get(view, 'clearBatches'), view, []);
-  return { load, clear, images, retry, decorations, batches };
+  return { load, clear, images, retry, decorations, batches, targets: view.targets };
 }
 
 function indices(root: THREE.Object3D): number {
@@ -58,9 +60,12 @@ function indices(root: THREE.Object3D): number {
 
 describe('真实场景道具合批', () => {
   it('同名贴图内容一致，合批保留三角形、原始顶点色和所有营地的小摆件', async () => {
-    const { load, clear, images, decorations, batches, retry } = setup();
+    const { load, clear, images, decorations, batches, retry, targets } = setup();
     await load();
     expect(retry.hidden).toBe(true);
+    const veins = targets.filter(t => t.object.mine);
+    expect(veins).toHaveLength(20);
+    for (const t of veins) expect(t.ore?.children).toHaveLength(t.object.mine === 'rich' ? 2 : 1);
     expect(images.size).toBe(13);
     for (const [name, digests] of images) expect(digests.size, name).toBe(1);
     const active = decorations.filter(d => d.root.parent);

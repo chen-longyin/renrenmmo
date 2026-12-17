@@ -18,7 +18,10 @@ import type { Appearance, CharacterProfile } from './appearance';
 import { isFaction } from './villages';
 import type { Faction } from './villages';
 import { BAG_SIZE, isEquipSlot, isItemId, ITEMS } from './items';
-import type { AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
+import { isGem, weaponGem } from './items';
+import { readSmith } from './mining';
+import type { SmithRequest, MiningPose, Pickaxe } from './mining';
+import type { GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
 import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
 import type { Affix } from './affixes';
@@ -100,6 +103,7 @@ export interface CharacterInfo {
   reloadUntil?: number;
   /** 服务端确认的营火朝向点；仅用于休息姿态，不参与移动。 */
   restAt?: Point;
+  mining?: MiningPose;
   /** 当前攻击目标仅用于战斗朝向；伤害仍由服务器判定。 */
   combatTargetId?: number;
   /** 双手斧处于交战握姿。进场时也同步，和是否锁定目标相互独立。 */
@@ -141,6 +145,7 @@ export interface DropInfo {
   affixes?: readonly Affix[];
   /** 装备掉落携带的铁匠强化等级。 */
   enhance?: number;
+  gem?: GemId;
   /** 持久掉落结束个人独占的服务器时间，组队掉落仍需看达标者窗口。 */
   publicAt?: number;
   /** 达标者优先期截止的服务器时间，不同步达标名单。 */
@@ -237,6 +242,7 @@ export function readChatText(value: unknown): string | null {
 }
 
 export type ClientMsg =
+  | SmithRequest
   | AddAttributes
   | DuelRequest
   | VillageMessage
@@ -246,7 +252,7 @@ export type ClientMsg =
   | { t: 'interact'; id: string }
   | { t: 'cancelInteraction' }
   /** 铁匠强化：只能逐级强化背包里单独一格的装备，失败最多降 1 级。 */
-  | { t: 'enhance'; id: string; index: number; item: ItemId; target: number }
+  | { t: 'enhance'; id: string; index: number; item: ItemId; target: number; mode: 'gold' | 'ingot'; requestId: number; gem?: GemId }
   /** 铁匠刻符文：按配方付一次材料，换三个候选符文。重刻会作废当前候选，材料不退。 */
   | { t: 'runeRoll'; id: string; recipe: string }
   /** 从候选里保存一枚进符文袋，其余作废。 */
@@ -336,6 +342,9 @@ export type ServerMsg =
   /** 选中怪物的仇恨概况；不可靠，只发给当前选中它的玩家。 */
   | { t: 'threatState'; id: number; targetId: number | null;
       tauntUntil: number; top: { playerId: number; share: number }[]; you: ThreatOwn | null }
+  | { t: 'mines'; states: ChestState[]; pickaxe?: Pickaxe }
+  | { t: 'miningPose'; id: number; pose: MiningPose | null }
+  | { t: 'smithResult'; requestId: number; ok: boolean; text: string }
   | { t: 'chests'; states: ChestState[] }
   | { t: 'interaction'; state: InteractionState | null }
   | { t: 'interactionError'; reason: InteractionError }
@@ -344,8 +353,8 @@ export type ServerMsg =
   | { t: 'runeError'; reason: RuneErrorReason }
   /** 一次已确认的强化结果；客户端必须等它到达再更新显示和播放声效。 */
   | { t: 'enhanceResult'; index: number; item: ItemId; from: number; to: number; success: boolean;
-      downgraded: boolean; gold: number }
-  | { t: 'enhanceError'; reason: EnhanceProblem }
+      downgraded: boolean; gold: number; ingots?: number; requestId: number }
+  | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
   | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; chatVersion?: typeof CHAT_VERSION }
   | ChatMessage | ChatError
   | { t: 'focusState'; focus: number }
@@ -396,7 +405,7 @@ export type ServerMsg =
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
   | { t: 'inv'; gold: number; slots: BagSlots; equipment: Equipment; equipmentAffixes?: AffixMap;
-      equipmentEnhance?: EnhanceMap; runes?: RunePouch; lostInPvp?: true;
+      equipmentEnhance?: EnhanceMap; weaponGem?: GemId; runes?: RunePouch; lostInPvp?: true;
       equipRequestId?: number; discarded?: DiscardReceipt; warehouseChange?: WarehouseBagChange }
   | { t: 'equipError'; requestId: number; reason: EquipErrorReason }
   | { t: 'discardError'; requestId: string; reason: DiscardErrorReason }
@@ -548,11 +557,18 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
     case 'cancelInteraction': return { t: 'cancelInteraction' };
     case 'interact':
       return typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) ? { t: 'interact', id: m.id } : null;
+    case 'smith': return readSmith(m);
     case 'enhance':
+      if (Object.keys(m).some(k => !['t','id','index','item','target','mode','requestId','gem'].includes(k)) ||
+          (m.mode !== 'gold' && m.mode !== 'ingot') || !isPositiveId(m.requestId) ||
+          (m.gem !== undefined && (!isItemId(m.item) || !weaponGem(m.item, m.gem))) ||
+          (m.mode === 'ingot' && (!isItemId(m.item) || !ITEMS[m.item].weapon))) return null;
       return typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) && isBagIndex(m.index) &&
         isItemId(m.item) && ITEMS[m.item].slot !== undefined && Number.isSafeInteger(m.target) &&
         (m.target as number) >= 1 && (m.target as number) <= ENHANCE_MAX
-        ? { t: 'enhance', id: m.id, index: m.index, item: m.item, target: m.target as number } : null;
+        ? { t: 'enhance', id: m.id, index: m.index, item: m.item, target: m.target as number,
+          mode: m.mode, requestId: m.requestId,
+          ...(isGem(m.gem) && { gem: m.gem }) } : null;
     case 'skill': {
       if (!isSkillId(m.skill)) return null;
       if (m.skill !== 'dodge' && m.skill !== 'jump' && m.skill !== 'backstep') return m.direction === undefined ? { t: 'skill', skill: m.skill } : null;
@@ -638,11 +654,12 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
         ? { t: 'swapBag', from: m.from, to: m.to } : null;
     case 'discard': {
       const request = m as unknown as DiscardRequest;
-      return Object.keys(m).length === (m.expectedEnhance === undefined ? 6 : 7) &&
-        Object.keys(m).every(key => ['t', 'requestId', 'index', 'item', 'count', 'expectedCount', 'expectedEnhance'].includes(key)) &&
+      return Object.keys(m).length === 6 + Number(m.expectedEnhance !== undefined) + Number(m.expectedGem !== undefined) &&
+        Object.keys(m).every(key => ['t', 'requestId', 'index', 'item', 'count', 'expectedCount', 'expectedEnhance', 'expectedGem'].includes(key)) &&
         readDiscardRequestId(request.requestId) && validDiscardSelection(request)
         ? { t: 'discard', requestId: request.requestId, index: request.index, item: request.item,
             count: request.count, expectedCount: request.expectedCount,
+            ...(request.expectedGem && { expectedGem: request.expectedGem }),
             ...(request.expectedEnhance === undefined ? {} : { expectedEnhance: request.expectedEnhance }) } : null;
     }
     case 'buy':
@@ -677,19 +694,19 @@ function readServerMsg(value: unknown): ServerMsg | null {
   if (typeof value !== 'object' || value === null || typeof (value as { t?: unknown }).t !== 'string') return null;
   const m = value as Record<string, unknown>;
   if (m.t === 'moveStopped') {
-    return isEntityId(m.seq) && isFiniteNumber(m.time) && m.time >= 0 && isFiniteNumber(m.x) && isFiniteNumber(m.z)
+    return isPositiveId(m.seq) && isFiniteNumber(m.time) && m.time >= 0 && isFiniteNumber(m.x) && isFiniteNumber(m.z)
       ? { t: 'moveStopped', seq: m.seq as number, time: m.time, x: m.x, z: m.z } : null;
   }
   if (m.t === 'monsterTarget') {
-    return isEntityId(m.id) && (m.targetId === null || isEntityId(m.targetId))
+    return isPositiveId(m.id) && (m.targetId === null || isPositiveId(m.targetId))
       ? { t: 'monsterTarget', id: m.id as number, targetId: m.targetId as number | null } : null;
   }
   if (m.t === 'threatState') {
-    if (!isEntityId(m.id) || !(m.targetId === null || isEntityId(m.targetId)) || !Array.isArray(m.top) ||
+    if (!isPositiveId(m.id) || !(m.targetId === null || isPositiveId(m.targetId)) || !Array.isArray(m.top) ||
       typeof m.tauntUntil !== 'number' || !Number.isFinite(m.tauntUntil) || m.tauntUntil < 0) return null;
     const top = m.top.slice(0, THREAT_STATE_TOP).map(entry => {
       const { playerId, share } = (entry ?? {}) as { playerId?: unknown; share?: unknown };
-      return isEntityId(playerId) && isShare(share) ? { playerId, share } : null;
+      return isPositiveId(playerId) && isShare(share) ? { playerId, share } : null;
     });
     if (top.some(entry => entry === null)) return null;
     const you = m.you === null ? null : readThreatOwn(m.you);
@@ -698,16 +715,17 @@ function readServerMsg(value: unknown): ServerMsg | null {
       tauntUntil: m.tauntUntil, top: top as { playerId: number; share: number }[], you };
   }
   if (m.t === 'enhanceResult') {
-    return isBagIndex(m.index) && isItemId(m.item) && typeof m.from === 'number' && typeof m.to === 'number' &&
+    return isPositiveId(m.requestId) && isBagIndex(m.index) && isItemId(m.item) && typeof m.from === 'number' && typeof m.to === 'number' &&
       Number.isSafeInteger(m.from) && Number.isSafeInteger(m.to) && m.from >= 0 && m.to >= 0 &&
       m.from <= ENHANCE_MAX && m.to <= ENHANCE_MAX && typeof m.success === 'boolean' &&
       typeof m.downgraded === 'boolean' && typeof m.gold === 'number' && Number.isSafeInteger(m.gold) && m.gold >= 0
       ? { t: 'enhanceResult', index: m.index, item: m.item, from: m.from, to: m.to,
-        success: m.success, downgraded: m.downgraded, gold: m.gold } : null;
+        success: m.success, downgraded: m.downgraded, gold: m.gold, requestId: m.requestId,
+        ...(Number.isSafeInteger(m.ingots) && { ingots: Number(m.ingots) }) } : null;
   }
   if (m.t === 'enhanceError') {
-    return typeof m.reason === 'string' && m.reason in ENHANCE_ERRORS
-      ? { t: 'enhanceError', reason: m.reason as EnhanceProblem } : null;
+    return isPositiveId(m.requestId) && typeof m.reason === 'string' && Object.hasOwn(ENHANCE_ERRORS, m.reason)
+      ? { t: 'enhanceError', reason: m.reason as EnhanceProblem, requestId: m.requestId } : null;
   }
   return value as ServerMsg;
 }
@@ -720,7 +738,7 @@ function readThreatOwn(value: unknown): ThreatOwn | null {
     ? { threat, share, danger, warning } : null;
 }
 
-function isEntityId(value: unknown): value is number {
+function isPositiveId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
 

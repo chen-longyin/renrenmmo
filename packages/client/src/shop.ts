@@ -240,10 +240,10 @@ export class ShopPanel {
     const stack = this.slots?.[index];
     if (stack?.item !== item || stack.count < count) return;
     const enhance = stack.enhance ?? 0;
-    if (enhance) {
+    if (enhance || stack.gem) {
       if (count !== 1 || this.saleDialog.open) return;
       this.pendingSale = { item, index, enhance };
-      this.saleText.textContent = `确认出售 ${enhanceName(ITEMS[item].name, enhance)}？商人只按基础价格收购，已投入的强化金币不会返还。`;
+      this.saleText.textContent = `确认出售 ${enhanceName(ITEMS[item].name, enhance)}？商人只按基础价格收购，强化消耗不会返还。${stack.gem ? '镶嵌的宝石会退回行囊。' : ''}`;
       this.saleDialog.showModal();
       return;
     }
@@ -263,6 +263,7 @@ export class ShopPanel {
     const hint = kind === 'buy' ? shopEquipHint(id) : '';
     button.setAttribute('aria-label', [action + name, `价格 ${price} 金币`, hint].filter(Boolean).join('，'));
     this.tooltip.bind(button, () => ({ item: id, count: stack?.count ?? this.items[id] ?? 0,
+      ...(stack?.gem ? { gem: stack.gem } : {}),
       ...(stack?.affixes?.length ? { affixes: stack.affixes } : {}),
       ...(stack?.enhance ? { enhance: stack.enhance } : {}) }));
     const count = uiText('bag-count', '');

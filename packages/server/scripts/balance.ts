@@ -1,6 +1,6 @@
 import { printAttributeBalance } from './attributeBalance';
 import {
-  MILITARY_GRADES, MILITARY_RANKS, STEEL_DROPS, SET_PIECE_SLOTS, ITEMS, MERIT_OFFERS, XP_SCALE, duplicateSeriesChance, equipmentDrop, rollMageWeaponDrop,
+  INGOT_COSTS, MINES, ORE_PER_INGOT, ingotCost, MILITARY_GRADES, MILITARY_RANKS, STEEL_DROPS, SET_PIECE_SLOTS, ITEMS, MERIT_OFFERS, XP_SCALE, duplicateSeriesChance, equipmentDrop, rollMageWeaponDrop,
 } from '@mmo/shared';
 import type { CharacterClass, ItemId } from '@mmo/shared';
 import { encounter, expectedCost, regularDps, routeEconomy, simulate } from './growthModel';
@@ -98,6 +98,15 @@ console.log('标准路线各等级段的军用钢锭期望产出，按全部拾�
 console.table(STEEL_DROPS.map(({ min, max, chance, count }) => {
   const kills = base.kills.filter(level => level >= min && level <= max).length;
   return { 等级段: min + '–' + max, 击杀: kills, 命中率: chance, 每堆: count, 预期钢锭: +(kills * chance * count).toFixed(2) };
+}));
+
+const perHour = 8 * MINES.normal.ore * 3600_000 / MINES.normal.cooldown / ORE_PER_INGOT;
+console.log('每岸 8 个个人矿，按刷新即采计算每小时最多 ' + perHour + ' 锭，不含富矿和钢镐成本。');
+console.table((['blade_1','blade_3','blade_5','blade_7','dragon_blade'] as const).map(item => {
+  const costs = INGOT_COSTS.map((_,i) => ingotCost(item,i+1));
+  const sum = (n:number) => costs.slice(0,n).reduce((a,b) => a+b,0);
+  return { 武器阶: ITEMS[item].tier, 到3级:sum(3), 到5级:sum(5), 到8级:sum(8), 到9级:sum(9),
+    到10级:sum(10), 单岸普通矿参考小时: +(sum(10)/perHour).toFixed(2) };
 }));
 
 printAttributeBalance();

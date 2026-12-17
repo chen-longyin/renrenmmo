@@ -37,6 +37,20 @@ export class WorldMapPanel {
   private lastPlayerPaint = 0;
   private center: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private scale = 1;
+  onMine?: (object: import('@mmo/shared').WorldObject) => void;
+  private mineMode = 0;
+  private tap?: Point;
+  private mineStates = new Map<string, import('@mmo/shared').ChestState>();
+  private clock = () => 0;
+  setMines(states: import('@mmo/shared').ChestState[], clock: () => number) {
+    for (const s of states) this.mineStates.set(s.id, s);
+    this.clock = clock;
+    this.draw();
+  }
+  private get mines() {
+    return this.map?.sites?.objects.filter(o => o.mine && (this.mineMode === 1 ||
+      (this.mineMode === 2 && o.mine === 'normal') || (this.mineMode === 3 && o.mine === 'rich'))) ?? [];
+  }
   private readonly pointers = new Map<number, Point>();
 
   constructor() {
@@ -48,7 +62,20 @@ export class WorldMapPanel {
     header.className = 'world-map-header';
     const title = document.createElement('strong'); title.textContent = '七桥河谷';
     const close = mapButton('关闭世界地图', 'M5 5L19 19M5 19L19 5', () => this.onClose?.());
-    header.append(title, close);
+    const filter = document.createElement('button');
+    filter.type = 'button'; filter.className = 'map-mine-filter';
+    filter.setAttribute('aria-label', '切换矿脉显示');
+    const names = ['矿脉', '全部矿', '普通矿', '富矿'];
+    filter.textContent = names[0];
+    filter.onclick = () => {
+      this.mineMode = (this.mineMode + 1) % names.length;
+      filter.textContent = names[this.mineMode];
+      filter.setAttribute('aria-pressed', String(!!this.mineMode));
+      note.textContent = this.mineMode ? '轻点矿脉导航 · 青色个人矿 · 金色共享矿 · 灰色冷却中' :
+        '虚线内为新手区，放大可查看营火和野外景点。';
+      this.draw();
+    };
+    header.append(filter, title, close);
     new ResizeObserver(() => this.draw()).observe(this.canvas);
     this.canvas.setAttribute('aria-label', '可拖动查看世界地图，滚轮或双指缩放');
     const frame = document.createElement('div'); frame.className = 'world-map-frame';
@@ -78,11 +105,13 @@ export class WorldMapPanel {
     this.canvas.addEventListener('pointerdown', event => {
       event.preventDefault(); this.canvas.setPointerCapture(event.pointerId);
       this.pointers.set(event.pointerId, this.pointer(event));
+      this.tap = this.pointers.size === 1 ? this.pointer(event) : undefined;
     });
     this.canvas.addEventListener('pointermove', event => {
       const previous = this.pointers.get(event.pointerId);
       if (!previous) return;
       const current = this.pointer(event);
+      if (this.tap && Math.hypot(current.x-this.tap.x,current.z-this.tap.z) > 8) this.tap = undefined;
       this.pointers.set(event.pointerId, current);
       if (this.pointers.size === 1) {
         this.center.x -= (current.x - previous.x) / this.scale;
@@ -101,7 +130,15 @@ export class WorldMapPanel {
       }
       this.clamp(); this.draw();
     });
-    const end = (event: PointerEvent) => { this.pointers.delete(event.pointerId); };
+    const end = (event: PointerEvent) => {
+      const tap = this.tap;
+      this.tap = undefined;
+      if (!this.pointers.delete(event.pointerId) || !tap || event.type !== 'pointerup' || !this.mineMode) return;
+      const distance = (p: Point) => Math.hypot(tap.x - SIDE / 2 - (p.x - this.center.x) * this.scale,
+        tap.z - SIDE / 2 - (p.z - this.center.z) * this.scale);
+      const nearest = this.mines.sort((a,b) => distance(a) - distance(b))[0];
+      if (nearest && distance(nearest) <= 16 * SIDE / this.canvas.clientWidth) this.onMine?.(nearest);
+    };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
     this.canvas.addEventListener('wheel', event => {
@@ -112,6 +149,7 @@ export class WorldMapPanel {
   get open(): boolean { return !this.element.hidden; }
 
   setMap(map: GameMap, atlas: HTMLCanvasElement | null): void {
+    this.mineStates.clear();
     this.map = map; this.atlas = atlas; this.view = null;
     this.center = { x: map.size / 2, z: map.size / 2 };
     this.scale = SIDE / map.size;
@@ -121,7 +159,7 @@ export class WorldMapPanel {
   setQuestMarkers(markers: readonly QuestMarker[]): void { this.questMarkers = markers; if (this.open) this.draw(); }
 
   setPlayer(x: number, z: number, yaw: number): void {
-    if (x === this.player.x && z === this.player.z && yaw === this.yaw) return;
+    if ((!this.mineMode || !this.open) && x === this.player.x && z === this.player.z && yaw === this.yaw) return;
     this.player = { x, z }; this.yaw = yaw;
     if (!this.open) return;
     const now = performance.now();
@@ -200,5 +238,22 @@ export class WorldMapPanel {
     this.view.draw(ctx, resolution, this.center, this.scale * resolution / SIDE);
     ctx.setTransform(resolution / side, 0, 0, resolution / side, 0, 0);
     paintMapLabels(ctx, map, side, scale, this.center, this.player, this.yaw, this.questMarkers);
+    if (!this.mineMode) return;
+    const now = this.clock();
+    ctx.save(); ctx.textAlign = 'center'; ctx.lineWidth = 2; ctx.font = 'bold 11px sans-serif';
+    for (const node of this.mines) {
+      const state = this.mineStates.get(node.id);
+      const x = side / 2 + (node.x - this.center.x) * scale, y = side / 2 + (node.z - this.center.z) * scale;
+      const seconds = state ? Math.ceil((state.until - now) / 1000) : 0;
+      const rich = node.mine === 'rich', r = rich ? 9 : 7;
+      ctx.beginPath(); ctx.moveTo(x, y-r); ctx.lineTo(x+r*.82,y); ctx.lineTo(x,y+r); ctx.lineTo(x-r*.82,y); ctx.closePath();
+      ctx.strokeStyle = '#302316'; ctx.fillStyle = seconds > 0 ? '#979388' : rich ? '#ffcb44' : '#54e1df';
+      ctx.fill(); ctx.stroke();
+      if (seconds > 0 && state?.phase === 'cooldown') {
+        const left = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+        ctx.fillStyle = '#fff3d3'; ctx.strokeText(left,x,y-9); ctx.fillText(left,x,y-9);
+      }
+    }
+    ctx.restore();
   }
 }

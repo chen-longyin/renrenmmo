@@ -1,5 +1,5 @@
 import { MilitaryPanel } from './militaryPanel';
-import { killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
+import { RUNE_IDS, runeName, parseRuneId, killPoints, withinMilitaryLevelGap, MILITARY_RANKS, MILITARY_TITLES, type MilitaryBadge } from '@mmo/shared';
 import { threatMeter } from './threatMeter';
 import { MageEffects } from './mageEffects';
 import type { BowImpact } from './bowEffects';
@@ -215,6 +215,7 @@ export class Game {
   private readonly soundtrack: ValleyAudio;
   private skillAudio?: Partial<Record<SkillId, number>>;
   private runeCount?: number;
+  private lastRunes?: RunePouch;
   private readonly map: GameMap;
   private readonly pathfinder: Pathfinder;
   private readonly villages: Village[];
@@ -475,6 +476,14 @@ export class Game {
     // 刚进入世界时，服务器那边药水先走一轮冷却。
     this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
     this.hud.setMap(map, atlases);
+    this.hud.worldMap.onMine = object => {
+      this.hud.closeMap();
+      if (this.selfDead) return;
+      this.interactions.close();
+      this.clearTarget(true, 'manual');
+      this.headingToShop = null; this.headingToWarehouse = null;
+      this.quest?.navigateMine(object, () => this.interactions.selectMine(object.id));
+    };
     this.hud.setPotionCooldown(this.potionReadyAt);
     this.hud.onUsePotion = (item = 'potion', index) => this.usePotion(item, index);
     this.hud.onSkill = skill => this.useSkill(skill);
@@ -578,6 +587,7 @@ export class Game {
       case 'partyError': this.hud.setPartyError(); this.hud.setBanner(PARTY_ERRORS[msg.reason]); break;
       case 'partyRecruit': this.hud.setPartyRecruit(msg.posts); break;
       case 'partyApplications': this.hud.setPartyApplications(msg.postId, msg.applicants); break;
+      case 'miningPose': this.viewOf(msg.id)?.setMining(msg.pose); break;
       case 'restPose': {
         const view = this.viewOf(msg.id);
         if (msg.id === this.selfId) this.selfRestAt = msg.at;
@@ -630,6 +640,11 @@ export class Game {
         if (r && msg.id === this.selectedId) this.targetHonor(r);
         break;
       }
+      case 'mines':
+        this.interactions.mines(msg.states, msg.pickaxe);
+        this.hud.worldMap.setMines(msg.states, () => this.net.serverNow());
+        break;
+      case 'smithResult': this.interactions.smithResult(msg.requestId, msg.ok, msg.text); break;
       case 'chests': this.interactions.chests(msg.states); break;
       case 'interaction':
         this.interactions.receive(msg.state);
@@ -802,7 +817,7 @@ export class Game {
         this.relics.panel.inventory({ gold: msg.gold, slots: msg.slots });
         this.interactions.runes(msg.runes ?? {});
         const forged = this.interactions.inventory({gold:msg.gold,slots:msg.slots}, msg.lostInPvp, msg.equipment, msg.equipmentEnhance ?? {});
-        this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {});
+        this.onInventory(msg, msg.equipment, msg.lostInPvp, forged, msg.discarded, msg.equipmentAffixes ?? {}, msg.runes ?? {}, msg.warehouseChange, msg.equipmentEnhance ?? {}, msg.weaponGem);
         break;
       }
       case 'discardError':
@@ -886,7 +901,7 @@ export class Game {
       case 'castState': this.setMageCast(msg.id, msg.cast, msg.castId); break;
       case 'spellRelease': this.onSpellRelease(msg); break;
       case 'enhanceResult': this.interactions.enhanceResult(msg); break;
-      case 'enhanceError': this.interactions.enhanceError(msg.reason); break;
+      case 'enhanceError': this.interactions.enhanceError(msg.reason, msg.requestId); break;
       case 'skillState': {
         // 初次同步和重发不重放技能起手。使用服务器截止时间，避免本地时钟漂移重复触发。
         if (this.skillAudio) {
@@ -1044,6 +1059,7 @@ export class Game {
     this.hud.hideTarget();
     this.hud.hide();
     this.relics.dispose();
+    this.hud.worldMap.onMine = undefined;
     this.interactions.dispose();
     this.quest?.dispose();
     for (const remote of this.remotes.values()) remote.view.dispose();
@@ -1096,6 +1112,7 @@ export class Game {
       this.clearTarget(false);
       if (!this.selfView) {
         this.selfView = new EntityView(info, true, this.assets, this.itemAssets, this.world.reflections);
+        this.selfView.setMining(info.mining);
         this.selfView.setReducedDetail(this.quality.lowDetail);
         this.world.scene.add(this.selfView.root);
         this.hud.enterPlayer(info, this.selfView.portrait);
@@ -1162,6 +1179,7 @@ export class Game {
     if (info.kind === 'player') remote.view.setMilitary(info.military);
     remote.combatTargetId = info.combatTargetId;
     this.showCarrier(info.id, info.relicUntil ?? 0);
+    remote.view.setMining(info.mining);
     remote.restAt = info.restAt;
     remote.x = info.x;
     remote.z = info.z;
@@ -1541,16 +1559,18 @@ export class Game {
    * 扣除确认丢弃和仓库存取的数量后，再判断是否喝了药水并开始冷却。
    */
   private onInventory(bag: Bag, gear: Equipment, lostInPvp = false, forged = false, discarded?: DiscardReceipt,
-    affixes: AffixMap = {}, runes: RunePouch = {}, warehouseChange?: WarehouseBagChange, enhances: EnhanceMap = {}): void {
+    affixes: AffixMap = {}, runes: RunePouch = {}, warehouseChange?: WarehouseBagChange, enhances: EnhanceMap = {}, weaponGem?: import('@mmo/shared').GemId): void {
     const items = bagTotals(bag);
     const before = this.inventory;
     const gearBefore = this.equipment;
     const count = Object.values(runes).reduce<number>((total,n) => total+(n ?? 0),0);
     if (this.runeCount !== undefined && count < this.runeCount) this.sound.play('rune');
+    const previousRunes = this.lastRunes;
+    this.lastRunes = runes;
     this.runeCount = count;
     this.inventory = items;
     this.equipment = gear;
-    this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances);
+    this.hud.setInventory(bag, gear, discarded, affixes, runes, enhances, weaponGem);
     this.military.setInventory(bag, gear);
     if (lostInPvp) {
       this.lostInPvp = true;
@@ -1575,6 +1595,10 @@ export class Game {
     if (!this.selfView) return;
     const { x, z } = this.selfView.root.position;
     let line = 0;
+    if (previousRunes) for (const key of RUNE_IDS) {
+      const gain = (runes[key] ?? 0) - (previousRunes[key] ?? 0);
+      if (gain > 0) this.interactions.notify('符文袋 +' + gain + ' · ' + runeName(parseRuneId(key)!));
+    }
     for (const id of ITEM_IDS) {
       // 手里的那一件也算进去，这样把武器拿起来、收回去不会被当成丢了或者捡到一件。
       const gained = inventoryFeedbackDelta(oldTotal, newTotal, id, warehouseChange);
@@ -2060,16 +2084,19 @@ export class Game {
     }
     const id = this.pickAt(point.px, point.py);
     const drop = this.drops.get(id);
-    if (drop) this.hud.showDropTooltip(id, drop.item, drop.count, point.clientX, point.clientY);
+    if (drop) this.hud.showDropTooltip(id, drop.item, drop.count, point.clientX, point.clientY, drop.info);
     else this.hud.hideItemTooltip();
   }
 
   /** 点击与悬浮共用候选目标，实体重叠时才不会提示一件、点中另一件。 */
   private pickAt(px: number, py: number, touch = false): number {
     const canvas = this.renderer.domElement;
-    const rect = this.drops.size ? canvas.getBoundingClientRect() : null;
+    const mines = this.interactions.mineLabels;
+    const rect = this.drops.size || mines?.size ? canvas.getBoundingClientRect() : null;
     const label = rect && pickDropLabel(this.drops, px + rect.left, py + rect.top, touch ? 10 : 4);
     if (label?.direct) return label.id;
+    const vein = rect && mines?.size ? pickDropLabel(mines, px + rect.left, py + rect.top, touch ? 8 : 3) : null;
+    if (vein?.direct) return vein.id;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const camera = this.rig.camera;
@@ -2101,9 +2128,10 @@ export class Game {
     }
 
     for (const c of this.relics.crates.values()) if (c.root.visible) add(c.id,c.x,c.z,1.05);
-    for (const t of this.interactions.targets) if (t.marker.visible) add(t.pickId,t.object.x,t.object.z,1.2);
+    for (const t of this.interactions.targets) if (t.marker.visible)
+      add(t.pickId, t.object.x, t.object.z, t.object.mine ? t.marker.position.y : 1.2);
     // 名称边缘的容错区只在点空时生效，不能抢走旁边怪物或交互对象的点击。
-    return pickEntity(candidates, px, py) || label?.id || 0;
+    return pickEntity(candidates, px, py) || label?.id || vein?.id || 0;
   }
 
   /** 按下时先看有没有点中怪物或地上的物品。px、py 是相对画布左上角的像素坐标。 */
@@ -2765,7 +2793,7 @@ export class Game {
       }
     }
     this.quest?.update(this.local.x, this.local.z, now, this.selfDead, dt, this.local.hasMovement || this.jumpInput === 'pending');
-    this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail);
+    this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail,this.local.moving);
 
     this.marker.update(dt);
     this.ring.update(dt);

@@ -109,6 +109,7 @@ export class BagPanel {
   private bag: Bag = { gold: 0, slots: [] };
   private gear: Equipment = {};
   private affixes: AffixMap = {};
+  private gem?: import('@mmo/shared').GemId;
   private enhances: EnhanceMap = {};
   private runes: RunePouch = {};
   private runePending = false;
@@ -173,7 +174,7 @@ export class BagPanel {
       socket.addEventListener('contextmenu', ev => this.openEquipmentMenu(ev, slot, socket));
       this.tooltip.bind(socket, () => {
         const candidate = this.previewCandidate;
-        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0);
+        return equipmentSlotTooltipRequest(slot, this.gear, candidate?.item, this.affixes, candidate?.affixes, this.enhances, candidate?.enhance ?? 0, this.gem, candidate?.gem);
       });
       this.sockets.set(slot, socket);
       stage.append(socket);
@@ -336,18 +337,18 @@ export class BagPanel {
     this.render();
   }
 
-  setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}): void {
+  setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId): void {
     this.closeContextMenu();
     // 同款互换时原格仍是相同编号，不能继续试穿刚换下的那件。
     const selected = this.previewCandidate;
-    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected) &&
-      matchesEquipped(gear, affixes, enhances, selected)) this.choice = undefined;
+    if (selected && !matchesEquipped(this.gear, this.affixes, this.enhances, selected, { gem: this.gem }) &&
+      matchesEquipped(gear, affixes, enhances, selected, { gem })) this.choice = undefined;
     this.bag = bag;
     this.gear = gear;
-    this.affixes = affixes;
+    this.affixes = affixes; this.gem = gem;
     this.runes = runes;
     this.enhances = enhances;
-    this.tooltip.setEquipment(gear, affixes, enhances);
+    this.tooltip.setEquipment(gear, affixes, enhances, gem);
     // 已确认的背包到了，镶嵌或拆卸的等待结束。
     this.runePending = false;
     this.discardDialog.inventory(bag, discarded);
@@ -419,7 +420,7 @@ export class BagPanel {
   }
 
   private render(): void {
-    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate);
+    const view = equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem);
     const preview = view.equipment;
     this.preview.setEquipment(preview);
     this.wallet.textContent = this.bag.gold.toLocaleString('zh-CN');
@@ -592,7 +593,7 @@ export class BagPanel {
       cell.ariaLabel = `${enhanceName(def.name, enhance)}，${QUALITY_NAMES[def.quality]}${setLabel}，${count} 件`;
       cell.classList.toggle('move-source', index === this.moveFrom);
       cell.addEventListener('contextmenu', ev => this.openItemMenu(ev, item, index, cell));
-      this.tooltip.bind(cell, () => ({ item, count, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(enhance ? { enhance } : {}) }));
+      this.tooltip.bind(cell, () => ({ item, count, gem: stack.gem, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}), ...(enhance ? { enhance } : {}) }));
       this.addDragSource(cell, index, !filtered && this.alive && !this.busy);
       if (!filtered) this.addDropTarget(cell, index);
       cell.append(itemIcon(item));
@@ -625,7 +626,7 @@ export class BagPanel {
       classId: this.classId, level: this.level, rank: this.rank,
       bag: this.bag,
       gear: this.gear,
-      item, index, enhances: this.enhances,
+      item, index, enhances: this.enhances, gem: this.gem,
       alive: this.alive,
       canUse: ITEMS[item].manaRestore ? this.canRestoreMana && this.canUseOther : ITEMS[item].heal || ITEMS[item].useEffect === 'rations' ? this.canHeal : this.canUseOther,
       canUseReason: ITEMS[item].manaRestore ? this.canRestoreMana ? '补给仍在冷却' : '仅法师在法力未满时使用' : ITEMS[item].heal || ITEMS[item].useEffect === 'rations' ? this.canHealReason : '补给仍在冷却',
@@ -840,6 +841,10 @@ export class BagPanel {
           itemNote(id, enhance, this.level, this.classId)].join(' · '),
       ),
     );
+    if (def.weapon) {
+      const gem = choice ? this.bag.slots[choice.index]?.gem : this.gem;
+      title.append(uiText('detail-note', gem ? '宝石 · ' + ITEMS[gem].name + ' · ' + ITEMS[gem].description : '宝石孔 · 空 · 可在铁匠处镶嵌'));
+    }
     if (def.requiredLevel && choice) title.firstElementChild?.append(
       uiText(locked ? 'level-warning' : 'detail-note', ` · ${def.requiredLevel} 级`));
     if (locked && !choice) title.append(uiText('level-warning', `卸下后需 ${def.requiredLevel} 级才能重新穿戴`));
@@ -864,7 +869,7 @@ export class BagPanel {
           else this.onUse?.(id, choice.index);
         },
       );
-      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances);
+      const canEquip = !!prepareEquipFromBag(this.bag, this.gear, this.affixes, id, choice.index, this.enhances, { gem: this.gem });
       action.disabled = !this.alive || (def.slot ? !trying || !canEquip : def.heal || def.useEffect === 'rations' ? !this.canHeal : !this.canUseOther);
       if (def.slot && !canEquipClass(this.classId, id)) { action.disabled = true; action.textContent = '当前职业不可穿戴'; }
       else if (def.slot && !meetsRank(id, this.rank)) { action.disabled = true; action.textContent = '军衔不足'; }

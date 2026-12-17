@@ -1,7 +1,7 @@
 import { bridgeCenter, valleyLayout, VILLAGE_ROAD_OFFSET } from './worldLayout';
 import type { Crossing, Discovery } from './worldLayout';
 import { paintGeography, scatterNature } from './geography';
-import { placeStorySites, placeWorldSites, placeDiscoveries } from './worldObjects';
+import { placeMines, placeStorySites, placeWorldSites, placeDiscoveries } from './worldObjects';
 import type { WorldSites } from './worldObjects';
 import { LEGACY_MAP_SIZE, MAP_SIZE, VALLEY_V12_SIZE, SPAWN_CLEAR_RADIUS } from './constants';
 import type { Point } from './pathfinding';
@@ -447,6 +447,7 @@ function generateExpandedMap(seed: number, size: number): GameMap {
   keepLandConnected(blocked, size, west.z * size + west.x, obstacles);
   carveHouses(blocked, size, obstacles);
   sites.story = placeStorySites({ ...map, sites });
+  if (size === MAP_SIZE) placeMines(map, sites, discoveries);
   return { ...map, sites, expansion: { ...expansion, discoveries } };
 }
 

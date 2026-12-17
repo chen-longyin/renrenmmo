@@ -20,7 +20,7 @@ import {
   generateMap,
   isWalkable,
   MAP_LAYOUT_VERSION,
-  chestWorldKey,
+  chestWorldKey, mineWorldKey,
   GAME_PROTOCOL_VERSION,
   MONSTER_COUNT,
   monsterPopulation,
@@ -30,6 +30,7 @@ import {
   WS_PATH,
 } from '@mmo/shared';
 import type { CharacterProfile } from '@mmo/shared';
+import { AccountEntries } from './accountEntries';
 import { Auth } from './auth';
 import { listenAdminNotices } from './adminNotice';
 import type { Session } from './auth';
@@ -95,7 +96,7 @@ interface OnlinePlayer {
 function toSave(state: PlayerState): CharacterState {
   const { x, z, mana, items, weapon, slots, equipment, equipmentAffixes, equipmentEnhance, runes, xp, quests } = state;
   return { x, z, mana, focus: state.focus, assets: state.assets, hp: state.dead ? 0 : state.hp, items, weapon, slots, equipment,
-    equipmentAffixes, equipmentEnhance, runes, xp, quests };
+    equipmentAffixes, equipmentEnhance, weaponGem: state.weaponGem, pickaxe: state.pickaxe, runes, xp, quests };
 }
 
 async function main(): Promise<void> {
@@ -116,6 +117,7 @@ async function main(): Promise<void> {
   const findChatCharacter = (name: string) => characters.findChatCharacterId(name);
   /** 在线玩家，按账号索引。同一个账号同一时间只能有一个连接在世界里。 */
   const online = new Map<number, OnlinePlayer>();
+  const entries = new AccountEntries(online);
   const clients = new Set<Client>();
   const detached = new Set<OnlinePlayer>();
   const saveBuckets = Array.from({ length: SAVE_BUCKETS }, () => new Set<OnlinePlayer>());
@@ -146,6 +148,11 @@ async function main(): Promise<void> {
     },
   }, compute);
   world.military.ledger.restore(await loadMilitary(pool));
+  const personalNodes = (map.sites?.objects ?? []).filter(o => o.mine === 'normal').map(o => o.id);
+  const rich = await loadChestStates(pool, mineWorldKey(map.seed), [...world.interactions.rich.keys()]);
+  const relative = (s: import('@mmo/shared').ChestState): import('@mmo/shared').ChestState =>
+    s.until <= Date.now() ? { ...s, phase: 'ready', until: 0 } : { ...s, until: s.until - performance.timeOrigin };
+  world.interactions.restoreRich(rich.map(relative), performance.now());
   const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
     (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
   world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
@@ -185,7 +192,7 @@ async function main(): Promise<void> {
       world.leave(player.playerId);
       online.delete(player.accountId); detached.delete(player);
       saveBuckets[characterId % SAVE_BUCKETS].delete(player);
-      if (player.client) { player.client.player = null; player.client.ws.close(1012, '宝箱状态已更新，请重新进入'); }
+      if (player.client) { player.client.player = null; player.client.ws.close(1012, '采集或宝箱状态已更新，请重新进入'); }
       player.client = null;
     }
     // 数据库短暂离线时保持宝箱不可领取，并在后台重试，不能永久卡在结算状态。
@@ -193,7 +200,8 @@ async function main(): Promise<void> {
       if (shuttingDown) return;
       try {
         const states = await loadChestStates(pool, worldKey, [objectId]);
-        world.interactions.refresh(states.map(s => ({ ...s, until: s.until - performance.timeOrigin })), performance.now());
+        if (worldKey === mineWorldKey(map.seed)) world.interactions.restoreRich(states.map(relative), performance.now(), true);
+        else if (!worldKey.startsWith('mine:')) world.interactions.refresh(states.map(relative), performance.now());
         chestRecoveryTimers.delete(objectId);
       } catch (err) {
         console.error(`[db] 恢复宝箱状态失败，5 秒后重试：${errorText(err)}`);
@@ -312,47 +320,39 @@ async function main(): Promise<void> {
     return false;
   }
 
+  function canEnter(client: Client, session: Session): boolean {
+    return !shuttingDown && client.ws.readyState === WebSocket.OPEN && checkSession(client, session);
+  }
+
+  function resume(client: Client, session: Session, existing: OnlinePlayer): void {
+    if (!canEnter(client, session)) return;
+    const oldClient = existing.client;
+    if (oldClient) {
+      oldClient.player = null;
+      oldClient.ws.close(CLOSE_REPLACED, 'logged in elsewhere');
+    }
+    client.creation = null;
+    client.reshape = undefined;
+    existing.client = client;
+    client.player = existing;
+    detached.delete(existing);
+    world.reconnect(existing.playerId, client.conn, performance.now());
+  }
+
   async function enter(client: Client, token: string): Promise<void> {
-    let session: Session | null;
-    let saved: SavedCharacter | null | undefined;
     try {
-      const resolution = await auth.resolveSessionForEntry(token);
-      session = resolution.session;
+      const { session, disabled } = await auth.resolveSessionForEntry(token);
       if (!session) {
-        client.ws.close(resolution.disabled ? CLOSE_ACCOUNT_DISABLED : CLOSE_AUTH_FAILED,
-          resolution.disabled ? 'account disabled' : 'invalid session');
+        client.ws.close(disabled ? CLOSE_ACCOUNT_DISABLED : CLOSE_AUTH_FAILED,
+          disabled ? 'account disabled' : 'invalid session');
         return;
       }
       client.session = session;
-      const { accountId, characterId } = session;
-      const canClaimParcel = () => !online.has(accountId);
-      saved = await characters.load(characterId, { canClaimParcel, flush: flushCharacters });
-      if (saved?.parcel && !saved.reshapeVersion && canClaimParcel()) await claimParcel(pool, characterId, saved);
+      await enterAccount(client, session);
     } catch (err) {
       console.error(`[join] 读取会话或角色失败：${errorText(err)}`);
       client.ws.close(1011, 'storage unavailable');
-      return;
     }
-    if (saved === undefined) {
-      // 会话还在但角色已经不存在（比如账号被删除）。
-      client.ws.close(CLOSE_AUTH_FAILED, 'character not found');
-      return;
-    }
-    if (shuttingDown || client.ws.readyState !== WebSocket.OPEN) return;
-    if (!checkSession(client, session)) return;
-    if (!saved?.profile) {
-      client.creation = session;
-      client.conn.send({ t: 'createCharacter' });
-      return;
-    }
-    if (saved.reshapeVersion) {
-      client.creation = session;
-      client.reshape = saved;
-      const roles = Object.fromEntries(CHARACTER_CLASSES.map(role => [role, planReshape(saved, role, world.military.ledger.status(session.characterId, Date.now()).rank).preview])) as ReshapeOffer['roles'];
-      client.conn.send({ t:'createCharacter', reshape: { profile: saved.profile, roles } });
-      return;
-    }
-    attach(client, session, saved, saved.profile);
   }
 
   async function chooseCharacter(client: Client, profile: CharacterProfile, choice?: CharacterClass): Promise<void> {
@@ -360,14 +360,7 @@ async function main(): Promise<void> {
     if (!session || client.choosing || !checkSession(client, session)) return;
     client.choosing = true;
     try {
-      const home = villagePosition(map.size, profile.faction);
-      if (client.reshape && choice) await confirmReshape(pool, session.characterId, client.reshape, choice, world.military.ledger.status(session.characterId, Date.now()).rank);
-      else if (!client.reshape && !choice) await characters.chooseCharacter(session.characterId, profile, { x: home.x + 0.5, z: home.z + 0.5 });
-      const saved = await characters.load(session.characterId);
-      if (!saved?.profile || saved.reshapeVersion) throw new Error('读取不到已确认的阵营和造型');
-      client.creation = null;
-      client.reshape = undefined;
-      attach(client, session, saved, saved.profile);
+      await enterAccount(client, session, { profile, choice });
     } catch (err) {
       console.error(`[join] 保存角色造型失败：${errorText(err)}`);
       client.conn.send({ t: 'creationError' });
@@ -376,25 +369,54 @@ async function main(): Promise<void> {
     }
   }
 
-  function attach(client: Client, session: Session, saved: SavedCharacter, profile: CharacterProfile): void {
-    // 从这里开始没有 await：检查在线状态和进入世界是一个整体，
-    // 同一个账号的两个连接不会在中间交错。
-    if (shuttingDown || client.ws.readyState !== WebSocket.OPEN) return;
-    if (!checkSession(client, session)) return;
-
-    const existing = online.get(session.accountId);
-    if (existing) {
-      const oldClient = existing.client;
-      if (oldClient) {
-        oldClient.player = null;
-        oldClient.ws.close(CLOSE_REPLACED, 'logged in elsewhere');
+  // 普通登录、建角和重塑确认都从这里入场，避免其他连接在两次读取之间进场再退出。
+  function enterAccount(client: Client, session: Session, creation?: { profile: CharacterProfile; choice?: CharacterClass }) {
+    const { accountId, characterId } = session;
+    return entries.run(accountId, existing => resume(client, session, existing), async () => {
+      if (!canEnter(client, session)) return;
+      if (creation) {
+        const { profile, choice } = creation;
+        if (client.reshape && choice) {
+          const rank = world.military.ledger.status(characterId, Date.now()).rank;
+          await confirmReshape(pool, characterId, client.reshape, choice, rank);
+        } else if (!client.reshape && !choice) {
+          const home = villagePosition(map.size, profile.faction);
+          await characters.chooseCharacter(characterId, profile, { x: home.x + 0.5, z: home.z + 0.5 });
+        } else throw new Error('角色确认方式已变化');
       }
-      existing.client = client;
-      client.player = existing;
-      detached.delete(existing);
-      world.reconnect(existing.playerId, client.conn, performance.now());
-      return;
-    }
+      const saved = await characters.load(characterId, { canClaimParcel: () => !online.has(accountId), flush: flushCharacters });
+      if (!canEnter(client, session)) return;
+      if (saved === undefined) {
+        client.ws.close(CLOSE_AUTH_FAILED, 'character not found');
+        return;
+      }
+      if (creation && (!saved?.profile || saved.reshapeVersion)) throw new Error('读取不到已确认的阵营和造型');
+      if (!saved?.profile) {
+        client.creation = session;
+        client.conn.send({ t: 'createCharacter' });
+        return;
+      }
+      if (saved.reshapeVersion) {
+        client.creation = session;
+        client.reshape = saved;
+        const rank = world.military.ledger.status(characterId, Date.now()).rank;
+        const roles = Object.fromEntries(CHARACTER_CLASSES.map(role =>
+          [role, planReshape(saved, role, rank).preview])) as ReshapeOffer['roles'];
+        client.conn.send({ t: 'createCharacter', reshape: { profile: saved.profile, roles } });
+        return;
+      }
+      const mines = await loadChestStates(pool, mineWorldKey(map.seed, characterId), personalNodes);
+      if (!canEnter(client, session)) return;
+      if (saved.parcel && !creation) await claimParcel(pool, characterId, saved);
+      if (!canEnter(client, session)) return;
+      saved.mines = mines.map(relative);
+      client.creation = null;
+      client.reshape = undefined;
+      attach(client, session, saved, saved.profile);
+    });
+  }
+
+  function attach(client: Client, session: Session, saved: SavedCharacter, profile: CharacterProfile): void {
     if (world.playerCount >= config.maxPlayers) {
       client.ws.close(CLOSE_SERVER_FULL, 'server full');
       return;
@@ -406,7 +428,7 @@ async function main(): Promise<void> {
         respawning: saved.hp === 0, attributes: saved.attributes,
         focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,
-        equipmentEnhance: saved.equipmentEnhance,
+        equipmentEnhance: saved.equipmentEnhance, weaponGem: saved.weaponGem, pickaxe: saved.pickaxe, mines: saved.mines,
         runes: saved.runes, xp: saved.xp, quests: saved.quests });
     const player: OnlinePlayer = {
       client,
@@ -537,8 +559,11 @@ async function main(): Promise<void> {
         case 'cancelInteraction':
           if (client.player) world.cancelInteraction(client.player.playerId);
           break;
+        case 'smith':
+          if (client.player) world.smith(client.player.playerId, msg, now);
+          break;
         case 'enhance':
-          if (client.player) world.enhance(client.player.playerId, msg.id, msg.index, msg.item, msg.target, now);
+          if (client.player) world.enhance(client.player.playerId, msg.id, msg.index, msg.item, msg.target, now, msg.mode, msg.requestId, msg.gem);
           break;
         case 'runeRoll':
           if (client.player) world.runeRoll(client.player.playerId, msg.id, msg.recipe, now);

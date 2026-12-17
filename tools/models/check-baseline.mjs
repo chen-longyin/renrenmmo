@@ -36,6 +36,7 @@ try {
   for (const group of ['village', 'props', 'nature']) build(group, base, path.join(models, group));
   build('staff', path.join(import.meta.dirname, 'staff-source.glb'), models);
   build('items', base, models);
+  build('mining', base, models);
   for (const group of ['weapons', 'advanced-items', 'firearms']) build(group, originals, models);
   build('advanced-items', originals, models, '--mage-only');
   build('outfits', originals, path.join(models, 'outfits-v2'));

@@ -2565,7 +2565,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .forge-page-tab[aria-pressed="true"] { border-color: #af8f59; background: linear-gradient(#6b5337,#3c3326); color: #ffe3a5; box-shadow: inset 0 1px #e3c08040; }
 .forge-runes { display: none; grid-column: 1 / -1; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 2px 8px 12px 2px; scrollbar-width: thin; scrollbar-color: #7f6c4a #121713; }
 .forge-panel[data-page="runes"] :is(.forge-sidebar, .forge-right) { display: none; }
-.forge-panel[data-page="runes"] .forge-runes { display: flex; }
+.forge-panel[data-page="runes"] .forge-runes:not(.smith-panel) { display: flex; }
 .forge-runes-intro { display: block; font-size: 12px; line-height: 1.5; color: #b9bea9; }
 .forge-rune-recipes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
 .forge-rune-recipe { display: flex; flex-direction: column; gap: 6px; padding: 9px; border: 1px solid #62573e60; border-radius: 3px; background: linear-gradient(110deg,#32362c75,#171d1880); }
@@ -4104,3 +4104,39 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .damage-text, .damage-text.missed, .heal-text, .loot-text { font-size: 15px; }
   .damage-text.crit { font-size: 21px; }
 }
+
+/* 铁匠的四个页面共用行囊和底栏。窄屏工作台独立滚动。 */
+.forge-panel:is([data-page="smelt"],[data-page="gems"]) :is(.forge-sidebar,.forge-right) { display:none }
+.forge-panel:is([data-page="smelt"],[data-page="gems"]) .smith-panel { display:flex }
+.forge-pages .forge-page-tab { flex:1; padding-inline:4px }
+.smith-colors { display:flex; align-items:center; gap:6px }
+.smith-colors[hidden] { display:none }
+.smith-colors .forge-page-tab { display:flex; align-items:center; justify-content:center; gap:5px; padding-inline:3px; flex:1 }
+.smith-line { display:flex; gap:12px; align-items:center; padding:12px; border:1px solid #90734e50; background:linear-gradient(100deg,#41423055,#181d1899); border-radius:4px }
+.smith-line > div { flex:1; min-width:110px }
+.smith-line .item-icon, .smith-line > img { width:36px; height:36px; flex:none }
+.smith-colors .item-icon { width:22px; height:22px }
+.smith-line .forge-submit { min-width:72px; margin:0; padding-inline:10px }
+.smith-name,.smith-note { display:block; line-height:1.55 }
+.smith-name { font-size:14px; color:#f4d899 }
+.smith-note { color:#bfc4b3; font-size:12px }
+.smith-panel select { font:inherit; color:#efdcaf; border:1px solid #776149; background:#20261e; padding:8px; width:100%; min-height:42px }
+.smith-panel .forge-status { position:sticky; top:0; z-index:2; flex:none; background:#222820; padding:6px }
+.smith-panel .forge-status:empty { display:none }
+@media(max-width:650px),(max-height:480px) {
+  .smith-line { flex-wrap:wrap; gap:6px; padding:8px }
+  .forge-method { margin-bottom:3px }
+  .forge-method .forge-page-tab { min-height:36px }
+  .smith-colors .forge-page-tab { font-size:12px }
+}
+.world-map-header .map-mine-filter { left: 0; right: auto; width: 60px; font-size: 12px; }
+.world-map-header .map-mine-filter::before { border-radius: 5px; }
+.world-map-header .map-mine-filter[aria-pressed="true"] { color: #fff0c1; }
+.world-map-header .map-mine-filter[aria-pressed="true"]::before { background: #315857; }
+#hud:has(.world-map:not([hidden])) .world-interaction { display: none; }
+@media (orientation: landscape) and (max-height: 620px) {
+  .world-map-header { grid-template-rows: 44px 42px; }
+  .world-map-header button { top: 0; }
+  .world-map-header .map-mine-filter { position: relative; width: 100%; grid-row: 2; }
+}
+.landmark-sign.rich-vein { color:#ffce62 }

@@ -130,6 +130,10 @@ const loads = new WeakMap<ItemAssets, Map<ItemId, Promise<ItemModel | null>>>();
 const wearers = new WeakMap<ItemAssets, ModelSubscriptions<ItemId, ItemModel>>();
 const fileLoads = new Map<string, Promise<THREE.Object3D>>();
 
+export async function loadPickaxe(tool: import('@mmo/shared').Pickaxe): Promise<THREE.Object3D> {
+  return (await loadFile('pickaxe_' + tool + '.glb')).clone(true);
+}
+
 export async function loadQuiver(): Promise<THREE.Object3D> {
   return (await loadFile('quiver.glb')).clone(true);
 }
@@ -381,7 +385,7 @@ export class DropView {
   private age = 0;
   private disposed = false;
 
-  constructor(private readonly info: DropInfo, assets: ItemAssets, reflections: WorldReflections) {
+  constructor(readonly info: DropInfo, assets: ItemAssets, reflections: WorldReflections) {
     this.x = info.x;
     this.z = info.z;
     this.item = info.item;

@@ -17,6 +17,24 @@ describe('主动丢弃协议与背包规则', () => {
     expect(prepareDiscard(bag, { ...request, item: 'sword', count: 1 })).toBeNull();
   });
 
+  it('丢弃确认绑定宝石颜色和等级，空孔不能替代镶嵌武器', () => {
+    const blade = { ...request, item: 'blade_1', index: 0, count: 1, expectedCount: 1 } as const;
+    const gemmed = { ...blade, expectedGem: 'gem_red_3' } as const;
+    const plain: Bag = { gold: 0, slots: [{ item: blade.item, count: 1 }] };
+    const red: Bag = { gold: 0, slots: [{ item: blade.item, count: 1, gem: gemmed.expectedGem }] };
+    expect(prepareDiscard(plain, gemmed)).toBeNull();
+    expect(prepareDiscard(red, blade)).toBeNull();
+    expect(prepareDiscard(red, { ...blade, expectedGem: 'gem_red_2' })).toBeNull();
+    expect(prepareDiscard(red, { ...blade, expectedGem: 'gem_green_3' })).toBeNull();
+    expect(prepareDiscard(red, gemmed)?.slots).toEqual([null]);
+    for (const msg of [gemmed, { ...gemmed, expectedEnhance: 8 }, { ...gemmed, item: 'mage_staff_1', expectedGem: 'gem_blue_2' }])
+      expect(decodeClientMsg(JSON.stringify(msg))).toEqual(msg);
+    for (const expectedGem of ['gem_blue_1', 'gem_green_4', 'raw_gem', 0, false, null, {}])
+      expect(decodeClientMsg(JSON.stringify({ ...blade, expectedGem }))).toBeNull();
+    expect(decodeClientMsg(JSON.stringify({ ...request, expectedGem: 'gem_red_1' }))).toBeNull();
+    expect(decodeClientMsg(JSON.stringify({ ...gemmed, extra: true }))).toBeNull();
+  });
+
   it('接受合法意图并拒绝客户端提供的落点或附加字段', () => {
     expect(decodeClientMsg(JSON.stringify(request))).toEqual(request);
     expect(decodeClientMsg(JSON.stringify({ ...request, x: 100, z: 100 }))).toBeNull();

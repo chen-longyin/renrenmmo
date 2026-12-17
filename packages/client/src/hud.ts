@@ -188,7 +188,7 @@ export class Hud {
   private readonly threatFill = document.createElement('span');
   private readonly threatValue = uiText('target-threat-value', '');
   private readonly minimap = new Minimap();
-  private readonly worldMap = new WorldMapPanel();
+  readonly worldMap = new WorldMapPanel();
   private readonly setStatus = new SetStatusPanel();
   readonly itemTooltip = new ItemTooltip();
   private readonly bag = new BagPanel(this.itemTooltip);
@@ -697,7 +697,7 @@ export class Hud {
     this.bag.resetBagRequests();
   }
 
-  setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}): void {
+  setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}, gem?: import('@mmo/shared').GemId): void {
     const items = bagTotals(bag), weapon = gear.mainHand ?? null;
     this.currentWeapon = weapon;
     const pistol = isPistol(gear);
@@ -711,8 +711,7 @@ export class Hud {
     this.weaponName.textContent = weapon ? `${ITEMS[weapon].name}${enhances.mainHand ? ` +${enhances.mainHand}` : ''}` : '空手';
     this.updateWeaponPower();
     this.setWeaponState(weapon, 0);
-    this.itemTooltip.setEquipment(gear, affixes, enhances);
-    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances);
+    this.bag.setInventory(bag, gear, discarded, affixes, runes, enhances, gem);
     this.shop.setInventory(items, bag.slots);
     this.updateIdleWeapon();
     this.syncPanels();
@@ -943,8 +942,8 @@ export class Hud {
     }
   }
 
-  showDropTooltip(id: number, item: ItemId, count: number, x: number, y: number): void {
-    this.itemTooltip.hover(id, { item, count }, x, y);
+  showDropTooltip(id: number, item: ItemId, count: number, x: number, y: number, info?: import('@mmo/shared').DropInfo): void {
+    this.itemTooltip.hover(id, { item, count, gem: info?.gem, enhance: info?.enhance, affixes: info?.affixes }, x, y);
   }
 
   hideItemTooltip(owner?: number): void {

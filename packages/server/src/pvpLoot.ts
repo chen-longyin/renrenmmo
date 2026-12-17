@@ -2,7 +2,7 @@ import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import type { AttributeAllocation, AttributePoints, CharacterClass, BagStack, VillageAssets } from '@mmo/shared';
-import { isItemId, readAffixMap, readAffixes, readBag, readEnhanceMap, readEquipment, readRunePouch, sanitizeEnhance, sanitizeXp } from '@mmo/shared';
+import { weaponGem, isItemId, readAffixMap, readAffixes, readBag, readEnhanceMap, readEquipment, readRunePouch, sanitizeEnhance, sanitizeXp } from '@mmo/shared';
 import type { Affix, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
 import { DragonConflictError } from './dragonStore';
@@ -17,6 +17,7 @@ export interface LootStack {
   affixes?: readonly Affix[];
   /** 装备掉落的铁匠强化等级。 */
   enhance?: number;
+  gem?: import('@mmo/shared').GemId;
   /** 省略时使用普通 PvP 掉落窗口；首领私有奖励用更长的存活时间。 */
   exclusiveMs?: number;
   lifetimeMs?: number;
@@ -95,10 +96,10 @@ export async function writeLootTransfer(
   // 只有加点事务触碰永久列。先锁定预览版本，再写入本次增量、经验快照和幂等凭据。
   const attributes = transfer.kind === 'attributes' ? transfer : undefined;
   const reserveAttributes = attributes ? `AND EXISTS (
-    SELECT 1 FROM characters WHERE id = $2 AND attribute_revision = $36 AND class_id = $37
+    SELECT 1 FROM characters WHERE id = $2 AND attribute_revision = $38 AND class_id = $39
       AND NOT profession_pending FOR UPDATE)` : '';
-  const addAttributes = attributes ? `strength_points = strength_points + $38::smallint,
-    dexterity_points = dexterity_points + $39::smallint, intelligence_points = intelligence_points + $40::smallint,
+  const addAttributes = attributes ? `strength_points = strength_points + $40::smallint,
+    dexterity_points = dexterity_points + $41::smallint, intelligence_points = intelligence_points + $42::smallint,
     attribute_revision = attribute_revision + 1,` : '';
   const result = await db.query(
     `WITH reserved AS MATERIALIZED (
@@ -122,6 +123,7 @@ export async function writeLootTransfer(
        ON CONFLICT (id) DO NOTHING RETURNING settled_at
      ), saved AS (
        UPDATE characters SET x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
+         weapon_gem = $36::text, pickaxe = COALESCE($37::text, pickaxe),
          ${addAttributes}
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
          equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
@@ -133,12 +135,12 @@ export async function writeLootTransfer(
        WHERE id = $2 AND EXISTS (SELECT 1 FROM applied)
        RETURNING id
      ), created AS (
-       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, enhance, settled_at, public_at, expires_at, party)
-       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.enhance, applied.settled_at,
+       INSERT INTO pvp_drops (id, owner_id, item, count, x, z, affixes, enhance, gem, settled_at, public_at, expires_at, party)
+       SELECT d.id, d.owner_id, d.item, d.count, d.x, d.z, d.affixes, d.enhance, d.gem, applied.settled_at,
          applied.settled_at + make_interval(secs => COALESCE(d.exclusive_ms, 30000) / 1000.0),
          applied.settled_at + make_interval(secs => COALESCE(d.lifetime_ms, 60000) / 1000.0),
          d.party
-       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, enhance int, exclusive_ms float8, lifetime_ms float8, party jsonb)
+       FROM jsonb_to_recordset($11::jsonb) AS d(id text, owner_id int, item text, count int, x real, z real, affixes jsonb, enhance int, gem text, exclusive_ms float8, lifetime_ms float8, party jsonb)
        CROSS JOIN applied CROSS JOIN saved
      ), chest_saved AS (
        UPDATE world_chests SET generation = generation + 1,
@@ -175,6 +177,7 @@ export async function writeLootTransfer(
       JSON.stringify(readEnhanceMap(state.equipmentEnhance, readEquipment(state.equipment, state.weapon))), state.focus ?? 100,
       transfer.military?.length ? JSON.stringify(transfer.military.filter(paysMilitary)) : '[]',
       transfer.kind === 'inventory' && transfer.returnedGear?.length ? JSON.stringify(transfer.returnedGear) : null,
+      state.weaponGem ?? null, state.pickaxe ?? null,
       ...(attributes ? [attributes.revision, attributes.classId, attributes.increase.strength,
         attributes.increase.dexterity, attributes.increase.intelligence] : []),
     ],
@@ -212,7 +215,7 @@ export async function writeLootTransfer(
 
 export async function loadLootStacks(db: Queryable, now: number): Promise<SavedLootStack[]> {
   const result = await db.query(
-    `SELECT id, owner_id, item, count, x, z, affixes, enhance, party,
+    `SELECT id, owner_id, item, count, x, z, affixes, enhance, gem, party,
        extract(epoch FROM settled_at)::float8 * 1000 AS settled_at,
        extract(epoch FROM public_at)::float8 * 1000 AS public_at,
        extract(epoch FROM expires_at)::float8 * 1000 AS expires_at
@@ -221,7 +224,7 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
     [now],
   );
   const stacks: SavedLootStack[] = [];
-  for (const { id, owner_id, item, count, x, z, affixes, enhance, party: stored, settled_at, public_at, expires_at } of result.rows) {
+  for (const { id, owner_id, item, count, x, z, affixes, enhance, gem, party: stored, settled_at, public_at, expires_at } of result.rows) {
     if (isItemId(item) && typeof id === 'string' && typeof owner_id === 'number' &&
       typeof count === 'number' && typeof x === 'number' && typeof z === 'number' && typeof settled_at === 'number' &&
       typeof public_at === 'number' && typeof expires_at === 'number') {
@@ -229,6 +232,7 @@ export async function loadLootStacks(db: Queryable, now: number): Promise<SavedL
       const level = sanitizeEnhance(enhance);
       const party = readLootParty(stored);
       stacks.push({ key: id, ownerId: owner_id, item, count, x, z,
+        ...(weaponGem(item, gem) && { gem: weaponGem(item, gem) }),
         ...(rolled.length ? { affixes: rolled } : {}),
         ...(level ? { enhance: level } : {}),
         settledAt: settled_at, publicAt: public_at, expiresAt: expires_at,

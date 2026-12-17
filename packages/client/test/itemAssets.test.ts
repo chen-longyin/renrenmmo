@@ -213,7 +213,13 @@ describe('道具发布素材', () => {
       expect(createHash('sha256').update(data).digest('hex')).toBe(asset.sha256);
       if (asset.id.startsWith('bow_')) expect(fs.statSync(path.join(publicDir, 'ui', asset.id+'.webp')).size).toBeGreaterThan(100);
     }
-    const sourced = new Set([...professions.assets, ...items.assets, ...weapons.assets, ...firearms.assets, ...advanced.assets, ...mage.assets,
+    const mining = JSON.parse(fs.readFileSync(path.join(modelDir, 'mining-manifest.json'), 'utf8'));
+    expect(mining.assets).toHaveLength(24);
+    for (const asset of mining.assets) {
+      expect(createHash('sha256').update(fs.readFileSync(path.join(modelDir,asset.output))).digest('hex')).toBe(asset.sha256);
+      expect(createHash('sha256').update(fs.readFileSync(path.join(publicDir,'ui',asset.id+'.webp'))).digest('hex')).toBe(asset.icon);
+    }
+    const sourced = new Set([...mining.assets, ...professions.assets, ...items.assets, ...weapons.assets, ...firearms.assets, ...advanced.assets, ...mage.assets,
       ...staves.assets].map((asset) => asset.output));
     for (const id of ITEM_IDS) {
       const ref = itemModelRef(id);

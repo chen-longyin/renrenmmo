@@ -9,8 +9,9 @@ import { buildPropBatches, disposePropBatch } from './propBatches';
 import type { Decoration } from './propBatches';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
+import { MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
 import type {
+  Pickaxe, SmithAction,
   Affix,
   Bag,
   ChestState,
@@ -37,7 +38,10 @@ const ERRORS: Record<InteractionError, string> = {
   distance: '请走近并确保中间没有障碍',
   busy: '请站定，等待当前操作结束',
   key: '缺少对应钥匙',
-  combat: '脱离战斗 6 秒后才能休息',
+  combat: '请先脱离战斗并站定',
+  bagFull: '请为矿石和宝石原石预留行囊空间',
+  depleted: '这处矿脉还没有刷新',
+  pickaxe: '请先在本村铁匠处升级钢制矿镐',
   faction: '请前往己方村庄铁匠',
   level: '角色等级不足',
   input: '请先把对应装备卸下并放入背包',
@@ -54,15 +58,18 @@ interface Target {
   clips?: THREE.AnimationClip[];
   action?: THREE.AnimationAction;
   phase?: string;
+  ore?: THREE.Object3D;
 }
 
 /** 场景交互层只显示权威状态；客户端走到操作点之后仍需要显式确认。 */
 export class InteractionView {
   readonly targets: Target[] = [];
+  readonly mineLabels = new Map<number, {labelElement: HTMLElement}>();
+  private standingAt?: {x: number; z: number};
   private readonly forgePanel: EnhancePanel;
   get panel(): HTMLElement { return this.forgePanel.element; }
   get busy(): boolean {
-    return this.pending || this.state !== null || this.attempt !== null || this.forgePanel.open || this.returningFromBag;
+    return this.pending || this.mineWhenArrived || !!this.smithPending || this.state !== null || this.attempt !== null || this.forgePanel.open || this.returningFromBag;
   }
   private readonly prompt = document.createElement('section');
   private readonly title = document.createElement('h2');
@@ -96,7 +103,11 @@ export class InteractionView {
   private noticeUntil = 0;
   private readonly bulletin = document.createElement('aside');
   private readonly bulletinTimers = new Set<number>();
-  private attempt: { index: number; item: ItemId; target: number; object: WorldObject } | null = null;
+  private pickaxe: Pickaxe = 'bronze';
+  private requestId = 0;
+  private smithPending?: number;
+  private mineWhenArrived = false;
+  private attempt: { requestId: number; index: number; item: ItemId; target: number; object: WorldObject } | null = null;
   private forgePhase: ForgePhase = 'idle';
   private forgeEligible = false;
   private returningFromBag = false;
@@ -116,7 +127,8 @@ export class InteractionView {
     this.effects = new CampEffects(scene, map.sites?.objects ?? []);
     this.forgePanel = new EnhancePanel(hud.itemTooltip);
     this.forgePanel.onClose = () => this.close();
-    this.forgePanel.onEnhance = (index, item, target) => this.enhance(index, item, target);
+    this.forgePanel.onEnhance = (index, item, target, mode) => this.enhance(index, item, target, mode);
+    this.forgePanel.smith.send = request => this.smith(request);
     this.forgePanel.onRollRunes = recipe => this.rollRunes(recipe);
     this.forgePanel.onChooseRune = (offerId, pick) => this.chooseRune(offerId, pick);
     this.forgePanel.onBag = () => {
@@ -162,7 +174,9 @@ export class InteractionView {
       const marker = new CSS2DObject(label);
       marker.position.y = 1.8;
       root.add(marker);
-      this.targets.push({ object, pickId: -100 - i, root, marker });
+      const pickId = -100 - i;
+      this.targets.push({ object, pickId, root, marker });
+      if (object.mine) this.mineLabels.set(pickId, { labelElement: label });
     }
     void this.load();
   }
@@ -170,6 +184,49 @@ export class InteractionView {
     if (this.loading || this.disposed) return;
     this.loading = true;
     this.retry.hidden = true;
+    // 矿石和原石各自下载。任一文件失败都不阻塞原有场景，重试只补缺项。
+    const results = await Promise.allSettled([
+      this.loadProps(), this.loadMinePart('iron_ore'), this.loadMinePart('raw_gem'),
+    ]);
+    this.loading = false;
+    if (this.disposed) return;
+    for (const result of results) if (result.status === 'rejected') {
+      console.warn('场景道具加载失败，可点击重试。', result.reason);
+      this.retry.hidden = false;
+    }
+  }
+
+  private async loadMinePart(name: 'iron_ore' | 'raw_gem'): Promise<void> {
+    if (this.loaded.has(name)) return;
+    const crystal = name === 'raw_gem';
+    const targets = this.targets.filter(t => crystal ? t.object.mine === 'rich' : !!t.object.mine);
+    if (!targets.length) return;
+    const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/item_${name}.glb`);
+    this.resources.push(scene);
+    if (this.disposed) { this.releaseResources(); return; }
+    for (const t of targets) {
+      if (!t.ore) {
+        const rich = t.object.mine === 'rich';
+        t.ore = new THREE.Group();
+        t.ore.scale.setScalar(rich ? 2.4 : 1.9);
+        t.ore.position.y = (t.object.rockHeight ?? 1) * .56;
+        t.ore.visible = this.states.get(t.object.id)?.phase !== 'cooldown';
+        if (rich) t.marker.element.classList.add('rich-vein');
+        t.marker.position.y = Math.max(1.7, t.ore.position.y + (rich ? 1.9 : 1.25));
+        t.root.add(t.ore);
+      }
+      const part = scene.clone();
+      if (crystal) {
+        part.scale.setScalar(.75);
+        part.position.set(.1, .21, .08);
+      }
+      t.ore.add(part);
+    }
+    this.loaded.add(name);
+  }
+
+  private async loadProps(): Promise<void> {
+    let changed = false;
     try {
       for (const pack of ['core', 'market', 'smith', 'camp']) {
         if (this.loaded.has(pack)) continue;
@@ -219,6 +276,7 @@ export class InteractionView {
         }
         if (pack === 'core')
           for (const t of this.targets) {
+            if (t.object.mine) continue;
             const model = create(
               t.object.model,
               t.object.kind === 'campfire' ? 0.65 : t.object.kind === 'forge' ? 1.0 : 0.85,
@@ -338,15 +396,12 @@ export class InteractionView {
             );
           }
         this.loaded.add(pack);
+        changed = true;
       }
-    } catch (error) {
-      console.warn('场景道具加载失败，可点击重试。', error);
-      this.retry.hidden = false;
     } finally {
-      this.loading = false;
+      // 后续包下载失败时，已到达的摊位也应合批。重试成功会整体替换旧批次。
+      if (!this.disposed && this.decorations.length && changed) this.batchDecorations();
     }
-    // 后续包下载失败时，已到达的摊位也应合批。重试成功会整体替换旧批次。
-    if (this.decorations.length) this.batchDecorations();
   }
   private clearBatches(): void {
     for (const root of this.batches) disposePropBatch(root);
@@ -359,7 +414,11 @@ export class InteractionView {
     for (const root of batches) this.scene.add(root);
     this.batches.push(...batches);
   }
-  select(id: number): boolean {
+  selectMine(id: string): void {
+    const t = this.targets.find(t => t.object.mine && t.object.id === id);
+    if (t) this.select(t.pickId, false);
+  }
+  select(id: number, move = true): boolean {
     const target = this.targets.find((t) => t.pickId === id);
     if (!target) return false;
     this.close();
@@ -367,7 +426,11 @@ export class InteractionView {
     this.forgeEligible = false;
     this.prompt.hidden = false;
     this.title.textContent = target.object.name;
-    this.move(target.object.at.x, target.object.at.z);
+    this.mineWhenArrived = move && !!target.object.mine;
+    const at = target.object.at;
+    // 已站在落脚格时不再发送原地移动，避免同一模拟步内的采集被未结算移动挡住。
+    if (move && !(target.object.mine && this.standingAt &&
+        Math.hypot(at.x - this.standingAt.x, at.z - this.standingAt.z) < .25)) this.move(at.x, at.z);
     return true;
   }
   private activate(): void {
@@ -388,6 +451,7 @@ export class InteractionView {
     this.hud.clearForgeReturn();
     this.returningFromBag = false;
     this.forgeEligible = false;
+    this.mineWhenArrived = false;
     this.selected = null;
     this.arrived = false;
   }
@@ -405,50 +469,70 @@ export class InteractionView {
     this.forgePanel.show(this.hud.characterClass);
   }
   private syncForge(): void {
-    this.forgePanel.activity(this.forgePhase, !!this.state || !this.forgeEligible);
+    this.forgePanel.activity(this.forgePhase, !!this.smithPending || this.runePending || !!this.state || !this.forgeEligible);
     this.forgePanel.runes(this.pouch, this.offer, this.runePending);
   }
-  private enhance(index: number, item: ItemId, target: number): void {
-    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.attempt || this.state) return;
+  private smith(action: SmithAction): void {
+    if (!this.selected || !this.forgeEligible || this.smithPending || this.attempt || this.pending || this.state || this.runePending) return;
+    this.smithPending = ++this.requestId;
+    this.send({ t: 'smith', id: this.selected.id, requestId: this.requestId, ...action });
+    this.syncForge();
+  }
+  smithResult(requestId: number, ok: boolean, text: string): void {
+    if (requestId !== this.smithPending) return;
+    this.smithPending = undefined;
+    this.forgePanel.smith.feedback(text, ok);
+    if (!this.forgePanel.open) this.notify(text);
+    if (ok && this.selected?.kind === 'forge') {
+      this.cue('forge', this.selected); this.effects.forge(this.selected);
+    }
+    this.syncForge();
+  }
+  private enhance(index: number, item: ItemId, target: number, mode: 'ingot' | 'gold' = 'gold'): void {
+    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state) return;
     if (!canEquipClass(this.hud.characterClass, item)) {
       this.forgePanel.feedback(ENHANCE_ERRORS.item, false);
       return;
     }
-    const result = prepareEnhance(this.bag, index, item, target, () => .5);
+    const result = prepareEnhance(this.bag, index, item, target, () => .5, mode);
     if (typeof result === 'string') {
       this.forgePanel.feedback(ENHANCE_ERRORS[result], false);
       return;
     }
     if (!enhanceCost(item, target)) return;
-    this.attempt = { index, item, target, object: this.selected };
+    const requestId = ++this.requestId;
+    this.attempt = { index, item, target, requestId, object: this.selected };
     this.forgePhase = 'confirming';
     this.pending = true;
     this.pendingAt = performance.now();
     this.syncForge();
-    this.send({ t: 'enhance', id: this.selected.id, index, item, target });
+    this.send({ t: 'enhance', id: this.selected.id, index, item, target, mode, requestId,
+      ...(this.bag.slots[index]?.gem && { gem: this.bag.slots[index]!.gem }) });
   }
   /** 已确认的强化结果；金币与背包由同一笔事务提交后发布。 */
-  enhanceResult(result: { from: number; to: number; success: boolean; downgraded: boolean }): void {
-    const object = this.attempt?.object ?? (this.selected?.kind === 'forge' ? this.selected : undefined);
-    const item = this.attempt?.item;
+  enhanceResult(result: { from: number; to: number; success: boolean; downgraded: boolean; requestId: number }): void {
+    if (!this.attempt || result.requestId !== this.attempt.requestId) return;
+    const { object, item } = this.attempt;
     this.attempt = null;
     this.forgePhase = 'idle';
     this.pending = false;
-    const name = item ? ITEMS[item].name : '装备';
+    const name = ITEMS[item].name;
     if (result.success) {
-      if (object) { this.cue('forge', object); this.effects.forge(object); }
+      this.cue('forge', object);
+      this.effects.forge(object);
       this.forgePanel.feedback(`强化成功：${name} 提升到 +${result.to}。`, true);
       if (!this.forgePanel.open) this.notify(`强化成功：${name} +${result.to}`, item);
     } else if (result.downgraded) {
-      if (object) this.cue('forgeDown', object);
+      this.cue('forgeDown', object);
       this.forgePanel.feedback(`强化失败：${name} 降到 +${result.to}，装备没有破碎。`, false);
     } else {
-      if (object) this.cue('forgeHold', object);
+      this.cue('forgeHold', object);
       this.forgePanel.feedback(`强化失败：${name} 保持 +${result.to}，装备没有破碎。`, false);
     }
     this.syncForge();
   }
-  enhanceError(reason: keyof typeof ENHANCE_ERRORS): void {
+  enhanceError(reason: keyof typeof ENHANCE_ERRORS, requestId: number): void {
+    if (!this.attempt || requestId !== this.attempt.requestId) return;
     this.attempt = null;
     this.forgePhase = 'idle';
     this.pending = false;
@@ -457,7 +541,7 @@ export class InteractionView {
   }
   /** 刻符文：服务器决定扣费与候选，材料落库确认后才把候选发过来。 */
   private rollRunes(recipe: string): void {
-    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.attempt || this.state || this.runePending) return;
+    if (!this.selected || this.selected.kind !== 'forge' || !this.forgeEligible || this.pending || this.smithPending || this.attempt || this.state || this.runePending) return;
     this.runePending = true;
     this.runePendingAt = performance.now();
     this.syncForge();
@@ -538,13 +622,17 @@ export class InteractionView {
     this.syncForge();
   }
   error(reason: InteractionError): void {
-    this.attempt = null;
+    if (this.attempt) return;
     this.forgePhase = 'idle';
     this.pending = false;
     this.hint.textContent = ERRORS[reason];
     this.lastUi = performance.now() + 2500;
     this.forgePanel.feedback(ERRORS[reason], false);
     this.syncForge();
+  }
+  mines(states: ChestState[], pickaxe?: Pickaxe): void {
+    if (pickaxe) this.forgePanel.smith.pickaxe = this.pickaxe = pickaxe;
+    for (const state of states) this.states.set(state.id, state);
   }
   chests(states: ChestState[]): void {
     for (const s of states) {
@@ -589,20 +677,24 @@ export class InteractionView {
     dt: number,
     dead: boolean,
     faction: Faction | undefined,
-    reduced: boolean,
+    reduced: boolean, moving = false,
   ): void {
+    this.standingAt = dead || moving ? undefined : { x, z };
     this.effects.update(x, z, dt, reduced);
     if (performance.now() >= this.noticeUntil) this.notice.hidden = true;
     for (const t of this.targets) {
       const near = Math.hypot(t.object.x - x, t.object.z - z) < 48;
       // 远处同样可见箱盖。仅名称和点选限距，开合完成后无需再推进混合器。
       t.marker.visible = near;
+      if (t.object.mine) t.marker.element.style.visibility = this.selected?.id === t.object.id ? 'hidden' : '';
       if (t.action?.isRunning()) t.mixer?.update(dt);
-      if (!near) continue;
       const s = this.states.get(t.object.id);
-      t.marker.element.textContent =
-        t.object.name +
-        (s?.phase === 'cooldown' ? ` · ${Math.max(0, Math.ceil((s.until - now) / 1000))} 秒` : '');
+      if (t.object.mine && s?.phase === 'cooldown' && s.until <= now) s.phase = 'ready';
+      if (t.ore) t.ore.visible = s?.phase !== 'cooldown';
+      if (!near) continue;
+      const label = t.object.name +
+        (s?.phase === 'cooldown' ? ' · ' + (t.object.mine ? mineTime(s.until - now) : Math.max(0, Math.ceil((s.until - now) / 1000)) + ' 秒') : '');
+      if (t.marker.element.textContent !== label) t.marker.element.textContent = label;
     }
     if (this.pending && performance.now() - this.pendingAt > 8000) {
       if (this.attempt) {
@@ -640,27 +732,36 @@ export class InteractionView {
     this.prompt.hidden = this.forgePanel.open || (this.returningFromBag && this.hud.panelOpen);
     const chest = this.states.get(o.id),
       working = this.state?.objectId === o.id;
+    if (o.mine && this.mineWhenArrived && near && !moving) {
+      this.mineWhenArrived = false;
+      if ((!chest || chest.phase === 'ready') && (o.mine !== 'rich' || this.pickaxe === 'steel')) this.activate();
+    }
     this.action.disabled =
       !near ||
       (o.kind === 'forge' ? faction !== o.faction :
-        this.pending || !!this.state || (o.kind === 'chest' && (!chest || chest.phase !== 'ready')));
+        this.pending || !!this.state || (!!o.mine && (moving || (!!chest && chest.phase !== 'ready') || (o.mine === 'rich' && this.pickaxe !== 'steel'))) || (o.kind === 'chest' && (!chest || chest.phase !== 'ready')));
     this.action.textContent =
-      o.kind === 'forge' ? '强化装备' : o.kind === 'campfire' ? '休息' : '开启（3 秒）';
-    this.progress.hidden = !working || this.state?.phase !== 'opening';
-    if (!this.progress.hidden) this.progress.value = 1 - Math.max(0, this.state!.until - now) / 3000;
+      o.mine ? '采矿（4 秒）' : o.kind === 'forge' ? '铁匠工坊' : o.kind === 'campfire' ? '休息' : '开启（3 秒）';
+    this.progress.hidden = !working || (this.state?.phase !== 'opening' && this.state?.phase !== 'mining');
+    if (!this.progress.hidden) this.progress.value = 1 - Math.max(0, this.state!.until - now) / (o.mine ? MINING_MS : 3000);
     if (performance.now() < this.lastUi) return;
     this.hint.textContent = !near
       ? `正在前往操作点 · ${Math.ceil(distance)} 米`
       : working
         ? this.state!.phase === 'settling'
           ? '正在结算…'
+          : this.state!.phase === 'mining' ? '正在采矿，移动或受伤会中断'
           : this.state!.phase === 'resting'
             ? '正在休息，移动或受伤即结束'
             : '正在开启，移动或受伤会中断'
         : o.kind === 'forge'
           ? faction === o.faction
-            ? '请选择背包内的装备，穿戴中的装备须先卸下'
+            ? '可冶炼、升级矿镐、强化武器或镶嵌宝石'
             : '仅己方铁匠提供服务'
+          : o.mine ? chest?.phase === 'cooldown' ? '矿脉枯竭 · ' + mineTime(chest.until - now) + ' 后刷新'
+            : chest && chest.phase !== 'ready' ? '已有玩家正在采集'
+            : o.mine === 'rich' ? this.pickaxe === 'steel' ? '全服共享 · 铁矿石 ×9 · 原石 20%' : ERRORS.pickaxe
+            : '个人矿脉 · 铁矿石 ×3 · 原石 5%'
           : o.kind === 'campfire'
             ? '脱战 6 秒后可休息，每秒额外回复 2% 生命；此处不是安全区'
             : chest?.phase === 'cooldown'
@@ -711,4 +812,10 @@ export class InteractionView {
     this.clearBatches();
     this.releaseResources();
   }
+}
+
+function mineTime(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return (minutes ? minutes + ' 分 ' : '') + seconds % 60 + ' 秒';
 }

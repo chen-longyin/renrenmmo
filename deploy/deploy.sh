@@ -217,6 +217,10 @@ backup_world=0
 backup_version=027
 profession_migration=packages/server/migrations/028_professions.sql
 ranger_migration=packages/server/migrations/029_ranger_weapons.sql
+mining_migration=packages/server/migrations/034_mining.sql
+if [ -n "$rollback_target" ] && [ -f "$rollback_target/$mining_migration" ] && [ ! -f "$release/$mining_migration" ]; then
+  die "目标版本不能保存矿镐和宝石，请一并还原数据库和发布版本。"
+fi
 attribute_migration=packages/server/migrations/033_character_attributes.sql
 if [ -n "$rollback_target" ] && [ -f "$rollback_target/$attribute_migration" ] && [ ! -f "$release/$attribute_migration" ]; then
   die "目标版本会按旧上限截断生命和法力，请使用能读取永久属性的版本。"
@@ -230,7 +234,13 @@ fi
 if [ -n "$rollback_target" ] && [ -f "$rollback_target/$compact_migration" ] && [ ! -f "$release/$compact_migration" ]; then
   die "目标版本无法读取缩图后的坐标，请按地图恢复说明一起还原数据库和发布版本。"
 fi
-if [ -f "$release/$attribute_migration" ] &&
+if [ -f "$release/$mining_migration" ] &&
+   [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
+   [ ! -f "$rollback_target/$mining_migration" ]; then
+  incompatible_migration="矿镐与武器宝石"
+  backup_world=1
+  backup_version=034
+elif [ -f "$release/$attribute_migration" ] &&
    [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
    [ ! -f "$rollback_target/$attribute_migration" ]; then
   incompatible_migration="永久属性"

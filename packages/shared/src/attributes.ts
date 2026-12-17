@@ -1,5 +1,6 @@
 import { maxMana } from './classes';
 import type { CharacterClass } from './classes';
+import { isGem, type GemId } from './items';
 import { MAX_LEVEL, playerMaxHp } from './progression';
 
 export const ATTRIBUTE_KEYS = ['strength', 'dexterity', 'intelligence'] as const;
@@ -24,6 +25,8 @@ export interface AddAttributes {
   t: 'addAttributes';
   requestId: number;
   revision: number;
+  /** 核对预览时的主手宝石，省略表示空孔。 */
+  expectedGem?: GemId;
   increase: AttributePoints;
 }
 
@@ -41,16 +44,20 @@ export function attributeAccuracy(classId: CharacterClass, points: AttributePoin
 }
 
 /** 初始力量和智慧已经计入各职业原有的等级成长曲线。 */
-export function attributeStats(classId: CharacterClass, level: number, points: AttributePoints) {
-  const total = sumAttributes(BASE_ATTRIBUTES[classId], points);
+export function attributeStats(classId: CharacterClass, level: number, points: AttributePoints, equipment?: AttributePoints) {
+  if (equipment) equipment = { ...equipment, dexterity: Math.max(0, Math.min(equipment.dexterity,
+    MAX_DEXTERITY - BASE_ATTRIBUTES[classId].dexterity - points.dexterity)) };
+  const active = equipment ? sumAttributes(points, equipment) : points;
+  const total = sumAttributes(BASE_ATTRIBUTES[classId], active);
   return {
-    total, remaining: level - 1 - attributeCount(points),
-    maxHp: playerMaxHp(level, classId, points), maxMana: maxMana(classId, level, points),
-    accuracy: attributeAccuracy(classId, points),
+    ...(equipment && { equipment }), total, remaining: level - 1 - attributeCount(points),
+    maxHp: playerMaxHp(level, classId, active), maxMana: maxMana(classId, level, active),
+    accuracy: attributeAccuracy(classId, active),
   };
 }
 export type AttributeState = ReturnType<typeof attributeStats> & {
   t: 'attributeState'; classId: CharacterClass; level: number; allocation: AttributeAllocation; requestId?: number;
+  weaponGem?: GemId;
 };
 
 function validPoints(value: unknown): value is AttributePoints {
@@ -60,11 +67,14 @@ function validPoints(value: unknown): value is AttributePoints {
 }
 
 export function readAddAttributes(m: Record<string, unknown>): AddAttributes | null {
-  if (Object.keys(m).length !== 4 || !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
+  if (Object.keys(m).length !== (m.expectedGem === undefined ? 4 : 5) ||
+    (m.expectedGem !== undefined && !isGem(m.expectedGem)) ||
+    !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
     !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) >= MAX_LEVEL ||
     !validPoints(m.increase) || Object.keys(m.increase).length !== 3 ||
     attributeCount(m.increase) < 1 || attributeCount(m.increase) >= MAX_LEVEL) return null;
-  return { t: 'addAttributes', requestId: m.requestId as number, revision: m.revision as number, increase: m.increase };
+  return { t: 'addAttributes', requestId: m.requestId as number, revision: m.revision as number,
+    ...(m.expectedGem && { expectedGem: m.expectedGem }), increase: m.increase };
 }
 
 /** 客户端预览与服务端校验复用同一规则。存档异常不能清零重发。 */

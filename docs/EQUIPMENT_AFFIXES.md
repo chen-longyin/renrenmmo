@@ -39,11 +39,12 @@
 - 装备位词条：与 `Equipment` 平行的 `AffixMap = Partial<Record<EquipSlot, readonly Affix[]>>`。
 - 背包格子词条：`BagStack.affixes?`。带词条的装备每格一件，**不与同名装备合并**（`putInBag` 遇到词条只占空格，且 `count` 必须为 1）。
 
-同款装备按物品、强化等级和符文逐项比较。强化或符文不同就可以直接交换，旧装备连同自身的强化和符文回到所选背包格。整理背包时也要比较符文。镶嵌、拆卸只更新格子的 `affixes`，保留 `enhance`。
+同款装备按物品、强化等级、符文和独立宝石逐项比较。强化、宝石或符文不同就可以直接交换，旧装备连同自身的强化和符文回到所选背包格。整理背包时也要比较符文。镶嵌、拆卸只更新格子的 `affixes`，保留 `enhance`。
 
 ## 符文与镶嵌
 
 - **词条只来自符文**：掉落、宝箱、巨龙奖励、功勋兑换和商店购买都不再抽词条，`rollAffixes` / `rollAffixList` 已删除。旧存档与旧巨龙场次里的词条照常读取，可以直接拆成符文。
+- **野外符文**　普通野怪有 1% 概率掉落Ⅰ档符文。精锐有 2.5% 概率掉落，随后按 70%／30% 选择Ⅰ／Ⅱ档。五个种类等概率，使用独立随机源。地面拾取按原分配规则直接存入符文袋，袋满保留掉落。主手[宝石孔](MINING_AND_SMITHING.md)与符文槽独立。
 - **刻符文**：铁匠「符文工坊」按 `RUNE_RECIPES` 收一次材料（`runeRollProblem` / `payRuneRoll`），`rollRuneCandidates` 抽三个种类互不相同的候选，服务器在材料落库确认后才发 `runeOffer`；玩家三选一（`runeChoose`）存进符文袋，其余作废。重新刻会作废当前候选，材料不退。
 - **镶嵌与拆卸**：免费、随时可换，规则在 `socketProblem` / `unsocketProblem` / `socketRune` / `unsocketRune`；目标可以是背包格或已穿戴部位（`RuneTarget`）。结果随已确认的 `inv` 与 `equipment` 一起发布。
 - **符文袋**：`RunePouch` 按「种类_档位」计数，不占背包格子，随角色物品事务一起落库（`characters.runes`）。

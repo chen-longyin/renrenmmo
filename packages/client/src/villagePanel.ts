@@ -361,7 +361,7 @@ export class VillagePanel {
         this.amount.select();
       };
       this.hud.itemTooltip?.bind(cell, () => ({
-        item, count: stack.count, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}),
+        item, count: stack.count, gem: stack.gem, ...(stack.affixes?.length ? { affixes: stack.affixes } : {}),
         ...(stack.enhance ? { enhance: stack.enhance } : {}),
       }));
       this.addDragSource(cell, side, item, index, stack.count, stack.enhance ?? 0);

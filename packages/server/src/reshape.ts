@@ -61,6 +61,10 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
     for (const stack of slots) {
       if (!stack || !ITEMS[stack.item].slot) continue;
       stack.item = convert(stack.item, stack.enhance ?? 0, stack.affixes, source);
+      if (stack.gem && stack.gem.startsWith('gem_blue') && role !== 'mage') {
+        parcel.push({ item: stack.gem, count: 1 });
+        delete stack.gem;
+      }
       delete stack.affixes;
     }
   }
@@ -82,9 +86,12 @@ export function planReshape(saved: SavedCharacter, role: CharacterClass, rank?: 
       if (level) enhance[slot] = level;
     } else if (!putInBag(bag, next, 1, undefined, level)) parcel.push({item: next, count: 1, enhance: level});
   }
+  const gem = saved.weaponGem;
+  const weaponGem = gem && equipment.mainHand && (!gem.startsWith('gem_blue') || role === 'mage') ? gem : undefined;
+  if (gem && !weaponGem) parcel.push({ item: gem, count: 1 });
   const hp = saved.hp && Math.max(1, Math.round(saved.hp * playerMaxHp(xpLevel, role) / playerMaxHp(xpLevel)));
   const mana = role === saved.profile?.classId ? saved.mana ?? 0 : maxMana(role, xpLevel);
-  return { equipment, enhance, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
+  return { equipment, enhance, weaponGem, runes, bag, bank, hp, mana, parcel, preview: { changes, returned, waiting: parcel.length } };
 }
 
 // 先锁定预览对应的行版本。备份、确认、发放全部在同一 SQL 语句内完成，重发不重复转换。
@@ -99,10 +106,10 @@ export async function confirmReshape(db: Queryable, id: number, saved: SavedChar
   ) UPDATE characters SET profession_pending=false, class_id=$3, mana=$4, focus=100, hp=$5,
     equipment=$6::jsonb, equipment_enhance=$7::jsonb, equipment_affixes='{}'::jsonb, weapon=$8,
     bag_slots=$9::jsonb, items=$10::jsonb, warehouse_slots=$11::jsonb, runes=$12::jsonb,
-    profession_parcel=$13::jsonb, updated_at=now() WHERE id IN (SELECT character_id FROM history) RETURNING id`,
+    profession_parcel=$13::jsonb, weapon_gem=$14, updated_at=now() WHERE id IN (SELECT character_id FROM history) RETURNING id`,
     [id, saved.reshapeVersion, role, r.mana, r.hp, JSON.stringify(r.equipment), JSON.stringify(r.enhance),
       r.equipment.mainHand ?? null, JSON.stringify(r.bag.slots), JSON.stringify(bagTotals(r.bag)), JSON.stringify(r.bank),
-      JSON.stringify(r.runes), JSON.stringify(r.parcel)]);
+      JSON.stringify(r.runes), JSON.stringify(r.parcel), r.weaponGem ?? null]);
   if (!rows.length) throw new Error('角色已发生变化，请重新登录');
 }
 
@@ -121,8 +128,9 @@ export async function claimParcel(db: Queryable, id: number, saved: SavedCharact
       runes = next;
       return false;
     }
+    if (isItemId(s.item) && ITEMS[s.item].mining && s.count === 1) return !putInBag(bag, s.item, 1);
     return !isItemId(s.item) || !ITEMS[s.item].slot || s.count !== 1 ||
-      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance));
+      !putInBag(bag, s.item, 1, readAffixes(s.affixes, s.item), sanitizeEnhance(s.enhance), s.gem);
   });
   if (rest.length === parcel.items.length) return;
   const items = bagTotals(bag);

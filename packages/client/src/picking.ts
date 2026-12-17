@@ -13,7 +13,7 @@ export function pickDropLabel(
 ): { id: number; direct: boolean } | null {
   let bestId = 0, distance = Infinity, layer = -Infinity;
   for (const [id, { labelElement }] of drops) {
-    if (!labelElement.isConnected || labelElement.style.display === 'none') continue;
+    if (!labelElement.isConnected || labelElement.style.display === 'none' || labelElement.style.visibility === 'hidden') continue;
     const rect = labelElement.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
     const dx = Math.max(rect.left - clientX, clientX - rect.right, 0);

@@ -11,6 +11,9 @@ export interface Affix {
 }
 
 export const AFFIX_KINDS: readonly AffixKind[] = ['critRate', 'critDamage', 'lifesteal', 'thorns', 'threat'];
+export const RUNE_KIND_NAMES: Readonly<Record<AffixKind, string>> = {
+  critRate: '锋锐', critDamage: '裂伤', lifesteal: '汲血', thorns: '棘甲', threat: '威慑',
+};
 /** 每种词条三个档位的数值。 */
 export const AFFIX_VALUES: Readonly<Record<AffixKind, readonly [number, number, number]>> = {
   critRate: [0.02, 0.04, 0.06],

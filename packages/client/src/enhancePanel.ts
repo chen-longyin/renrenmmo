@@ -10,7 +10,7 @@ import {
   canEquipClass,
   combatStats,
   enhanceChance,
-  enhanceCost,
+  enhanceCost, enhanceBonuses, ingotCost,
   enhanceName,
   equipmentWithItem,
   levelDamage,
@@ -22,6 +22,7 @@ import {
   runeRollProblem,
 } from '@mmo/shared';
 import type { Affix, Bag, CharacterClass, EnhanceMap, Equipment, ItemId, RunePouch } from '@mmo/shared';
+import { SmithPanel } from './smithPanel';
 import type { ItemTooltip } from './itemTooltip';
 import { itemIcon, uiIcon, uiText } from './ui';
 
@@ -46,11 +47,15 @@ function percent(value: number): string {
   return `${Number((value * 100).toFixed(1))}%`;
 }
 
-/** 铁匠只保留强化和符文两页；强化列表直接对应真实背包格。 */
+/** 铁匠四页共用提交等待状态。强化列表直接对应真实背包格。 */
 export class EnhancePanel {
   readonly element = block('forge-panel game-panel', 'section');
   onClose: () => void = () => {};
-  onEnhance: (index: number, item: ItemId, target: number) => void = () => {};
+  readonly smith = new SmithPanel();
+  private readonly method = block('smith-colors forge-method');
+  private mode: 'ingot' | 'gold' = 'gold';
+  private readonly guarantee = uiText('forge-guarantee', '');
+  onEnhance: (index: number, item: ItemId, target: number, mode: 'gold' | 'ingot') => void = () => {};
   onRollRunes: (recipe: string) => void = () => {};
   onChooseRune: (offerId: number, pick: number) => void = () => {};
   onBag: () => void = () => {};
@@ -62,7 +67,7 @@ export class EnhancePanel {
   private readonly cost = uiText('forge-cost', '');
   private readonly submit = button('forge-submit', '强化装备', () => this.enhance());
   private readonly back = button('forge-back', '‹ 装备列表', () => this.showList());
-  private readonly pageTabs = new Map<'enhance' | 'runes', HTMLButtonElement>();
+  private readonly pageTabs = new Map<'enhance' | 'runes' | 'smelt' | 'gems', HTMLButtonElement>();
   private readonly runePage = block('forge-runes');
   private readonly runeStatus = uiText('forge-status', '');
   private readonly runeOfferBox = block('forge-rune-offer');
@@ -106,7 +111,7 @@ export class EnhancePanel {
     const title = block('forge-title', 'h2');
     title.id = 'forge-title';
     title.textContent = '铁匠工坊';
-    titles.append(uiText('forge-eyebrow', '强化 · 符文'), title);
+    titles.append(uiText('forge-eyebrow', '冶炼 · 锻造与镶嵌'), title);
     const account = block('forge-account');
     const coins = block('forge-wallet');
     coins.append(itemIcon('gold'), this.wallet);
@@ -129,20 +134,26 @@ export class EnhancePanel {
     const price = block('forge-price');
     price.append(uiText('forge-caption', '强化费用'), this.cost);
     actions.append(price, this.submit);
-    footer.append(this.status, actions,
-      uiText('forge-guarantee', '失败 50% 降 1 级 · 50% 保持原级 · 不破碎 · 不消耗材料'));
+    for (const [key, text] of [['gold','金币强化'], ['ingot','锻铁锭保成']] as const) {
+      this.method.append(button('forge-page-tab', text, () => {
+        if (this.phase !== 'idle') return;
+        this.mode = key; this.result = null;
+        this.renderDetail();
+      }));
+    }
+    footer.append(this.method, this.status, actions, this.guarantee);
     right.append(this.back, this.detail, footer);
 
     const pages = block('forge-pages');
     pages.setAttribute('aria-label', '铁匠工坊页面');
-    for (const [key, label] of [['enhance', '强化装备'], ['runes', '符文工坊']] as const) {
+    for (const [key, label] of [['smelt', '冶炼'], ['enhance', '强化'], ['gems','宝石'], ['runes', '符文']] as const) {
       const tab = button('forge-page-tab', label, () => this.showPage(key));
       pages.append(tab);
       this.pageTabs.set(key, tab);
     }
     this.buildRunes();
 
-    workspace.append(sidebar, right, this.runePage);
+    workspace.append(sidebar, right, this.runePage, this.smith.element);
     this.element.append(header, pages, workspace);
     this.element.addEventListener('keydown', event => this.keydown(event));
   }
@@ -254,13 +265,17 @@ export class EnhancePanel {
     const stack = this.stackAt(this.selectedIndex);
     if (!stack) return;
     const target = (stack.enhance ?? 0) + 1;
-    if (target > ENHANCE_MAX || this.bag.gold < enhanceCost(stack.item, target)) return;
+    if (target > ENHANCE_MAX) return;
+    if (this.mode === 'ingot') {
+      const cost = ingotCost(stack.item, target);
+      if (!cost || (bagTotals(this.bag).forge_ingot ?? 0) < cost) return;
+    } else if (this.bag.gold < enhanceCost(stack.item, target)) return;
     this.result = null;
-    this.onEnhance(this.selectedIndex, stack.item, target);
+    this.onEnhance(this.selectedIndex, stack.item, target, this.mode);
   }
-  private showPage(page: 'enhance' | 'runes'): void {
+  private showPage(page: 'enhance' | 'runes' | 'smelt' | 'gems'): void {
     this.tooltip.hide();
-    this.element.dataset.page = page === 'runes' ? 'runes' : 'list';
+    this.element.dataset.page = page === 'enhance' ? 'list' : page;
     this.render();
   }
   private rollRunes(recipe: string): void {
@@ -345,13 +360,16 @@ export class EnhancePanel {
   }
 
   private render(): void {
-    const onRunes = this.element.dataset.page === 'runes';
-    for (const [key, tab] of this.pageTabs) tab.setAttribute('aria-pressed', String(key === (onRunes ? 'runes' : 'enhance')));
+    const page = this.element.dataset.page ?? 'list';
+    const onRunes = page === 'runes';
+    const work = page === 'smelt' || page === 'gems';
+    if (work) this.smith.render(page, this.bag, this.classId!, this.phase !== 'idle' || this.blocked || this.runePending);
+    for (const [key, tab] of this.pageTabs) tab.setAttribute('aria-pressed', String(key === (onRunes || work ? page : 'enhance')));
     this.renderRunes();
     this.wallet.textContent = this.bag.gold.toLocaleString('zh-CN');
     this.levelText.textContent = `角色等级 ${this.level}`;
     this.renderList();
-    if (!onRunes) this.renderDetail();
+    if (!onRunes && !work) this.renderDetail();
     else this.renderedSelection = undefined;
   }
 
@@ -393,7 +411,10 @@ export class EnhancePanel {
       const def = ITEMS[stack.item];
       row.requirement.textContent = `${SLOT_NAMES[def.slot!]} · ${def.requiredLevel} 级穿戴`;
       row.requirement.classList.toggle('level-warning', this.level < def.requiredLevel!);
-      row.state.textContent = stack.enhance >= ENHANCE_MAX ? '已满 +10' : `下次成功率 ${percent(enhanceChance(stack.enhance + 1))}`;
+      const target = stack.enhance + 1;
+      row.state.textContent = target > ENHANCE_MAX ? '已满 +10' : def.weapon
+        ? `金币 ${percent(enhanceChance(target))} · 保成 ${ingotCost(stack.item, target)} 锭`
+        : `下次成功率 ${percent(enhanceChance(target))}`;
       row.button.dataset.recipe = String(index);
       row.button.dataset.ready = String(stack.enhance < ENHANCE_MAX);
       row.button.setAttribute('aria-pressed', String(index === this.selectedIndex));
@@ -416,6 +437,7 @@ export class EnhancePanel {
     if (index === undefined || !stack) {
       this.renderedSelection = undefined;
       this.detail.replaceChildren(uiText('detail-note', '请选择一件背包里的装备开始强化。'));
+      this.method.hidden = true; this.guarantee.textContent = '';
       this.cost.textContent = '—';
       this.status.textContent = '';
       this.submit.textContent = '强化装备';
@@ -428,8 +450,17 @@ export class EnhancePanel {
     const target = Math.min(ENHANCE_MAX, from + 1);
     const atMax = from >= ENHANCE_MAX;
     const gold = atMax ? 0 : enhanceCost(item, target);
-    const chance = atMax ? 0 : enhanceChance(target);
-    const key = `${index}:${item}:${from}:${this.level}:${this.bag.gold}:${this.phase}:${this.blocked}:${this.result?.text ?? ''}`;
+    if (!def.weapon) this.mode = 'gold';
+    const material = this.mode === 'ingot';
+    this.method.hidden = !def.weapon || atMax;
+    Array.from(this.method.children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === Number(material))));
+    const required = material ? ingotCost(item, target) : gold;
+    const have = material ? bagTotals(this.bag).forge_ingot ?? 0 : this.bag.gold;
+    const currency = material ? '锻铁锭' : '金币';
+    const chance = atMax ? 0 : material ? 1 : enhanceChance(target);
+    this.guarantee.textContent = atMax ? '' : material ? '锻铁锭保成 · 仅消耗锻铁锭' :
+      target === 1 ? '首次强化必定成功' : '金币强化失败时有 50% 概率降 1 级，装备不会破碎。';
+    const key = `${stack.gem ?? ""}:${this.mode}:${have}:${index}:${item}:${from}:${this.level}:${this.bag.gold}:${this.phase}:${this.blocked}:${this.result?.text ?? ''}`;
     if (this.renderedSelection !== key) {
       this.renderedSelection = key;
       this.tooltip.hide();
@@ -439,7 +470,7 @@ export class EnhancePanel {
         node.dataset.quality = def.quality;
         const art = block('forge-item-art');
         art.append(itemIcon(item));
-        this.tooltip.bind(art, () => ({ item, enhance: level }));
+        this.tooltip.bind(art, () => ({ item, enhance: level, gem: stack.gem }));
         art.setAttribute('aria-label', enhanceName(def.name, level));
         node.append(uiText('forge-caption', label), art,
           uiText('forge-item-name', enhanceName(def.name, level)), uiText('forge-quality', QUALITY_NAMES[def.quality]));
@@ -452,6 +483,7 @@ export class EnhancePanel {
       const after = combatStats(previewGear, {}, afterEnhance, this.classId, this.level);
       const stats = block('forge-comparison');
       for (const [label, a, b, unit, lower] of [
+        ['武器加伤', def.weapon ? enhanceBonuses(from).damage * 100 : 0, def.weapon ? enhanceBonuses(target).damage * 100 : 0, '%', false],
         ['攻击', levelDamage(before.damage, this.level), levelDamage(after.damage, this.level), '', false],
         ['攻击间隔', before.interval / 1000, after.interval / 1000, '秒', true],
         ['护甲', before.armor, after.armor, '', false],
@@ -468,25 +500,26 @@ export class EnhancePanel {
       }
       const requirements = block('forge-requirements');
       const levelNeed = uiText('forge-level-need', `目标强化 +${target} / +${ENHANCE_MAX}`);
-      const chanceNeed = uiText('forge-gold-need', atMax ? '已经强化到 +10。' : `成功率 ${percent(chance)}${target > 1 ? ` · 失败 50% 降 1 级、50% 保持` : ' · +0 失败保持'}`);
-      const goldNeed = uiText('forge-gold-need', atMax ? '' : `${this.bag.gold} / ${gold} 金币${this.bag.gold < gold ? ` · 缺 ${gold - this.bag.gold}` : ' · 已备齐'}`);
-      goldNeed.dataset.missing = String(!atMax && this.bag.gold < gold);
+      const chanceNeed = uiText('forge-gold-need', atMax ? '已经强化到 +10。' : `成功率 ${percent(chance)}${material ? ' · 必定成功' : target > 1 ? ` · 失败 50% 降 1 级、50% 保持` : ' · +0 失败保持'}`);
+      const goldNeed = uiText('forge-gold-need', atMax ? '' : `${have} / ${required} ${currency}${have < required ? ` · 缺 ${required - have}` : ' · 已备齐'}`);
+      goldNeed.dataset.missing = String(!atMax && have < required);
       const bagButton = button('forge-secondary', '前往背包卸下其他装备', () => this.onBag());
       requirements.append(uiText('forge-section-title', '强化信息'), levelNeed, chanceNeed, goldNeed, bagButton);
       this.detail.replaceChildren(hero, stats, requirements);
     }
-    this.cost.textContent = atMax ? '已满级' : `${gold} 金币`;
+    this.cost.textContent = atMax ? '已满级' : `${required} ${currency}`;
     const busy = this.phase !== 'idle' || this.blocked;
-    this.submit.disabled = busy || atMax || this.bag.gold < gold;
+    this.submit.disabled = busy || atMax || have < required;
     this.submit.textContent = this.phase === 'confirming' ? '正在确认…'
       : this.phase === 'settling' ? '正在强化…' : this.phase === 'uncertain' ? '等待确认…'
-      : this.blocked ? '请稍候…' : atMax ? '已强化到 +10' : '强化装备';
+      : this.blocked ? '请稍候…' : atMax ? '已强化到 +10' : material ? '保成强化' : '金币强化';
     const message = this.phase === 'confirming' ? '正在等待铁匠确认，请勿重复操作。'
-      : this.phase === 'settling' ? '正在结算金币与强化结果，请稍候。'
+      : this.phase === 'settling' ? '正在结算费用与强化结果，请稍候。'
       : this.phase === 'uncertain' ? '确认时间较长，请等待服务器结果；不会自动重复提交。'
       : this.result?.text ?? (this.blocked ? '请先结束当前交互。'
-        : atMax ? '已经强化到 +10，不需要继续消耗金币。'
-        : this.bag.gold < gold ? `金币不足，还差 ${gold - this.bag.gold}。`
+        : atMax ? '已经强化到 +10，无需继续强化。'
+        : have < required ? `${currency}不足，还差 ${required - have}。`
+        : material ? `必定成功 · 持有 ${have} 锭 · 保留符文和宝石`
         : `本次成功率 ${percent(chance)}。失败会按概率降 1 级或保持，不会破碎。`);
     if (this.status.textContent !== message) this.status.textContent = message;
     this.status.dataset.tone = busy ? 'pending' : this.result?.tone ?? (atMax ? 'muted' : 'ready');

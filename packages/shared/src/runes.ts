@@ -3,7 +3,7 @@
  * 玩家三选一存进符文袋（不占背包格子），再随时免费镶嵌到装备上或拆下来。
  * 这里只有纯规则，存档读写、服务器校验和客户端预检共用同一份。
  */
-import { AFFIX_KINDS, MAX_AFFIXES, affixValue } from './affixes';
+import { AFFIX_KINDS, RUNE_KIND_NAMES, MAX_AFFIXES, affixValue } from './affixes';
 import type { Affix, AffixKind } from './affixes';
 import { BAG_SIZE, ITEMS, affixMaxTier, isEquipSlot, isItemId } from './items';
 import type { EquipSlot, ItemId } from './items';
@@ -22,9 +22,7 @@ export const RUNE_POUCH_LIMIT = 999;
 /** 每次刻符文给出的候选数；三选一，其余作废。 */
 export const RUNE_CANDIDATES = 3;
 
-export const RUNE_KIND_NAMES: Readonly<Record<AffixKind, string>> = {
-  critRate: '锋锐', critDamage: '裂伤', lifesteal: '汲血', thorns: '棘甲', threat: '威慑',
-};
+export { RUNE_KIND_NAMES } from './affixes';
 export const RUNE_KIND_EFFECTS: Readonly<Record<AffixKind, string>> = {
   critRate: '暴击率', critDamage: '暴击伤害', lifesteal: '吸血', thorns: '反甲', threat: '仇恨',
 };

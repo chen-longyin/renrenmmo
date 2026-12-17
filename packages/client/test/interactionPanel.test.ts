@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { CLIENT_INTERACTION_RANGE, INTERACTION_RANGE } from '@mmo/shared';
 import type { ChestKind, WorldObject } from '@mmo/shared';
 import { Game } from '../src/game';
@@ -30,6 +31,41 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
 }
 
 describe('场景操作对话框的生命周期', () => {
+  it.each(['iron_ore', 'raw_gem'])('%s 下载失败时其他场景包正常加载，重试只补缺少的组件', async failed => {
+    const { view } = setup();
+    const retry = { hidden: true };
+    const targets = view.targets.map((t, i) => ({
+      object: { ...t.object, kind: 'mine', mine: i ? 'rich' : 'normal' },
+      root: new THREE.Group(), marker: { position: new THREE.Vector3(), element: { classList: { add: vi.fn() } } },
+    }));
+    Object.assign(view, { targets, retry, map: { obstacles: [] }, loaded: new Set(), resources: [],
+      reflections: { lightItem() {}, surfaces: { prepareScenery() {} } } });
+    let reject = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const loader = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(async url => {
+      if (reject && url.endsWith('item_' + failed + '.glb')) throw Error('下载失败');
+      return { scene: new THREE.Group() } as GLTF;
+    });
+    try {
+      await view['load']();
+      expect(retry.hidden).toBe(false);
+      for (const pack of ['core', 'market', 'smith', 'camp']) expect(view['loaded'].has(pack)).toBe(true);
+      expect(view.targets[1].ore?.children).toHaveLength(1);
+      expect(view.targets[0].ore?.children.length ?? 0).toBe(failed === 'iron_ore' ? 0 : 1);
+      loader.mockClear();
+      reject = false;
+      await view['load']();
+      expect(loader).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('item_' + failed + '.glb'));
+      expect(retry.hidden).toBe(true);
+      expect(view.targets[0].ore?.children).toHaveLength(1);
+      expect(view.targets[1].ore?.children).toHaveLength(2);
+      expect(targets[1].root.children).toHaveLength(1);
+    } finally {
+      loader.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it('远景保留交互模型，名称和点选范围仍限 48 米内', () => {
     const s = setup();
     const target = s.view.targets[0];

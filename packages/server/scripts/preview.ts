@@ -254,7 +254,8 @@ wss.on('connection', (ws) => {
       case 'sell': if (id !== null) world.sell(id, msg.item, msg.count, msg.index); break;
       case 'interact': if (id !== null) world.interact(id, msg.id, now); break;
       case 'cancelInteraction': if (id !== null) world.cancelInteraction(id); break;
-      case 'enhance': if (id !== null) world.enhance(id, msg.id, msg.index, msg.item, msg.target, now); break;
+      case 'smith': if (id !== null) world.smith(id, msg, now); break;
+      case 'enhance': if (id !== null) world.enhance(id, msg.id, msg.index, msg.item, msg.target, now, msg.mode, msg.requestId, msg.gem); break;
       case 'runeRoll': if (id !== null) world.runeRoll(id, msg.id, msg.recipe, now); break;
       case 'runeChoose': if (id !== null) world.runeChoose(id, msg.offerId, msg.pick); break;
       case 'runeSocket': if (id !== null) world.runeSocket(id, msg.target, msg.rune); break;

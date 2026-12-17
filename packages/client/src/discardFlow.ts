@@ -13,6 +13,7 @@ export class DiscardFlow {
     const stack = bag.slots[index];
     if (this.pending || !stack || stack.item === 'gold') return false;
     this.selection = { index, item: stack.item, expectedCount: stack.count,
+      ...(stack.gem && { expectedGem: stack.gem }),
       ...(stack.enhance ? { expectedEnhance: stack.enhance } : {}) };
     return true;
   }

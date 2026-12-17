@@ -12,7 +12,9 @@ import type { StoryClueId } from './story';
 
 export interface WorldObject extends Point {
   id: string;
-  kind: 'chest' | 'campfire' | 'forge';
+  kind: 'chest' | 'campfire' | 'forge' | 'mine';
+  mine?: import('./mining').MineKind;
+  rockHeight?: number;
   name: string;
   model: string;
   at: Point;
@@ -217,7 +219,7 @@ export interface ChestState {
 }
 export interface InteractionState {
   objectId: string;
-  phase: 'opening' | 'resting' | 'settling';
+  phase: 'opening' | 'resting' | 'mining' | 'settling';
   until: number;
 }
 export type InteractionError =
@@ -232,6 +234,7 @@ export type InteractionError =
   | 'input'
   | 'gold'
   | 'materials'
+  | 'pickaxe' | 'bagFull' | 'depleted'
   | 'conflict';
 
 /** 野外陈设使用营地包中的真实模型。占地与画面来自同一批坐标，避开道路和交互落脚格。 */
@@ -271,4 +274,38 @@ export function placeDiscoveries(map: GameMap, sites: WorldSites, reserved: Uint
     }
     throw new Error('无法安置野外景观 ' + name);
   });
+}
+
+/** 复用已有岩石，不改变地形阻挡。先确定两岸各自的路线，再取最近且有相邻落脚格的岩石。 */
+export function placeMines(map: GameMap, sites: WorldSites, discoveries: Discovery[]): void {
+  const rocks = map.obstacles.filter(o => o.kind === 'rock').map(o => ({
+    x: o.x + o.w / 2, z: o.z + o.d / 2, height: o.h,
+  }));
+  const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+  for (const home of villagePositions(map.size)) {
+    const west = home.faction === 'stonewatch', sign = west ? -1 : 1;
+    const rich = west ? ['霜顶矿道', '裂隙石阵'] : ['风蚀石门', '红岩采石场'];
+    const targets = [[32,-32],[55,-118],[-55,-118],[-32,-32],[-32,32],[-55,118],[55,118],[32,32]]
+      .map(([x,z]) => ({ x: home.x + sign * x, z: home.z + z }));
+    for (const name of rich) targets.push(discoveries.find(d => d.name === name)!);
+    const candidates = rocks.filter(r => sign * (r.x - map.size / 2) > 0 && distance(r, home) > 24 &&
+      sites.objects.every(o => distance(r, o) > 5) && sites.story?.every(o => distance(r, o) > 5));
+    const selected: Point[] = [];
+    for (const [i, target] of targets.entries()) {
+      let best: typeof rocks[number] | undefined, at: Point | undefined, min = Infinity;
+      for (const rock of candidates) {
+        const d = distance(rock, target);
+        if (d >= min || selected.some(p => distance(p, rock) <= 15)) continue;
+        const point = [[0,1],[0,-1],[1,0],[-1,0],[0,2],[0,-2],[2,0],[-2,0]]
+          .map(([dx,dz]) => ({x: Math.floor(rock.x) + .5 + dx, z: Math.floor(rock.z) + .5 + dz}))
+          .find(p => !map.blocked[Math.floor(p.z) * map.size + Math.floor(p.x)]);
+        if (point) { at = point; best = rock; min = d; }
+      }
+      if (!best || !at) throw new Error('矿脉缺少落脚格');
+      selected.push(best);
+      sites.objects.push({ id: 'mine_' + home.faction + '_' + String.fromCharCode(97 + i),
+        kind: 'mine', mine: i < 8 ? 'normal' : 'rich', name: i < 8 ? '铁矿脉' : '富铁矿脉',
+        model: 'Mineral', x: best.x, z: best.z, rockHeight: best.height, at });
+    }
+  }
 }

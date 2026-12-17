@@ -1,0 +1,270 @@
+{
+  "recipeSha256": "a29c095d9b7d3c9ad5f810074680a8e53bf1507e2e377746ffb939fc66303f69",
+  "poseSha256": "35b007d76f52a0bc9be4b7c4095b6b8e16a07fe56e05d6a5b809f33b0e24b064",
+  "assets": [
+    {
+      "id": "iron_ore",
+      "input": "Ultimate RPG Items Pack/OBJ/Mineral.obj",
+      "inputSha256": "f5b08f65ab087628b2acb92c173158a5f31f5e89d4797e200f79d9b543d406d6",
+      "source": "装备/冒险物品/Mineral.glb",
+      "sourceSha256": "b5edcd8ea0307b1f4d3aa0959ae5ec867369bb2f70ffc9259c73e66c20104e55",
+      "output": "item_iron_ore.glb",
+      "bytes": 95428,
+      "sha256": "62922bf8e06e35a31fe8080d12c3b8ed02dde7803761325b911d9637af44d649",
+      "icon": "e1c0495413ea72736bce1ad89ab9981e5a5409876a88b11bd33529845286b413"
+    },
+    {
+      "id": "forge_ingot",
+      "input": "Ultimate RPG Items Pack/OBJ/Gold_Ingots.obj",
+      "inputSha256": "7fe67f7cd7b9ba0ccf256a4850d8b78fce8fc3bd4afd093934d635ceddb54d3a",
+      "source": "装备/冒险物品/Gold_Ingots.glb",
+      "sourceSha256": "2f83e5d066ee1be7297452e3e46b5a7340df29dadc50caa6be527f1c7ec29842",
+      "output": "item_forge_ingot.glb",
+      "bytes": 32724,
+      "sha256": "9ee7a01bbab1d441f3a82a081da581be4aac924305259b6d3e80c4b49da3eeb8",
+      "icon": "70f0a7ae8d3da857bf11dc391ec2c085725a94c8a97fffb1c75c5da5b7b986f6"
+    },
+    {
+      "id": "raw_gem",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal5.obj",
+      "inputSha256": "66189569d604774871106d7af7759b891324736a98aef2ce7ae613890a223e54",
+      "source": "装备/冒险物品/Crystal5.glb",
+      "sourceSha256": "6fef3b0f181feb65f03a43c209a9b169ea961c3b17adca47d1a6c4fb485d7baf",
+      "output": "item_raw_gem.glb",
+      "bytes": 2744,
+      "sha256": "748b094dcbe30a8932a6b08b9c0b1acdd9a4c477f8069529d3b7f0818b7ae4a2",
+      "icon": "19a59751c73a0fde8dec7e6f9875954bd3599438b9c8aaf09ae43bffe7f703dc"
+    },
+    {
+      "id": "pickaxe_bronze",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Pickaxe_Bronze.obj",
+      "inputSha256": "28c522147ff2d6f41a79e675759a6443e3534f8e38730dab61dbd3a35991b39e",
+      "source": "道具/工具/Pickaxe_Bronze.glb",
+      "sourceSha256": "c56b3d90bb385a9c412121b1aa05426e0bf291b0b8710916b8eb7ed15ee32d2e",
+      "output": "pickaxe_bronze.glb",
+      "bytes": 381888,
+      "sha256": "bac2cffbaab04533ab6a417784ed63a78068d03489f894802913b1a4c653842b",
+      "icon": "1980e6b799f856543e93d7a675c6578efe5cd31a2604305dfae183a6aed28290"
+    },
+    {
+      "id": "pickaxe_steel",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Pickaxe_Steel.obj",
+      "inputSha256": "cf31e82df0773f8ed704478405ea41e9da0dba5c2800d471bc8f132d942555e1",
+      "source": "道具/工具/Pickaxe_Steel.glb",
+      "sourceSha256": "fed796e1daf54c0828d7252ae3b7dff29c52b81df8f8e8b84e754b2a05017260",
+      "output": "pickaxe_steel.glb",
+      "bytes": 379160,
+      "sha256": "1b055237bc9f6e6dc22251d7806ade57021c377fbfd2664b9f7f933d6c246339",
+      "icon": "1980e6b799f856543e93d7a675c6578efe5cd31a2604305dfae183a6aed28290"
+    },
+    {
+      "id": "gem_red_1",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal3.obj",
+      "inputSha256": "f7b0f73a3a37918c309bc4cddbc146b0f5802b53c86e9dd7d8e8151baf974f87",
+      "source": "装备/冒险物品/Crystal3.glb",
+      "sourceSha256": "b95173ad3220d4caa8bf20b44e549ab966e3f4329c019a0b1ee7d03f0267fc38",
+      "output": "item_gem_red_1.glb",
+      "bytes": 2184,
+      "sha256": "c5fd5cf9c01ff2d4ba41b7edfe7a3d3d52c2b1203a3fd51f5151e0d3dbae62fc",
+      "icon": "81b7f8771223b2c5f0713d8232ba1402c8239097680a4782a0bd5e3e14da231a"
+    },
+    {
+      "id": "gem_red_2",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal1.obj",
+      "inputSha256": "37089751ddb9cb574d8cebe59c041bfc98e37f92b550b1a428de8330d50f4ca7",
+      "source": "装备/冒险物品/Crystal1.glb",
+      "sourceSha256": "6e92440e1f190a7fdf61daec299f74a891088997ca701355093d70241531b082",
+      "output": "item_gem_red_2.glb",
+      "bytes": 3712,
+      "sha256": "83fce5ada7152d48f6841ac197ef1664f80f0331c21c404eeffc8c7e9ab3cd20",
+      "icon": "d86bf9092c2f9648307a23304152745ded24b35c4223bfae4f20d4edb99ae98b"
+    },
+    {
+      "id": "gem_red_3",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal2.obj",
+      "inputSha256": "cb68361d06b6972b0d2b6f06552cb03cbfcc7db16271561fb11294dd535033eb",
+      "source": "装备/冒险物品/Crystal2.glb",
+      "sourceSha256": "fbe80a3bb62e1a3e012d228f3fe4ef6a9324d0e97d0b2fd009e0cf671488d3ce",
+      "output": "item_gem_red_3.glb",
+      "bytes": 7176,
+      "sha256": "ffebe15951b643db88ffd3a00fb65343aee78f1d30d2ed7fc55a87f3aa456cc7",
+      "icon": "07167890f6f4635081330027f750ed5a2712298a2436cd780cb846ff013d7b86"
+    },
+    {
+      "id": "gem_green_1",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal3.obj",
+      "inputSha256": "f7b0f73a3a37918c309bc4cddbc146b0f5802b53c86e9dd7d8e8151baf974f87",
+      "source": "装备/冒险物品/Crystal3.glb",
+      "sourceSha256": "b95173ad3220d4caa8bf20b44e549ab966e3f4329c019a0b1ee7d03f0267fc38",
+      "output": "item_gem_green_1.glb",
+      "bytes": 2184,
+      "sha256": "18bd81485a3d53f7c9590af73f1e3eff8a68baa24a56c2c3af04e6cc18d9e851",
+      "icon": "ffb494481a771477d181fb5ff11bc66a89c47e46b24b69be81ae79979ed40f49"
+    },
+    {
+      "id": "gem_green_2",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal1.obj",
+      "inputSha256": "37089751ddb9cb574d8cebe59c041bfc98e37f92b550b1a428de8330d50f4ca7",
+      "source": "装备/冒险物品/Crystal1.glb",
+      "sourceSha256": "6e92440e1f190a7fdf61daec299f74a891088997ca701355093d70241531b082",
+      "output": "item_gem_green_2.glb",
+      "bytes": 3712,
+      "sha256": "e5e61b6ea211b5dcce7afa972502726f15741a39c12e6482b22695617986076b",
+      "icon": "c18e6007f177f29158c36b1ed0e3a99eb44bf208427ce9b6ea888d5e8e8db53c"
+    },
+    {
+      "id": "gem_green_3",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal2.obj",
+      "inputSha256": "cb68361d06b6972b0d2b6f06552cb03cbfcc7db16271561fb11294dd535033eb",
+      "source": "装备/冒险物品/Crystal2.glb",
+      "sourceSha256": "fbe80a3bb62e1a3e012d228f3fe4ef6a9324d0e97d0b2fd009e0cf671488d3ce",
+      "output": "item_gem_green_3.glb",
+      "bytes": 7180,
+      "sha256": "9f57975d54ec7e011d411f2a29ad11c285f72b39bf4acc7882708559f91a4145",
+      "icon": "fd911e8724274291aa25f11203b8afd98cb9b2bd5924233d22d0a2f10b256306"
+    },
+    {
+      "id": "gem_blue_1",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal3.obj",
+      "inputSha256": "f7b0f73a3a37918c309bc4cddbc146b0f5802b53c86e9dd7d8e8151baf974f87",
+      "source": "装备/冒险物品/Crystal3.glb",
+      "sourceSha256": "b95173ad3220d4caa8bf20b44e549ab966e3f4329c019a0b1ee7d03f0267fc38",
+      "output": "item_gem_blue_1.glb",
+      "bytes": 2184,
+      "sha256": "318f1b0957205aa1cf8bfe60462ae40e8c9273f119cc7df39fcd85c8c2fc97ea",
+      "icon": "38ece7bdeaf4bb8bbb0d19403a947b34e7ab2b5c0cd4520677785903a5cffc4d"
+    },
+    {
+      "id": "gem_blue_2",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal1.obj",
+      "inputSha256": "37089751ddb9cb574d8cebe59c041bfc98e37f92b550b1a428de8330d50f4ca7",
+      "source": "装备/冒险物品/Crystal1.glb",
+      "sourceSha256": "6e92440e1f190a7fdf61daec299f74a891088997ca701355093d70241531b082",
+      "output": "item_gem_blue_2.glb",
+      "bytes": 3712,
+      "sha256": "15b535a1576f9b743ef8ef3675f2b24808cddc17bb8f8e455d67c8309edcbe3d",
+      "icon": "871365957aed5a2358e66b0412ffbb04e873c8fc2efe159b056e207678557896"
+    },
+    {
+      "id": "gem_blue_3",
+      "input": "Ultimate RPG Items Pack/OBJ/Crystal2.obj",
+      "inputSha256": "cb68361d06b6972b0d2b6f06552cb03cbfcc7db16271561fb11294dd535033eb",
+      "source": "装备/冒险物品/Crystal2.glb",
+      "sourceSha256": "fbe80a3bb62e1a3e012d228f3fe4ef6a9324d0e97d0b2fd009e0cf671488d3ce",
+      "output": "item_gem_blue_3.glb",
+      "bytes": 7176,
+      "sha256": "d03ca190a47dfb09017de7c49579bc656f888565fece156f4933ed2d9305fb2c",
+      "icon": "90447742d934ed509fd4127aa97345ae9fcc264082ae13def6744453f01be735"
+    },
+    {
+      "id": "rune_critRate_1",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_critRate_1.glb",
+      "bytes": 34200,
+      "sha256": "286a9a447dbc823c8d167a94a876b5a2b3cd23ce3f5d28fd8bf4d7582e27399a",
+      "icon": "5a7535b4f2f06a5917cf952c3aa56855383430a672929035d63e0291d3173f04"
+    },
+    {
+      "id": "rune_critRate_2",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_critRate_2.glb",
+      "bytes": 34200,
+      "sha256": "e902c1517ebf87ef58dd72ab5aea6011548d99b551386b201d6c74b370f3e50d",
+      "icon": "5a7535b4f2f06a5917cf952c3aa56855383430a672929035d63e0291d3173f04"
+    },
+    {
+      "id": "rune_critDamage_1",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_critDamage_1.glb",
+      "bytes": 34236,
+      "sha256": "41567b428c326b64891b3c49c160a9b488a7328edc67201d65224ac8a3495e64",
+      "icon": "5a7535b4f2f06a5917cf952c3aa56855383430a672929035d63e0291d3173f04"
+    },
+    {
+      "id": "rune_critDamage_2",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_critDamage_2.glb",
+      "bytes": 34232,
+      "sha256": "6cdf03e9ca805a7572f2511ecb2ae3069a66e97a2d89920aa30c24cbf7e59005",
+      "icon": "5a7535b4f2f06a5917cf952c3aa56855383430a672929035d63e0291d3173f04"
+    },
+    {
+      "id": "rune_lifesteal_1",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_lifesteal_1.glb",
+      "bytes": 34204,
+      "sha256": "86c680f196b8b1a89569a3eb7fcef070665b11d32a52a895396d7c271a5dd76f",
+      "icon": "e186f7b954eac7384a72aa9683167f7a63cf04208a22845c3b10d56e33bdd7b1"
+    },
+    {
+      "id": "rune_lifesteal_2",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_lifesteal_2.glb",
+      "bytes": 34204,
+      "sha256": "20175a5f09fcd2618f003eaa3170a428311bcd5633b45ca1c24c26ef368866af",
+      "icon": "e186f7b954eac7384a72aa9683167f7a63cf04208a22845c3b10d56e33bdd7b1"
+    },
+    {
+      "id": "rune_thorns_1",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_thorns_1.glb",
+      "bytes": 34200,
+      "sha256": "320dcedb3faa2a97ae0e829f93b307956365c8b431472f29cd07d73d876c5300",
+      "icon": "c8060002ab3d920bd9c9cf582bcb3d1899eca2fe3830102ef0b7312d10ffe579"
+    },
+    {
+      "id": "rune_thorns_2",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_thorns_2.glb",
+      "bytes": 34204,
+      "sha256": "90e542aa4dab2d8645f69b614bb2bf162aa9cbeb46f7936539b12a7300243b97",
+      "icon": "c8060002ab3d920bd9c9cf582bcb3d1899eca2fe3830102ef0b7312d10ffe579"
+    },
+    {
+      "id": "rune_threat_1",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_threat_1.glb",
+      "bytes": 34200,
+      "sha256": "e0e1377898f135fcb89ef1ede971897ae429f1b52adefa756666b41570ad9b6a",
+      "icon": "606f26f30a36a62afa211655c961272b92ba3a0ca5e2cd7cb8678312cb6fed9a"
+    },
+    {
+      "id": "rune_threat_2",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Runes.obj",
+      "inputSha256": "da3b2ea401be505a36ef3b603fef6d6a98622de4b3347443c1260833865abb4c",
+      "source": "道具/书卷与药剂/Runes.glb",
+      "sourceSha256": "823c039a15ba8875e075b76b580defcab3a025e9b0fd8938b2b1195f9fe7282d",
+      "output": "item_rune_threat_2.glb",
+      "bytes": 34200,
+      "sha256": "b2113a6b3c7a031d55a65563d46f31ab8bbbe5148ae32801ea17f3191376daba",
+      "icon": "606f26f30a36a62afa211655c961272b92ba3a0ca5e2cd7cb8678312cb6fed9a"
+    }
+  ]
+}

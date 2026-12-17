@@ -127,6 +127,13 @@ export class QuestView {
   private nearBoard = false;
   private nearOfficer = false;
   private disposed = false;
+  private mineVisit?: { object: import('@mmo/shared').WorldObject; arrived: () => void };
+  navigateMine(object: import('@mmo/shared').WorldObject, arrived: () => void): void {
+    this.interrupt();
+    const result = this.navigation.start({ x: this.x, z: this.z }, object.at, this.move);
+    if (result === 'moving') this.mineVisit = { object, arrived };
+    else this.navigationFailed(result);
+  }
   private pendingVisit: QuestLandmark | null = null;
   private x = 0;
   private z = 0;
@@ -282,7 +289,7 @@ export class QuestView {
     this.weeklyNotice.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  get busy(): boolean { return this.pendingVisit !== null || this.dialog.open; }
+  get busy(): boolean { return !!this.mineVisit || this.pendingVisit !== null || this.dialog.open; }
 
   /** 导航仍走普通移动，到达后才打开对话，不在移动途中提交任务。 */
   select(id: number): boolean {
@@ -296,7 +303,7 @@ export class QuestView {
   }
 
   interrupt(): void {
-    this.pendingVisit = null; this.navigation.clear(); this.dialog.close();
+    this.mineVisit = undefined; this.pendingVisit = null; this.navigation.clear(); this.dialog.close();
     this.navigationNotice.hidden = true; this.navigationNotice.textContent = '';
   }
 
@@ -305,7 +312,7 @@ export class QuestView {
   }
 
   private navigationFailed(problem: NavigationProblem): void {
-    this.pendingVisit = null; this.navigation.clear();
+    this.mineVisit = undefined; this.pendingVisit = null; this.navigation.clear();
     this.navigationNotice.textContent = NAVIGATION_PROBLEMS[problem];
     this.navigationNotice.hidden = false;
     this.setCollapsed(false);
@@ -337,6 +344,15 @@ export class QuestView {
       const anchor = this.dialog.anchor ?? this.mentorPoint;
       if (moving || distance(anchor, x, z) > CLIENT_QUEST_INTERACTION_RANGE || !this.canReach(x, z, anchor)) this.interrupt();
     }
+    if (this.mineVisit && !dead) {
+      const result = this.navigation.update({ x, z }, moving, this.move);
+      if (result === 'arrived') {
+        const { object, arrived } = this.mineVisit;
+        this.mineVisit = undefined;
+        if (distance(object.at,x,z) > CLIENT_QUEST_INTERACTION_RANGE || !this.canReach(x,z,object.at)) this.navigationFailed('unreachable');
+        else arrived();
+      } else if (result !== 'moving' && result !== 'idle') this.navigationFailed(result);
+    }
     const visit = this.pendingVisit;
     if (visit && !dead) {
       const result = this.navigation.update({ x, z }, moving, this.move);
@@ -354,7 +370,7 @@ export class QuestView {
       else if (result !== 'moving' && result !== 'idle') this.navigationFailed(result);
     }
     this.renderActions();
-    const next = this.pendingVisit ? `正在前往${this.pendingVisit.kind === 'mentor' ? '导师' : this.pendingVisit.kind === 'board' ? '告示牌' : this.pendingVisit.kind === 'officer' ? '悬赏官' : '调查点'} · ` +
+    const next = this.mineVisit ? `正在前往${this.mineVisit.object.name} · ${Math.ceil(distance(this.mineVisit.object.at,x,z))} 米` : this.pendingVisit ? `正在前往${this.pendingVisit.kind === 'mentor' ? '导师' : this.pendingVisit.kind === 'board' ? '告示牌' : this.pendingVisit.kind === 'officer' ? '悬赏官' : '调查点'} · ` +
       `${Math.ceil(distance(this.pendingVisit, x, z))} 米 · 点地面可取消` :
       this.nearMentor ? '导师就在身边' : this.nearBoard ? '可在告示牌管理委托' : this.nearOfficer ? '可在悬赏官处管理本周悬赏' :
       `导师 ${heading(this.mentorPoint, x, z)} ${Math.ceil(distance(this.mentorPoint, x, z))} 米 · ` +

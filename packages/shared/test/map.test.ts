@@ -102,7 +102,7 @@ describe('探索地图', () => {
     const features = (m: GameMap) => ({
       landmarks: m.landmarks.map(l => l.name),
       bridges: m.bridges.map(({ id, w, d, style }) => ({ id, w, d, style })),
-      objects: m.sites!.objects.map(o => [o.id, o.model, o.chest]),
+      objects: m.sites!.objects.filter(o => !o.mine).map(o => [o.id, o.model, o.chest]),
       story: m.sites!.story!.map(o => o.id),
       props: m.sites!.props.map(o => [o.model, o.height]),
       discoveries: m.expansion!.discoveries.map(d => d.name),

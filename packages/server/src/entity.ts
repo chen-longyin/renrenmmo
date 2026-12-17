@@ -81,6 +81,13 @@ export interface Player extends EntityBase {
   firearm: FirearmState;
   /** 补给和施法共用的动作截止时间，不能提前射击、开始换弹或施法。 */
   firearmBlockedUntil: number;
+  mining?: import('@mmo/shared').MiningPose;
+  /** pickaxe 随背包事务保存，重连和采集只使用已确认的工具。 */
+  pickaxe: import('@mmo/shared').Pickaxe;
+  publishedPickaxe: import('@mmo/shared').Pickaxe;
+  mines: Map<string, import('@mmo/shared').ChestState>;
+  socket: import('@mmo/shared').WeaponSocket;
+  publishedGem?: import('@mmo/shared').GemId;
   restAt?: Point;
   readonly kind: 'player';
   conn: Connection;
@@ -255,6 +262,7 @@ export interface Drop {
   affixes?: readonly Affix[];
   /** 装备掉落的铁匠强化等级。 */
   enhance?: number;
+  gem?: import('@mmo/shared').GemId;
   persistent?: { key: string; ownerId: number; publicAt: number; reserved: boolean; ownerOnly: boolean };
   /** 旧进程升级期间的兼容别名；新代码统一写 persistent。 */
   pvp?: { key: string; ownerId: number; publicAt: number; reserved: boolean; ownerOnly?: boolean };

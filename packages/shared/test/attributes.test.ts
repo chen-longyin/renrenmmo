@@ -59,6 +59,10 @@ describe('永久属性', () => {
     const msg = { t: 'addAttributes', increase, requestId: 1, revision: 0 };
     const decode = (override: object) => decodeClientMsg(JSON.stringify({ ...msg, ...override }));
     expect(decode({})).toEqual(msg);
+    expect(decode({ expectedGem: 'gem_green_1' })).toEqual({ ...msg, expectedGem: 'gem_green_1' });
+    for (const expectedGem of [null, 'raw_gem', 'gem_red_4', 'gem_gray_1', 1, false, {}])
+      expect(decode({ expectedGem })).toBeNull();
+    expect(decode({ expectedGem: 'gem_red_1', equipment: { strength: 99 } })).toBeNull();
     for (const patch of [{ t: 'resetAttributes' }, { revision: -1 }, { revision: 30 }, { requestId: 0 },
       { requestId: 1.1 }, { requestId: Number.MAX_SAFE_INTEGER + 1 }, { reset: true }, { increase: null },
       { increase: { ...increase, maxHp: 999 } }, { increase: { ...increase, dexterity: undefined } },

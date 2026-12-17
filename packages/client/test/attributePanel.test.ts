@@ -147,6 +147,37 @@ it.skipIf(!chromiumPath)('永久加点只撤销草稿，防连点且只响应对
       expect(await dialog.isVisible()).toBe(false);
       expect(await sent()).toHaveLength(2);
       expect(await strength.isDisabled()).toBe(true);
+      // 同一永久版本也可能收到迟到的换装结果，旧预览与它的 500 毫秒计时都要失效。
+      const before = state(11, 4);
+      const equipped: AttributeState = { ...before, weaponGem: 'gem_green_1',
+        ...attributeStats('archer', 30, before.allocation, { strength: 0, dexterity: 1, intelligence: 0 }) };
+      await update(before);
+      await plus[activate]();
+      await review[activate]();
+      expect(await dialog.textContent()).toContain('156 → 162');
+      await page.clock.fastForward(300);
+      await update(equipped);
+      expect(await dialog.isVisible()).toBe(false);
+      expect(await page.locator('.attribute-notice').textContent()).toContain('重新核对');
+      expect(await page.locator('[data-attribute="dexterity"] .attribute-detail').textContent())
+        .toContain('永久 +11→+12 · 装备 +1→+0');
+      expect(await less.isEnabled()).toBe(true);
+      await review[activate]();
+      await page.clock.fastForward(250);
+      expect(await accept.isDisabled()).toBe(true);
+      expect(await dialog.textContent()).not.toContain('156 → 162');
+      expect(await dialog.textContent()).toContain('替代宝石加成，当前命中值不变');
+      await update({ ...equipped });
+      expect(await dialog.isVisible()).toBe(true);
+      await update(before);
+      expect(await dialog.isVisible()).toBe(false);
+      await update(equipped);
+      await review[activate]();
+      await page.clock.fastForward(510);
+      expect(await sent()).toHaveLength(2);
+      await accept[activate]();
+      expect((await sent()).at(-1)).toMatchObject({ t: 'addAttributes', revision: 4,
+        expectedGem: 'gem_green_1', increase: { dexterity: 1 } });
       await page.close();
     }
   } finally { await browser.close(); }

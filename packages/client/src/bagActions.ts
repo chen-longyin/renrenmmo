@@ -23,6 +23,7 @@ export function itemContextActions(options: {
   item: ItemId;
   index?: number;
   enhances?: EnhanceMap;
+  gem?: import('@mmo/shared').GemId;
   alive: boolean;
   canUse: boolean;
   canUseReason?: string;
@@ -39,8 +40,8 @@ export function itemContextActions(options: {
     const index = options.index ?? bag.slots.findIndex(stack => stack?.item === item);
     const candidate = bag.slots[index];
     const enhances = options.enhances ?? {};
-    const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate);
-    const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances);
+    const same = candidate?.item === item && matchesEquipped(gear, affixes, enhances, candidate, { gem: options.gem });
+    const room = !!prepareEquipFromBag(bag, gear, affixes, item, index, enhances, { gem: options.gem });
     actions.push(action('equip', '穿戴', alive && allowed && !same && room,
       !canEquipClass(classId, item) ? '当前职业不可穿戴' :
       !meetsRank(item, options.rank) ? rankRequirement(item, options.rank) : !allowed ? `需要 ${def.requiredLevel} 级` :

@@ -6,6 +6,8 @@ import type { Results } from './military';
 import { militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/shared';
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
+import { gemAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
+import type { GemId, Pickaxe, ChestState, SmithRequest } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
 import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
   SPARK_MAX_STACKS, SPARK_LIFETIME_MS, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
@@ -235,7 +237,13 @@ export interface WorldStats {
   threatSyncMaxMs: number;
 }
 
+function effectivePoints(p: Player) {
+  return p.publishedGem
+    ? sumAttributes(p.attributes, gemAttributes(p.classId, p.attributes, p.publishedGem)) : p.attributes;
+}
 export interface PlayerState {
+  weaponGem?: GemId;
+  pickaxe?: Pickaxe;
   mana: number;
   focus?: number;
   assets: VillageAssets;
@@ -262,6 +270,9 @@ export interface PlayerState {
 }
 
 interface PlayerProfile extends CharacterProfile {
+  weaponGem?: GemId;
+  pickaxe?: Pickaxe;
+  mines?: ChestState[];
   attributes?: AttributeAllocation;
   respawning?: boolean;
   mana?: number;
@@ -385,6 +396,7 @@ export class World {
   private readonly drops = new Map<number, Drop>();
   private readonly persistentDrops = new Set<Drop>();
   private readonly discardRequests = new WeakMap<Connection, { session: string; sequence: number }>();
+  private readonly smithRequests = new WeakMap<Connection, number>();
   private readonly attributeRequests = new WeakMap<Connection, number>();
   private readonly craftRequests = new WeakMap<Connection, number>();
   private readonly equipRequests = new WeakMap<Connection, { last: number; confirmed?: number }>();
@@ -419,7 +431,7 @@ export class World {
   /** 正式服与本地预览共用掉落开关。单测、测算仍可通过构造函数独立控制随机序列。 */
   static withRandomDrops(map: GameMap, persistence?: WorldPersistence, compute?: WorldCompute): World {
     return new World(map, Math.random, persistence, compute, undefined, undefined, undefined, undefined,
-      Math.random, undefined, undefined, undefined, Math.random, () => randomInt(10_000) / 10_000);
+      Math.random, undefined, undefined, undefined, Math.random, () => randomInt(10_000) / 10_000, Math.random);
   }
 
   /** lootRandom 决定掉什么、掉在哪，返回 [0, 1) 的随机数。测试里可以换成固定的序列。 */
@@ -439,7 +451,8 @@ export class World {
     /** 军用钢锭独立判定，实服与预览由 withRandomDrops 启用。 */
     private readonly steelRandom: () => number = () => 1,
     /** 命中独立抽取。实服与预览启用随机，单测可指定命中或落空，不干扰掉落与暴击。 */
-    private readonly accuracyRandom: () => number = () => 0) {
+    private readonly accuracyRandom: () => number = () => 0,
+    private readonly runeRandom: () => number = () => 1) {
     this.map = map;
     this.dragon = new DragonChallenge(dragonWorldKey(map.seed));
     this.lootRandom = lootRandom;
@@ -543,6 +556,12 @@ export class World {
     };
     this.ai = new MonsterAi(host, map.seed);
     this.interactions = new WorldInteractions({
+      seed: map.seed,
+      blocked: p => !!this.duels.opponentId(p.id) || this.keyboardSteps.has(p) || this.relics.channeling(p),
+      mining: (p, object) => {
+        p.mining = object ? { x: object.x, z: object.z, pickaxe: p.publishedPickaxe } : undefined;
+        this.broadcastNear(p.id, { t: 'miningPose', id: p.id, pose: p.mining ?? null });
+      },
       worldKey: chestWorldKey(map.seed), objects: map.sites?.objects ?? [],
       reachable: (p, o) => this.pathfinder.lineOfSight(p.x, p.z, o.at.x, o.at.z),
       broadcast: msg => this.broadcastAll(msg),
@@ -598,7 +617,7 @@ export class World {
           slots: cloneSlots(p.bag.slots),
           equipment: { ...p.equipment },
           equipmentAffixes: { ...p.equipmentAffixes },
-          equipmentEnhance: { ...p.equipmentEnhance },
+          equipmentEnhance: { ...p.equipmentEnhance }, weaponGem: p.socket.gem, pickaxe: p.pickaxe,
           runes: { ...p.runes },
           weapon: p.equipment.mainHand ?? null,
           xp: p.xp,
@@ -673,12 +692,15 @@ export class World {
     const level = levelForXp(xp);
     const attributes = { ...(profile?.attributes ?? EMPTY_ALLOCATION) };
     const classId = profile?.classId ?? 'adventurer';
-    const maxHp = playerMaxHp(level, classId, attributes);
+    const equipment = readEquipment(profile?.equipment, weapon);
+    const gem = weaponGem(equipment.mainHand, profile?.weaponGem);
+    const pickaxe = profile?.pickaxe ?? 'bronze';
+    const active = sumAttributes(attributes, gemAttributes(classId, attributes, gem));
+    const maxHp = playerMaxHp(level, classId, active);
     const quests = readQuestState(profile?.quests, level);
     const characterId = profile?.characterId ?? id;
     const repairedBoard = refreshContractBoard(quests, characterId);
     refreshWeeklyBoard(quests.weekly, characterId, level);
-    const equipment = readEquipment(profile?.equipment, weapon);
     const equipmentAffixes = readAffixMap(profile?.equipmentAffixes, equipment);
     const equipmentEnhance = readEnhanceMap(profile?.equipmentEnhance, equipment);
     const player: Player = {
@@ -696,7 +718,10 @@ export class World {
       visiblePlayers: new Set(), observers: new Set(), viewRevision: 0, sentViewRevision: -1,
       lastFrame: 0, nextKeyframe: 0,
       moveSeq: 0, requestedAt: now, publishedEquipment: { ...equipment }, publishedAffixes: { ...equipmentAffixes },
-      publishedEnhance: { ...equipmentEnhance },
+      publishedEnhance: { ...equipmentEnhance }, socket: { gem }, publishedGem: gem,
+      pickaxe, publishedPickaxe: pickaxe,
+      mines: new Map(profile?.mines?.map(node => [node.id, { ...node }])),
+
       xp,
       level,
       publishedLevel: level,
@@ -706,7 +731,7 @@ export class World {
         pursuitReady: this.skillHistory.get(characterId)?.pursuitReady,
         survivalReady: this.skillHistory.get(characterId)?.survivalReady,
       }, focus: readFocus(profile?.focus),
-      mana: profile?.mana === undefined ? maxMana(classId, level, attributes) : readMana(profile.mana, classId, level, attributes),
+      mana: profile?.mana === undefined ? maxMana(classId, level, active) : readMana(profile.mana, classId, level, active),
       nextManaRegenAt: now + 1000, spellReadyAt: 0, shieldUntil: 0, shieldAmount: 0,
       skillCooldowns: { ...this.skillHistory.get(characterId)?.active },
       chargedStrikeUntil: 0,
@@ -877,7 +902,12 @@ export class World {
   /** 存档与实时战斗状态分开，临时切磋伤势不能随物品事务或离线保存落库。 */
   getSaveState(id: number): PlayerState | undefined {
     const state = this.getPlayer(id), p = this.players.get(id);
-    return state && p ? { ...state, hp: this.duels.savedHp(p), mana: p.mana, ...(p.classId === 'archer' && { focus: p.focus }) } : undefined;
+    if (!state || !p) return;
+    // 事务落库时装备已经变化，战斗上限仍要等待确认才发布。
+    const points = sumAttributes(p.attributes, gemAttributes(p.classId, p.attributes, p.socket.gem));
+    state.hp = Math.min(this.duels.savedHp(p), playerMaxHp(p.level, p.classId, points));
+    state.mana = Math.min(p.mana, maxMana(p.classId, p.level, points));
+    return state;
   }
 
   duel(id: number, request: DuelRequest, now = this.clock): void {
@@ -1074,29 +1104,65 @@ export class World {
     return started;
   }
   cancelInteraction(id: number): void { const p = this.players.get(id); if (p) this.interactions.cancel(p); }
-  private enhanceError(p: Player, reason: EnhanceProblem): false {
-    p.conn.send({ t: 'enhanceError', reason });
+  private acceptSmith(p: Player, requestId: number): boolean {
+    if (!Number.isSafeInteger(requestId) || requestId <= (this.smithRequests.get(p.conn) ?? 0)) return false;
+    this.smithRequests.set(p.conn, requestId);
+    return true;
+  }
+
+  smith(id: number, msg: SmithRequest, now: number): void {
+    const p = this.players.get(id);
+    if (!p || !this.acceptSmith(p, msg.requestId)) return;
+    const conn = p.conn;
+    const reply = (ok: boolean, text: string) => {
+      if (p.conn === conn) conn.send({ t: 'smithResult', requestId: msg.requestId, ok, text });
+    };
+    if (this.interactions.forgeProblem(p, msg.id, now) || this.keyboardSteps.has(p) ||
+      this.duels.opponentId(id) || this.relics.channeling(p) || p.profession.sequence)
+      return reply(false, '请在本村铁匠旁脱战站定，等待上一笔操作完成。');
+    if ('item' in msg && !canEquipClass(p.classId, msg.item)) return reply(false, '不能操作其他职业的武器。');
+    const result = prepareSmith(p.bag, p.pickaxe, msg);
+    if (typeof result === 'string') return reply(false, result);
+    p.bag = result.bag;
+    p.pickaxe = result.pickaxe;
+    this.commitInventory(p, () => {
+      if (p.publishedPickaxe !== result.pickaxe) {
+        p.publishedPickaxe = result.pickaxe;
+        p.conn.send({ t: 'mines', states: [], pickaxe: p.publishedPickaxe });
+      }
+      reply(true, result.text);
+    });
+  }
+
+  private enhanceError(p: Player, reason: EnhanceProblem, requestId: number): false {
+    p.conn.send({ t: 'enhanceError', reason, requestId });
     return false;
   }
 
   /** 铁匠强化：整笔在背包副本上结算，落库确认后才发结果；失败最多降 1 级，不破碎。 */
-  enhance(id: number, objectId: string, index: number, item: ItemId, target: number, now: number): boolean {
+  enhance(id: number, objectId: string, index: number, item: ItemId, target: number, now: number,
+    mode: 'gold' | 'ingot', requestId: number, gem?: GemId): boolean {
     const p = this.players.get(id);
-    if (!p) return false;
-    if (p.dead || p.disconnectedUntil !== null) return this.enhanceError(p, 'combat');
-    if (p.lootWrites) return this.enhanceError(p, 'busy');
+    if (!p || !this.acceptSmith(p, requestId)) return false;
+    const conn = p.conn;
+    const reject = (reason: EnhanceProblem) => this.enhanceError(p, reason, requestId);
+    if (mode !== 'gold' && mode !== 'ingot') return reject('invalid');
+    if (p.bag.slots[index]?.gem !== gem) return reject('item');
+    if (this.keyboardSteps.has(p) || this.duels.opponentId(id) || this.relics.channeling(p)) return reject('busy');
+    if (p.dead || p.disconnectedUntil !== null) return reject('combat');
+    if (p.lootWrites) return reject('busy');
     const problem = this.interactions.forgeProblem(p, objectId, now);
-    if (problem) return this.enhanceError(p, problem);
-    if (!canEquipClass(p.classId, item)) return this.enhanceError(p, 'item');
-    const result = prepareEnhance(p.bag, index, item, target, this.enhanceRandom);
-    if (typeof result === 'string') return this.enhanceError(p, result);
+    if (problem) return reject(problem);
+    if (!canEquipClass(p.classId, item)) return reject('item');
+    const result = prepareEnhance(p.bag, index, item, target, this.enhanceRandom, mode);
+    if (typeof result === 'string') return reject(result);
     p.bag = result.bag;
     this.growth.gold(p, 'enhance', -result.gold);
     this.cancelCast(p.id, now);
     this.relics.cancel(p);
     this.cancelReload(p);
-    this.commitInventory(p, () => p.conn.send({
-      t: 'enhanceResult', index, item, from: result.from, to: result.to,
+    this.commitInventory(p, () => p.conn === conn && conn.send({
+      t: 'enhanceResult', requestId, ...(result.ingots && { ingots: result.ingots }), index, item, from: result.from, to: result.to,
       success: result.success, downgraded: result.downgraded, gold: result.gold,
     }));
     return true;
@@ -1816,7 +1882,7 @@ export class World {
     this.tickTechnique(p, now);
     const s = p.profession;
     if (s.flow && !p.lootWrites && now >= s.flow.next) {
-      this.gainMana(p, maxMana(p.classId, p.level, p.attributes) * .05);
+      this.gainMana(p, maxMana(p.classId, p.level, effectivePoints(p)) * .05);
       s.flow.next += 1000;
       if (--s.flow.remaining <= 0) s.flow = undefined;
       this.sendMana(p);
@@ -1845,7 +1911,7 @@ export class World {
 
   private sendMana(p: Player): void {
     if (p.classId === 'archer' && !p.lootWrites) p.conn.send({ t: 'focusState', focus: p.focus });
-    if (p.classId === 'mage' && !p.lootWrites) p.conn.send({ t: 'manaState', mana: p.mana, maxMana: maxMana(p.classId, p.level, p.attributes) });
+    if (p.classId === 'mage' && !p.lootWrites) p.conn.send({ t: 'manaState', mana: p.mana, maxMana: maxMana(p.classId, p.level, effectivePoints(p)) });
   }
 
   cancelCast(id: number, now = this.clock, castId?: number): void {
@@ -1874,7 +1940,7 @@ export class World {
     let target: Character | undefined;
     const staffBonusRange = staffSpec(p.publishedEquipment)?.spellRange ?? 0;
     if (skill === 'manaFlow') {
-      if (p.mana >= maxMana(p.classId, p.level, p.attributes)) return reject('manaFull');
+      if (p.mana >= maxMana(p.classId, p.level, effectivePoints(p))) return reject('manaFull');
       p.profession.flow = { next: now + 1000, remaining: 5 };
       p.spellReadyAt = now + MAGE.globalCooldownMs;
       p.skillCooldowns[skill] = now + def.cooldownMs;
@@ -1969,7 +2035,7 @@ export class World {
   }
 
   private gainMana(p: Player, amount: number): void {
-    p.mana = Math.min(maxMana(p.classId, p.level, p.attributes), p.mana + amount);
+    p.mana = Math.min(maxMana(p.classId, p.level, effectivePoints(p)), p.mana + amount);
   }
 
   private tickMage(p: Player, now: number): void {
@@ -1981,7 +2047,7 @@ export class World {
     if (!p.lootWrites && now >= p.nextManaRegenAt) {
       p.nextManaRegenAt = now + 1000;
       const old = p.mana;
-      p.mana = Math.min(maxMana(p.classId, p.level, p.attributes), p.mana +
+      p.mana = Math.min(maxMana(p.classId, p.level, effectivePoints(p)), p.mana +
         (now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen);
       if (p.mana !== old) this.sendMana(p);
     }
@@ -2076,7 +2142,9 @@ export class World {
 
   private sendAttributes(p: Player, requestId?: number): void {
     p.conn.send({ t: 'attributeState', classId: p.classId, level: p.publishedLevel, allocation: { ...p.attributes },
-      ...attributeStats(p.classId, p.publishedLevel, p.attributes), ...(requestId !== undefined && { requestId }) });
+      ...(p.publishedGem && { weaponGem: p.publishedGem }),
+      ...attributeStats(p.classId, p.publishedLevel, p.attributes,
+        p.publishedGem ? gemAttributes(p.classId, p.attributes, p.publishedGem) : undefined), ...(requestId !== undefined && { requestId }) });
   }
 
   addAttributes(id: number, msg: AddAttributes, now = this.clock): void {
@@ -2098,7 +2166,7 @@ export class World {
       p.firearm.reloadUntil !== null) return reject('请先完成当前动作。');
     if (p.lootWrites || p.level !== p.publishedLevel || p.dragonClaims.size || this.military.ledger.busy(p.characterId))
       return reject('正在保存角色，请稍后再试。');
-    if (revision !== p.attributes.revision) {
+    if (revision !== p.attributes.revision || msg.expectedGem !== p.publishedGem) {
       this.sendAttributes(p);
       return reject('属性已变化，请重新核对。');
     }
@@ -2110,9 +2178,9 @@ export class World {
         // 只调整上限，不回填生命或法力。期间若换了连接，只发布状态，不回执旧请求。
         const oldMax = p.maxHp;
         p.attributes = conflict ?? next;
-        p.maxHp = playerMaxHp(p.level, p.classId, p.attributes);
+        p.maxHp = playerMaxHp(p.level, p.classId, effectivePoints(p));
         if (oldMax !== p.maxHp) this.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
-          maxHp: playerMaxHp(p.publishedLevel, p.classId, p.attributes) });
+          maxHp: playerMaxHp(p.publishedLevel, p.classId, effectivePoints(p)) });
         this.sendAttributes(p, !conflict && p.conn === conn ? requestId : undefined);
         if (conflict) reject('属性已变化，请重新核对。');
       });
@@ -2158,7 +2226,7 @@ export class World {
     const p = this.players.get(id);
     const def = ITEMS[item];
     if (!p || p.dead || p.lootWrites || !def.usable || now < p.nextPotionAt) return false;
-    if (def.manaRestore && (p.classId !== 'mage' || p.mana >= maxMana(p.classId, p.level, p.attributes))) return false;
+    if (def.manaRestore && (p.classId !== 'mage' || p.mana >= maxMana(p.classId, p.level, effectivePoints(p)))) return false;
     if ((def.heal || def.useEffect === 'rations') && p.hp >= p.maxHp) return false;
     if (item === 'bandage' && (p.path || p.pendingTarget || p.moving || now - p.lastCombatAt < REGEN_DELAY_MS)) return false;
     if (def.useEffect === 'rations' && now - p.lastCombatAt < REGEN_DELAY_MS) return false;
@@ -2179,7 +2247,7 @@ export class World {
     let healAmount = 0;
     if (def.manaRestore) {
       const restored = Math.round(def.manaRestore * (1 + p.stats.mage.manaPotionBonus));
-      p.mana = Math.min(maxMana(p.classId, p.level, p.attributes), p.mana + restored); this.stats.manaPotionsUsed++;
+      p.mana = Math.min(maxMana(p.classId, p.level, effectivePoints(p)), p.mana + restored); this.stats.manaPotionsUsed++;
     } else if (def.heal) {
       const amount = Math.min(def.heal, p.maxHp - p.hp);
       p.hp += amount;
@@ -2220,7 +2288,7 @@ export class World {
     }
     const mainBefore = p.equipment.mainHand;
     if (p.dead || p.lootWrites || !canEquip(p.classId, p.publishedLevel, item, p.military?.rank) ||
-      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance)) {
+      !equipFromBag(p.bag, p.equipment, p.equipmentAffixes, item, index, p.equipmentEnhance, p.socket)) {
       if (requestId !== undefined) p.conn.send({ t: 'equipError', requestId,
         reason: p.dead ? 'dead' : p.lootWrites ? 'busy' : 'unavailable' });
       return false;
@@ -2239,7 +2307,7 @@ export class World {
     const p = this.players.get(id);
     const mainBefore = p?.equipment.mainHand;
     if (!p || p.dead || p.lootWrites ||
-      !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance)) return false;
+      !unequipToBag(p.bag, p.equipment, p.equipmentAffixes, slot, expected, p.equipmentEnhance, p.socket)) return false;
     this.cancelCast(p.id);
     this.cancelReload(p);
     if (p.equipment.mainHand !== mainBefore) this.mainHandChanged(p);
@@ -2262,7 +2330,7 @@ export class World {
     sortBag(p.bag);
     if (before.length === p.bag.slots.length && p.bag.slots.every((slot, i) =>
       before[i]?.item === slot?.item && before[i]?.count === slot?.count &&
-      (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) && sameAffixes(before[i]?.affixes, slot?.affixes))) {
+      before[i]?.gem === slot?.gem && (before[i]?.enhance ?? 0) === (slot?.enhance ?? 0) && sameAffixes(before[i]?.affixes, slot?.affixes))) {
       this.sendInventory(p);
     } else this.commitInventory(p);
   }
@@ -2305,6 +2373,7 @@ export class World {
     p.bag = bag;
     const stack: LootStack = { ownerId: p.characterId, item: request.item, count: request.count,
       ...(discarded?.affixes?.length ? { affixes: [...discarded.affixes] } : {}),
+      ...(discarded?.gem && { gem: discarded.gem }),
       ...(discarded?.enhance ? { enhance: discarded.enhance } : {}),
       ...point, exclusiveMs: 0, lifetimeMs: DROP_LIFETIME_MS };
     this.transferLoot(p, { kind: 'discard', stacks: [stack] }, now, (transferId, settledAt) => {
@@ -2340,6 +2409,8 @@ export class World {
       (stack.enhance ?? 0) !== expectedEnhance)) return false;
     if (stack && expectedEnhance !== 0 && (stack.enhance ?? 0) !== expectedEnhance) return false;
     if (!takeFromBag(p.bag, item, count, index)) return false;
+    // 装备一次只卖一件，空出的原格保证容得下退回的宝石。
+    if (stack?.gem) putInBag(p.bag, stack.gem, 1);
     p.bag.gold += ITEMS[item].sellPrice! * count;
     this.growth.gold(p, 'shop', ITEMS[item].sellPrice! * count);
     this.stats.sold += count;
@@ -2494,7 +2565,7 @@ export class World {
     this.addDrop({
       kind: 'drop', id: this.nextId++, x, z, item, count,
       ...(affixes?.length ? { affixes: [...affixes] } : {}),
-      ...(enhance ? { enhance } : {}),
+      ...(enhance ? { enhance } : {}), ...(stack.gem && { gem: stack.gem }),
       pickableAt: settledAt + DROP_PICKUP_DELAY_MS,
       expireAt: expiresAt,
       persistent: { key, ownerId, publicAt, reserved: false, ownerOnly: publicAt >= expiresAt },
@@ -3363,7 +3434,7 @@ export class World {
       (p.battleFuryUntil > now ? BATTLE_FURY_INTERVAL_MULTIPLIER : 1) *
       (dragonBlood ? (pvpTarget ? 0.95 : SET_DRAGON_BLOOD_INTERVAL_MULTIPLIER) : 1);
     if (target.kind === 'monster') {
-      const accuracy = attributeAccuracy(p.classId, p.attributes);
+      const accuracy = attributeAccuracy(p.classId, effectivePoints(p));
       const chance = monsterHitPercent(accuracy, target.level,
         target.monsterKind === 'ancientDragon' ? 'dragon' : target.elite ? 'elite' : 'regular');
       // 出手消耗时间和弹药。重击、破甲及命中收益留到真正命中时才结算。
@@ -3931,7 +4002,7 @@ export class World {
   private respawn(p: Player, now: number): void {
     this.military.respawn(p, now);
     p.focus = 100;
-    p.mana = maxMana(p.classId, p.level, p.attributes); this.sendMana(p);
+    p.mana = maxMana(p.classId, p.level, effectivePoints(p)); this.sendMana(p);
     this.removeFromView(p, true);
     const pos = this.randomSpawn(p.faction);
     p.x = pos.x;
@@ -4176,7 +4247,7 @@ export class World {
     p.level = levelForXp(p.xp);
     if (p.level !== oldLevel) {
       const oldMax = p.maxHp;
-      p.maxHp = playerMaxHp(p.level, p.classId, p.attributes);
+      p.maxHp = playerMaxHp(p.level, p.classId, effectivePoints(p));
       p.stats = combatStats(p.publishedEquipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level);
       if (!p.dead) p.hp = Math.min(p.maxHp, p.hp + p.maxHp - oldMax);
       const activeSlots = new Set(p.quests.active.map((entry) => entry.slot));
@@ -4314,6 +4385,13 @@ export class World {
       if (killer) this.growth.produced(killer, m.elite ? 'elite' : 'monster', item, count);
       this.spawnDrop(item, count, x, z, now, undefined, false, eligibleIds, reservedFor);
     }
+    if (m.trialId === undefined && m.monsterKind !== 'ancientDragon') {
+      const rune = rollWildRune(!!m.elite, this.runeRandom);
+      if (rune) {
+        const point = this.scatterPoint(m, angle + Math.PI * .75, this.runeRandom);
+        this.spawnDrop(rune, 1, point.x, point.z, now, undefined, false, eligibleIds, reservedFor);
+      }
+    }
     // 法师武器只判定一次；没有在线法师贡献时完全不读随机数，普通掉落序列不受影响。
     let mage: Player | undefined;
     let mageDamage = -1;
@@ -4415,6 +4493,15 @@ export class World {
       p.lootWrites--;
       if (p.lootWrites > 0) return;
       p.lootPendingSince = undefined;
+      if (p.publishedGem !== p.socket.gem) {
+        p.publishedGem = p.socket.gem;
+        p.maxHp = playerMaxHp(p.level, p.classId, effectivePoints(p));
+        p.hp = Math.min(p.hp, p.maxHp);
+        p.mana = Math.min(p.mana, maxMana(p.classId, p.level, effectivePoints(p)));
+        this.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
+          maxHp: playerMaxHp(p.publishedLevel, p.classId, effectivePoints(p)) });
+        this.sendAttributes(p);
+      }
       this.sendInventory(p);
       if (p.awaitingWarehouse) {
         p.awaitingWarehouse = undefined;
@@ -4476,7 +4563,8 @@ export class World {
     if (drop.partyEligibleIds && !drop.partyEligibleIds.includes(p.characterId) && now < (drop.partyPublicAt ?? 0)) return false;
     const dx = drop.x - p.x, dz = drop.z - p.z;
     if (dx * dx + dz * dz > radius * radius) return false;
-    if (bagRoom(p.bag, drop.item, drop.enhance ?? 0) <= 0) return false;
+    const rune = ITEMS[drop.item].runeDrop;
+    if (rune ? !addRune(p.runes, rune) : bagRoom(p.bag, drop.item, drop.enhance ?? 0) <= 0) return false;
     return this.pathfinder.lineOfSight(p.x, p.z, drop.x, drop.z);
   }
 
@@ -4495,6 +4583,18 @@ export class World {
     for (const drop of near) {
       if (!this.canPickUp(p, drop, radius, now)) continue;
       if (planned && this.nearestPickers.get(drop.id) !== p) continue;
+      const rune = ITEMS[drop.item].runeDrop;
+      if (rune) {
+        const pouch = addRune(p.runes, rune);
+        if (!pouch) continue;
+        p.runes = pouch;
+        this.consumeDrop(drop, 1);
+        this.stats.pickedUp++;
+        changed = true;
+        if (this.creditWeekly(p, 'collect')) weeklyChanged = true;
+        this.scavengerPickup(p, now);
+        continue;
+      }
       const room = bagRoom(p.bag, drop.item, drop.enhance ?? 0);
       if (drop.persistent) {
         this.pickUpPersistent(p, drop, Math.min(room, drop.count), now);
@@ -4502,7 +4602,7 @@ export class World {
         if (drop.item !== 'gold' && this.creditWeekly(p, 'collect')) this.sendQuests(p);
         return;
       }
-      this.consumeDrop(drop, putInBag(p.bag, drop.item, drop.count, drop.affixes, drop.enhance ?? 0));
+      this.consumeDrop(drop, putInBag(p.bag, drop.item, drop.count, drop.affixes, drop.enhance ?? 0, drop.gem));
       this.stats.pickedUp++;
       changed = true;
       if (drop.item !== 'gold' && this.creditWeekly(p, 'collect')) weeklyChanged = true;
@@ -4529,7 +4629,7 @@ export class World {
   private pickUpPersistent(p: Player, drop: Drop, count: number, now: number): void {
     const persistent = drop.persistent!;
     persistent.reserved = true;
-    putInBag(p.bag, drop.item, count, drop.affixes, drop.enhance ?? 0);
+    putInBag(p.bag, drop.item, count, drop.affixes, drop.enhance ?? 0, drop.gem);
     this.transferLoot(p, { kind: 'pickup', key: persistent.key, before: drop.count, count }, now, () => {
       persistent.reserved = false;
       this.stats.pickedUp++;
@@ -4570,6 +4670,7 @@ export class World {
     if (p.lootWrites > 0) return;
     const equip = this.equipRequests.get(p.conn);
     p.conn.send({ t: 'inv', gold: p.bag.gold, slots: cloneSlots(p.bag.slots), equipment: { ...p.equipment },
+      ...(p.socket.gem && { weaponGem: p.socket.gem }),
       ...(equip?.confirmed !== undefined ? { equipRequestId: equip.confirmed } : {}),
       ...(Object.keys(p.equipmentAffixes).length ? { equipmentAffixes: { ...p.equipmentAffixes } } : {}),
       ...(Object.keys(p.equipmentEnhance).length ? { equipmentEnhance: { ...p.equipmentEnhance } } : {}),
@@ -4936,7 +5037,7 @@ function stateOf(e: Character): EntityState {
 
 function publishedHp(e: Character): number {
   if (e.kind !== 'player' || e.level === e.publishedLevel || e.dead) return e.hp;
-  return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, e.attributes)));
+  return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, effectivePoints(e))));
 }
 
 function snapshot(e: Character): SnapEntity {
@@ -4956,6 +5057,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
       : viewer && e.partyEligibleIds?.includes(viewer.characterId) ? 'eligible' : undefined;
     return { id: e.id, kind: 'drop', x: e.x, z: e.z, item: e.item, count: e.count,
       ...(e.affixes?.length ? { affixes: [...e.affixes] } : {}),
+      ...(e.gem && { gem: e.gem }),
       ...(e.enhance ? { enhance: e.enhance } : {}),
       ...(e.persistent && !e.persistent.ownerOnly ? { publicAt: e.persistent.publicAt } : {}),
       ...(e.partyPublicAt !== undefined ? { partyPublicAt: e.partyPublicAt } : {}),
@@ -4971,7 +5073,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
     z: round2(e.z),
     state: stateOf(e),
     hp: publishedHp(e),
-    maxHp: e.kind === 'player' && e.level !== e.publishedLevel ? playerMaxHp(e.publishedLevel, e.classId, e.attributes) : e.maxHp,
+    maxHp: e.kind === 'player' && e.level !== e.publishedLevel ? playerMaxHp(e.publishedLevel, e.classId, effectivePoints(e)) : e.maxHp,
     level: e.kind === 'player' ? e.publishedLevel : e.level,
   };
   if (e.motion) out.motion = e.motion;
@@ -4986,6 +5088,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
     if (e.firearm.reloadUntil !== null) out.reloadUntil = e.firearm.reloadUntil;
     if (e.targetId) out.combatTargetId = e.targetId;
     if (e.combatStanceUntil !== undefined && carriesTwoHandedAxe(e)) out.combatStance = true;
+    if (e.mining) out.mining = { ...e.mining };
     if (e.restAt) out.restAt = { ...e.restAt };
     if (Object.keys(e.publishedEquipment).length) out.equipment = { ...e.publishedEquipment };
     if (Object.keys(e.publishedEnhance).length) out.equipmentEnhance = { ...e.publishedEnhance };

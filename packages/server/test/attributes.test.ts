@@ -24,6 +24,27 @@ function setup(role: CharacterClass = 'mage', level = 30, persistence?: WorldPer
 }
 
 describe('永久加点', () => {
+  it('换装回执与加点交错时拒绝旧宝石预览，重新核对后可按永久上限分配', () => {
+    const { world, id, messages, p } = setup('archer', 15);
+    p.attributes = { ...EMPTY_ALLOCATION, dexterity: 11, revision: 1 };
+    p.bag.slots[0] = { item: 'bow_1', count: 1, gem: 'gem_green_1' };
+    expect(world.equip(id, 'bow_1', 0, 1)).toBe(true);
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'attributeState', weaponGem: 'gem_green_1',
+      remaining: 3, accuracy: 162 }));
+    world.addAttributes(id, request(0, 1, 0, 1, 1), now);
+    world.addAttributes(id, { ...request(0, 1, 0, 2, 1), expectedGem: 'gem_red_1' }, now);
+    expect(messages.filter(m => m.t === 'attributeError').map(m => m.requestId)).toEqual([1, 2]);
+    expect(p.attributes).toMatchObject({ dexterity: 11, revision: 1 });
+    world.addAttributes(id, { ...request(0, 1, 0, 3, 1), expectedGem: 'gem_green_1' }, now);
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'attributeState', requestId: 3, remaining: 2,
+      accuracy: 162, weaponGem: 'gem_green_1' }));
+    expect(p.attributes).toMatchObject({ dexterity: 12, revision: 2 });
+    expect(world.unequip(id)).toBe(true);
+    world.addAttributes(id, { ...request(1, 0, 0, 4, 2), expectedGem: 'gem_green_1' }, now);
+    expect(messages.at(-1)).toMatchObject({ t: 'attributeError', requestId: 4 });
+    expect(p.attributes).toMatchObject({ strength: 0, revision: 2 });
+  });
+
   it('存档确认前不生效，确认后只更新上限与本人属性，不伪造升级或回血回蓝', () => {
     const pending: Parameters<WorldPersistence['transfer']>[] = [];
     const { world, p, id, messages } = setup('mage', 10, { save() {}, transfer: (...args) => pending.push(args) });

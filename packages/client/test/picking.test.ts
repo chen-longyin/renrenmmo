@@ -27,16 +27,17 @@ describe('掉落名称点选', () => {
     const camera = new OrthographicCamera(-10, 10, 10, -10, .1, 100);
     camera.position.z = 10;
     const move = vi.fn(), tooltip = vi.fn();
+    const info = { id:7, kind:'drop', item:'blade_1', count:1, gem:'gem_red_1', enhance:2 };
     const remotes = new Map([[1, { view: { root: { position: new Vector3() }, height: 1 } }]]);
     Object.assign(game, {
       selfView: {}, selfDead: false, onMoveInput: move, hud: { showDropTooltip: tooltip }, remotes,
       renderer: { domElement: { clientWidth: 200, clientHeight: 200, getBoundingClientRect: () => ({ left: 20, top: 40 }) } },
       rig: { camera }, projected: new Vector3(), merchants: [], warehouses: [],
       relics: { crates: new Map() }, interactions: { targets: [] },
-      drops: new Map([[7, { ...label(1), x: 6, z: 1, height: 2, item: 'cloth_legs_1', count: 1 }]]),
+      drops: new Map([[7, { ...label(1), x: 6, z: 1, height: 2, item: 'blade_1', count: 1, info }]]),
     });
     game['onHover']({ px: 100, py: 100, clientX: 120, clientY: 140 });
-    expect(tooltip).toHaveBeenCalledWith(7, 'cloth_legs_1', 1, 120, 140);
+    expect(tooltip).toHaveBeenCalledWith(7, 'blade_1', 1, 120, 140, info);
     expect(game['onAttackPick'](100, 100)).toBe(false);
     expect(move).toHaveBeenCalledWith(6, 1);
     expect(game['pickAt'](100, 83, true)).toBe(1);
@@ -44,6 +45,11 @@ describe('掉落名称点选', () => {
     expect(game['pickAt'](100, 83)).toBe(0);
     expect(game['onPick'](100, 83, 'touch')).toBe(true);
     expect(move).toHaveBeenCalledTimes(2);
+    const mine = label(1, 120);
+    Object.assign(game['interactions'], {mineLabels:new Map([[-103, mine]])});
+    expect(game['pickAt'](153, 91, true)).toBe(-103);
+    mine.labelElement.style.visibility = 'hidden';
+    expect(game['pickAt'](153, 91, true)).toBe(7);
     expect(game['pickAt'](100, 78, true)).toBe(0);
   });
 });

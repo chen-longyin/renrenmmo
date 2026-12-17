@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { BagPanel } from '../src/bag';
 import { itemNote } from '../src/ui';
-import { buildItemTooltip, equipmentPreview, equipmentSlotTooltipRequest } from '../src/itemTooltip';
+import { ItemTooltip, buildItemTooltip, equipmentPreview, equipmentSlotTooltipRequest } from '../src/itemTooltip';
 
 describe('物品属性提示数据', () => {
   it('拾荒者通用装备按当前职业计算减伤，跨职业物品不显示试穿属性', () => {
@@ -13,6 +14,26 @@ describe('物品属性提示数据', () => {
       .toMatchObject({ status: '当前职业不可穿戴', comparisons: [] });
     const mage = buildItemTooltip({ item: 'scavenger_chest' }, {}, 25, {}, {}, 'mage');
     expect(mage.comparisons.find(row => row.label === '减伤')?.after).toBe('13%');
+  });
+
+  it('背包刷新保留已装备宝石，空孔或另一颗宝石的同款武器可对比', () => {
+    const tooltip: ItemTooltip = Object.create(ItemTooltip.prototype);
+    const panel: BagPanel = Object.create(BagPanel.prototype);
+    Object.assign(panel, { tooltip, gear: {}, element: { hidden: true }, discardDialog: { inventory() {} } });
+    const gear = { mainHand: 'blade_1' } as const;
+    const inventory = { gold: 0, slots: [] };
+    panel.setInventory(inventory, gear, undefined, {}, {}, {}, 'gem_red_3');
+    const gem = tooltip['gem'];
+    expect(gem).toBe('gem_red_3');
+    const current = equipmentSlotTooltipRequest('mainHand', gear, undefined, {}, [], {}, 0, gem)!;
+    expect(buildItemTooltip(current, gear).stats).toContainEqual({ label: '宝石孔', value: '红宝石Ⅲ' });
+    const compare = (candidate?: typeof gem) => buildItemTooltip(
+      { item: gear.mainHand, gem: candidate }, gear, 30, {}, {}, 'adventurer', undefined, gem);
+    expect(compare('gem_red_3').status).toBe('已装备同款');
+    expect(compare('gem_green_2').status).toContain('红宝石Ⅲ → 绿宝石Ⅱ');
+    expect(compare().status).toContain('红宝石Ⅲ → 空');
+    panel.setInventory(inventory, gear);
+    expect(tooltip['gem']).toBeUndefined();
   });
 
   it('同款强化和符文都一致时只查看详情，任一不同则按实际格子试穿', () => {
@@ -115,6 +136,7 @@ describe('物品属性提示数据', () => {
   it('武器同时比较攻击力和攻击间隔，慢武器的间隔差值标为下降', () => {
     const model = buildItemTooltip({ item: 'hammer_2' }, { mainHand: 'blade_1' }, 10);
     expect(model.stats).toEqual([
+      { label: '宝石孔', value: '空' },
       { label: '职业', value: '战士' },
       { label: '攻击力', value: '+21' },
       { label: '攻击间隔', value: '1.1 秒' },

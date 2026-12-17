@@ -53,6 +53,22 @@ describe('主动丢弃', () => {
     expect(player.bag.slots[0]?.count).toBe(3);
   });
 
+  it('同款同等级武器换位后拒绝旧丢弃，确认新宝石后随武器落地', () => {
+    const { world, id, player, messages } = setup();
+    const blade = { item: 'blade_1', count: 1, enhance: 3 } as const;
+    player.bag.slots = [{ ...blade, gem: 'gem_green_3' }];
+    const discard = (seq: number): DiscardRequest => ({ ...request(seq), item: blade.item,
+      count: 1, expectedCount: 1, expectedEnhance: 3 });
+    expect(world.discard(id, discard(1), 20000)).toBe(false);
+    expect(world.discard(id, { ...discard(2), expectedGem: 'gem_red_3' }, 20000)).toBe(false);
+    expect(messages.at(-1)).toMatchObject({ t: 'discardError', reason: 'changed' });
+    expect(player.bag.slots[0]?.gem).toBe('gem_green_3');
+    expect(world.dropCount).toBe(0);
+    expect(world.discard(id, { ...discard(3), expectedGem: 'gem_green_3' }, 20000)).toBe(true);
+    expect(drops(messages)).toMatchObject([{ ...blade, gem: 'gem_green_3' }]);
+    expect(player.bag.slots[0]).toBeNull();
+  });
+
   it('原格变化不从另一格补扣；没有可达落点时完整保留背包', () => {
     const { world, id, player, messages } = setup();
     player.bag.slots.push({ item: 'potion', count: 3 });

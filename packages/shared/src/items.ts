@@ -3,8 +3,8 @@ import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOL
   CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, ENHANCE_EARLY_MAX, ENHANCE_MAX, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
   PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_INTERVAL_MS, POTION_HEAL, REGEN_PER_SECOND, SET_SPELL_POWER_CAP, STAFF_RANGE,
   STAFF_STILL_MS } from './constants';
-import { AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
-import type { Affix } from './affixes';
+import { RUNE_KIND_NAMES, AFFIX_KINDS, AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
+import type { Affix, AffixKind } from './affixes';
 import { ARMOR_SERIES, CLASS_SERIES, SET_PIECE_SLOTS, WARRIOR_SERIES_IDS, setStatBonuses, setEffects, hasSetEffect, EQUIPMENT_SETS, MILITARY_SET_IDS } from './sets';
 import { MILITARY_RANKS } from './militaryRanks';
 import type { SetId, ArmorSeriesId } from './sets';
@@ -32,7 +32,14 @@ export const DRAGON_LEGENDARIES = ['dragon_blade', 'dragon_axe', 'dragon_hammer'
 export type DragonLegendary = typeof DRAGON_LEGENDARIES[number];
 /** 军装和拾荒者使用独立的套装编号，旧职业散件的编号不变。 */
 export type SetItemId = `${SetId}_${ArmorSlot}`;
+export const GEM_COLORS = ['red', 'green', 'blue'] as const;
+export type GemId = `gem_${typeof GEM_COLORS[number]}_${1 | 2 | 3}`;
+export interface WeaponSocket { gem?: GemId }
+export const GEM_NAMES = { red: '红宝石', green: '绿宝石', blue: '蓝宝石' };
+export const GEM_STATS = { red: '力量', green: '敏捷', blue: '智慧' };
+export type RuneDrop = `rune_${AffixKind}_${1 | 2}`;
 export type ItemId =
+  | 'iron_ore' | 'forge_ingot' | 'raw_gem' | GemId | RuneDrop
   | DragonLegendary
   | `${'bow' | 'knight_blade' | 'knight_hammer'}_${1 | 2 | 3 | 4 | 5 | 6 | 7}`
   | 'shield_15' | 'shield_20' | 'dawn_blade' | 'dawn_bow' | 'dawn_staff' | 'mail_chest_4'
@@ -104,6 +111,9 @@ export interface ItemDef {
   /** 实际穿戴门槛。持有、交易、强化和预览不受等级限制。 */
   readonly requiredLevel?: number;
   readonly stackSize: number;
+  readonly mining?: true;
+  /** 只用于地面显示和分配，拾取直接进入符文袋。 */
+  readonly runeDrop?: Affix;
   readonly maxCount: number;
   readonly usable: boolean;
   readonly slot?: EquipSlot;
@@ -163,6 +173,21 @@ function defineItems(): Record<ItemId, ItemDef> {
       ...extra,
     };
   };
+  const mineral = { mining: true, stackSize: 99 } as const;
+  add('iron_ore', '铁矿石', { ...mineral, description: '野外采矿获得。每 3 个可在本村铁匠处冶炼为 1 个锻铁锭。' });
+  add('forge_ingot', '锻铁锭', { ...mineral, quality: 'fine', description: '用于主手武器保成强化和升级矿镐。' });
+  add('raw_gem', '宝石原石', { ...mineral, quality: 'rare', description: '采矿时偶尔获得，可在本村铁匠处切割。' });
+  for (const color of GEM_COLORS) for (const tier of [1, 2, 3] as const) {
+    add(`gem_${color}_${tier}`, GEM_NAMES[color] + ['','Ⅰ','Ⅱ','Ⅲ'][tier], {
+      ...mineral, quality: tier === 3 ? 'rare' : 'fine', tier,
+      description: `镶嵌到${color === 'blue' ? '法师' : '主手'}武器，${GEM_STATS[color]} +${tier}。可在本村铁匠处免费拆卸。`,
+    });
+  }
+  for (const kind of AFFIX_KINDS) for (const tier of [1, 2] as const) {
+    const name = RUNE_KIND_NAMES[kind];
+    add(`rune_${kind}_${tier}`, name + '符文' + (tier === 1 ? 'Ⅰ' : 'Ⅱ'),
+      { runeDrop: { kind, tier }, quality: tier === 1 ? 'fine' : 'rare', discardable: false });
+  }
   add('gold', '金币', { maxCount: 999_999_999 });
   add('potion', '治疗药水', { heal: POTION_HEAL, buyPrice: 15, sellPrice: 5 });
   add('battle_sigil', '战技徽记', {
@@ -514,14 +539,22 @@ function defineItems(): Record<ItemId, ItemDef> {
 }
 
 export const ITEMS: Readonly<Record<ItemId, ItemDef>> = defineItems();
+export function isGem(id: unknown): id is GemId {
+  return typeof id === 'string' && /^gem_(red|green|blue)_[123]$/.test(id);
+}
+export function weaponGem(item: ItemId | undefined, gem: unknown): GemId | undefined {
+  if (!item || !ITEMS[item]?.weapon || !isGem(gem)) return;
+  if (gem.startsWith('gem_blue') && ITEMS[item].classOnly !== 'mage') return;
+  return gem;
+}
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 /** 装备不再进随机杂物池，改由 equipmentDrop 按怪物等级分档掉落。 */
 export const FIELD_LOOT = ITEM_IDS.filter(
-  (id) => id !== 'gold' && id !== 'sword' && id !== 'potion' && id !== 'battle_sigil' &&
+  (id) => !ITEMS[id].mining && !ITEMS[id].runeDrop && id !== 'gold' && id !== 'sword' && id !== 'potion' && id !== 'battle_sigil' &&
     !id.startsWith('pistol_') && !ITEMS[id].craftLevel && !ITEMS[id].slot &&
     !['rations', 'refined_iron', 'mana_potion'].includes(id) && ITEMS[id].quality === 'common',
 );
-export const TREASURE_LOOT = ITEM_IDS.filter((id) => id !== 'battle_sigil' &&
+export const TREASURE_LOOT = ITEM_IDS.filter((id) => !ITEMS[id].mining && !ITEMS[id].runeDrop && id !== 'battle_sigil' &&
   !ITEMS[id].craftLevel && !ITEMS[id].slot && !['mana_potion', 'greater_mana_potion', 'concentrated_potion', 'treasure_scroll', 'fire_resist_potion',
     'guard_bone', 'rift_crystal', 'dragon_ember', 'military_steel'].includes(id) && (ITEMS[id].quality === 'fine' || ITEMS[id].quality === 'rare'));
 

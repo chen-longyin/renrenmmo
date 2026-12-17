@@ -5,7 +5,7 @@ import { Net } from '../src/net';
 afterEach(() => vi.unstubAllGlobals());
 
 it('协议升级拒绝旧欢迎包，不需要改变地图布局版本', () => {
-  expect(GAME_PROTOCOL_VERSION).toBe(45);
+  expect(GAME_PROTOCOL_VERSION).toBe(46);
   class Socket {
     static OPEN = 1;
     static current: Socket;

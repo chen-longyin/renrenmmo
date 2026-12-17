@@ -15,6 +15,22 @@ it('数量确认锁定真实格子，其他格变化保留输入，原格变化�
   expect(flow.update({ ...bag, slots: [{ item: 'potion', count: 4 }] })).toBe(false);
 });
 
+it('同款武器的宝石一旦变化，旧确认失效，重新选择后随请求提交宝石', () => {
+  const flow = new DiscardFlow(session);
+  const weapon = { item: 'blade_1', count: 1, enhance: 4 } as const;
+  const plain: Bag = { gold: 0, slots: [weapon] };
+  const red: Bag = { gold: 0, slots: [{ ...weapon, gem: 'gem_red_3' }] };
+  const green: Bag = { gold: 0, slots: [{ ...weapon, gem: 'gem_green_3' }] };
+  flow.select(plain, 0);
+  expect(flow.update(red)).toBe(false);
+  expect(flow.submit(red, 1)).toBeNull();
+  flow.select(red, 0);
+  expect(flow.submit(green, 1)).toBeNull();
+  expect(flow.update(plain)).toBe(false);
+  flow.select(green, 0);
+  expect(flow.submit(green, 1)).toMatchObject({ index: 0, expectedEnhance: 4, expectedGem: 'gem_green_3' });
+});
+
 it('提交前不扣背包；等待期间不能再次提交，普通背包更新不解除等待', () => {
   const flow = new DiscardFlow(session);
   flow.select(bag, 0);

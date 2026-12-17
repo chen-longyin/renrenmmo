@@ -6,7 +6,7 @@ import type { VillageAssets } from '@mmo/shared';
 import { writeRelicChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import { randomUUID } from 'node:crypto';
-import { bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
+import { weaponGem, sumAttributes, gemAttributes, EMPTY_ALLOCATION, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
 import type { AffixMap, Appearance, CharacterProfile, BagSlots, EnhanceMap, Equipment, ExpeditionProgress, Inventory, ItemId, Point, QuestState, RunePouch } from '@mmo/shared';
 import { ChestConflictError, storedAttributes, writeLootTransfer } from './pvpLoot';
 import type { LootTransfer } from './pvpLoot';
@@ -31,6 +31,8 @@ export interface CharacterState {
   equipmentAffixes?: AffixMap;
   /** 装备位的强化等级，与 equipment 平行保存。 */
   equipmentEnhance?: EnhanceMap;
+  weaponGem?: import('@mmo/shared').GemId;
+  pickaxe?: import('@mmo/shared').Pickaxe;
   /** 符文袋；和背包一样随物品事务一起落库。 */
   runes?: RunePouch;
   expedition?: ExpeditionProgress;
@@ -41,6 +43,7 @@ export type Vitals = Pick<CharacterState, 'x' | 'z' | 'hp' | 'mana' | 'focus'>;
 
 /** 从库里读出来的存档。hp 为 null 表示这个角色还没存过血量。 */
 export interface SavedCharacter {
+  mines?: import('@mmo/shared').ChestState[];
   attributes?: AttributeAllocation;
   mana?: number;
   focus?: number;
@@ -54,6 +57,8 @@ export interface SavedCharacter {
   equipment?: Equipment;
   equipmentAffixes?: AffixMap;
   equipmentEnhance?: EnhanceMap;
+  weaponGem?: import('@mmo/shared').GemId;
+  pickaxe?: import('@mmo/shared').Pickaxe;
   runes?: RunePouch;
   profile?: CharacterProfile;
   reshapeVersion?: string;
@@ -270,7 +275,7 @@ export class CharacterStore {
     let waitedForSave = false;
     for (;;) {
       const flushCount = this.flushCount;
-      const res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, strength_points, dexterity_points, intelligence_points, attribute_revision FROM characters WHERE id = $1', [characterId]);
+      const res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, strength_points, dexterity_points, intelligence_points, attribute_revision, weapon_gem, pickaxe FROM characters WHERE id = $1', [characterId]);
       const row = res.rows.at(0);
       const storedAppearance = readAppearance(row?.appearance);
       const pendingAppearance = this.appearances.get(characterId) ?? this.flushingAppearances.get(characterId);
@@ -284,6 +289,14 @@ export class CharacterStore {
       const moving = this.vitals.get(characterId) ?? (!pending ? this.flushingVitals.get(characterId) : undefined);
       const parcel = Array.isArray(row?.profession_parcel) && row.profession_parcel.length > 0
         ? { items: row.profession_parcel, version: String(row.row_version) } : undefined;
+      // 冷却必须与背包取自同一笔已确认的采集。离线立刻重进时先等上一轮采集写完。
+      const last = this.latestLootSave.get(characterId)?.transfer;
+      if (last?.kind === 'chest' && last.worldKey.startsWith('mine:') && entry?.canClaimParcel()) {
+        if (waitedForSave) throw new Error('采矿结算尚未完成');
+        await entry.flush();
+        waitedForSave = true;
+        continue;
+      }
       if (parcel && row?.profession_pending !== true && (pending || moving || pendingAppearance) && entry?.canClaimParcel()) {
         // 下线存档可能仍在排队或写入。先完成它，再重读行版本，否则旧行囊会覆盖补领结果。
         // 批量写入会隔离坏行并安排重试。若本角色仍未写完，保留待领记录，避免循环重试。
@@ -310,6 +323,8 @@ export class CharacterStore {
       const equipment = readEquipment(row.equipment, row.weapon);
       const equipmentAffixes = readAffixMap(row.equipment_affixes, equipment);
       const equipmentEnhance = readEnhanceMap(row.equipment_enhance, equipment);
+      const gem = weaponGem(equipment.mainHand, row.weapon_gem);
+      const points = attributes ?? EMPTY_ALLOCATION;
       const xp = sanitizeXp(row.xp);
       const warehouseSize = Number.isSafeInteger(row.warehouse_size)
         ? Math.max(WAREHOUSE_BASE_SIZE, Math.min(WAREHOUSE_MAX_SIZE, Number(row.warehouse_size)))
@@ -321,7 +336,7 @@ export class CharacterStore {
         ...(parcel && { parcel }),
         ...(classId === 'archer' && {focus:readFocus(moving?.focus ?? row.focus)}),
         ...(attributes && { attributes }),
-        mana: readMana(moving?.mana ?? row.mana, classId, levelForXp(xp), attributes),
+        mana: readMana(moving?.mana ?? row.mana, classId, levelForXp(xp), sumAttributes(points, gemAttributes(classId, points, gem))),
         hp: moving?.hp ?? (typeof row.hp === 'number' ? row.hp : null),
         // 库里存的是 JSON，这里只留下认识的物品和合法的数量。
         items: bagTotals(bag),
@@ -332,6 +347,8 @@ export class CharacterStore {
         ...(!legacy ? { slots: bag.slots } : {}),
         ...(row.equipment ? { equipment } : {}),
         ...(Object.keys(equipmentAffixes).length ? { equipmentAffixes } : {}),
+        ...(gem && { weaponGem: gem }),
+        ...(row.pickaxe === 'steel' && { pickaxe: 'steel' as const }),
         ...(Object.keys(equipmentEnhance).length ? { equipmentEnhance } : {}),
         ...(Object.keys(readRunePouch(row.runes)).length ? { runes: readRunePouch(row.runes) } : {}),
         ...(profile ? { profile, expedition: readExpedition(row.expedition) } : {}),
@@ -541,13 +558,13 @@ export class CharacterStore {
       `UPDATE characters AS c
        SET x = v.x, z = v.z, hp = v.hp, items = v.items::jsonb, weapon = v.weapon,
            expedition = v.expedition::jsonb, bag_slots = v.bag::jsonb, equipment = v.gear::jsonb,
-           equipment_affixes = v.affixes::jsonb, equipment_enhance = v.enhance::jsonb,
+           equipment_affixes = v.affixes::jsonb, equipment_enhance = v.enhance::jsonb, weapon_gem = v.gem,
            mana = v.mana, focus = v.focus, runes = v.runes::jsonb,
            xp = v.xp, quests = v.quests::jsonb, updated_at = now()
-       FROM unnest($1::int[], $2::real[], $3::real[], $4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::int[], $11::text[], $12::text[], $13::float8[], $14::text[], $15::text[], $16::int[])
-         AS v(id, x, z, hp, items, weapon, expedition, bag, gear, xp, quests, affixes, mana, runes, enhance, focus)
+       FROM unnest($1::int[], $2::real[], $3::real[], $4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::int[], $11::text[], $12::text[], $13::float8[], $14::text[], $15::text[], $16::int[], $17::text[])
+         AS v(id, x, z, hp, items, weapon, expedition, bag, gear, xp, quests, affixes, mana, runes, enhance, focus, gem)
        WHERE c.id = v.id`,
-      [ids, xs, zs, hps, items, weapons, expeditions, bags, equipment, xps, quests, equipmentAffixes, [...batch.values()].map(v => v.mana ?? 0), runes, equipmentEnhance, [...batch.values()].map(v => v.focus ?? 100)],
+      [ids, xs, zs, hps, items, weapons, expeditions, bags, equipment, xps, quests, equipmentAffixes, [...batch.values()].map(v => v.mana ?? 0), runes, equipmentEnhance, [...batch.values()].map(v => v.focus ?? 100), [...batch.values()].map(v => v.weaponGem ?? null)],
     );
   }
 }

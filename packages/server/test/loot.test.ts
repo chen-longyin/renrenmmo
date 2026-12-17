@@ -7,7 +7,7 @@ import {
   EQUIPMENT_DROP_POOLS,
   GOLD_DROP_MAX,
   GOLD_DROP_MIN,
-  ITEM_IDS,
+  ITEM_IDS, runeId,
   ITEMS,
   LOOT_RESERVE_MS,
   MAP_LAYOUT_VERSION,
@@ -264,7 +264,9 @@ describe('拾取', () => {
       const [drop] = enteredDrops(conn.take());
       expect(world.moveTo(id, drop.x, drop.z), item).toBe(true);
       expect(sim.runUntil(() => world.dropCount === 0, 3000), item).toBe(true);
-      expect(world.getPlayer(id)!.items[item], item).toBe(1);
+      const rune = ITEMS[item].runeDrop;
+      if (rune) expect(world.getPlayer(id)!.runes[runeId(rune)], item).toBe(1);
+      else expect(world.getPlayer(id)!.items[item], item).toBe(1);
       expect(leftIds(conn.take()), item).toContain(dropId);
       world.leave(id);
     }
