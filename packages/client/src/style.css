@@ -634,6 +634,8 @@ input, select { font-weight: 400; }
   border-radius: 4px;
   background: linear-gradient(136deg, #2a281eea, #13201af0);
   box-shadow: var(--hud-shadow), var(--inset);
+  /* 日志内各栏目与「北二桥物资争夺」共用字体和字号。 */
+  font-family: var(--font-ui);
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -664,7 +666,8 @@ input, select { font-weight: 400; }
 .quest-toggle > span::after { content: '▴'; margin-left: 4px; }
 .quest-toggle[aria-expanded="false"] > span::after { content: '▾'; }
 .quest-toggle:hover { color: #ffe2a4; }
-.quest-tracker strong { color: #f5d798; font: 700 14px/1.35 var(--font-display); }
+.quest-tracker strong { color: #f5d798; font-weight: 700; }
+.quest-title, .quest-weekly-title { font-weight: 600; }
 .quest-landmark { color: #ffd783; }
 .quest-story { margin-top: 4px; color: #f2e3bd; }
 .quest-active, .quest-offers { display: grid; gap: 3px; margin-top: 4px; }
@@ -681,25 +684,25 @@ input, select { font-weight: 400; }
 .quest-row button:disabled, .quest-story-action:disabled { opacity: .48; cursor: default; }
 .quest-weekly { margin-top: 6px; padding-top: 5px; border-top: 1px solid #b1936144; }
 .quest-weekly-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
-.quest-weekly-head strong { color: #e8ca8a; font-size: 11px; }
-.quest-weekly-head span { color: #b9b9a1; font-size: 11px; }
+.quest-weekly-head strong { color: #e8ca8a; }
+.quest-weekly-head span { color: #b9b9a1; }
 .quest-weekly-rows { display: grid; gap: 4px; margin-top: 4px; }
 .quest-weekly-board { margin-top: 5px; padding-top: 4px; border-top: 1px solid #b1936133; }
 .quest-row.weekly { align-items: start; }
 .quest-row.weekly.done { opacity: .68; }
 .quest-weekly-body { display: grid; gap: 1px; min-width: 0; }
 .quest-row .quest-weekly-title { color: #efd49a; }
-.quest-row .quest-weekly-detail { color: #bfc4ad; font-size: 11px; }
-.quest-row .quest-weekly-reward { color: #d9b978; font-size: 11px; }
+.quest-row .quest-weekly-detail { color: #bfc4ad; }
+.quest-row .quest-weekly-reward { color: #d9b978; }
 .quest-weekly-actions { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; }
-.quest-weekly-bonus { margin: 4px 0 0; color: #cdbc8f; font-size: 11px; line-height: 1.4; }
+.quest-weekly-bonus { margin: 4px 0 0; color: #cdbc8f; line-height: 1.4; }
 .quest-weekly-refresh {
   margin-top: 4px; min-height: 22px; padding: 2px 4px; border: 1px solid #947342; border-radius: 2px;
   background: linear-gradient(#584326, #2b281c); color: #ffe2a4; box-shadow: var(--inset);
-  font-size: 11px; cursor: pointer; pointer-events: auto;
+  cursor: pointer; pointer-events: auto;
 }
 .quest-weekly-refresh:disabled { opacity: .48; cursor: default; }
-.quest-weekly-notice { margin: 3px 0 0; color: #f0b7a0; font-size: 11px; line-height: 1.4; }
+.quest-weekly-notice { margin: 3px 0 0; color: #f0b7a0; line-height: 1.4; }
 .quest-instruction { margin: 3px 0 0; color: #c6c9af; }
 
 #hud.panel-open .quest-tracker { visibility: hidden; }
@@ -1589,7 +1592,6 @@ button.bag-cell { cursor: pointer; }
   .game-panel { width: 100%; max-height: none; overflow: visible; }
   #banner { top: 19%; font-size: 15px; }
   .quest-tracker { --quest-max-height: 240px; width: min(var(--quest-width), calc(48vw - var(--hud-right))); padding: 4px 5px; font-size: 11px; }
-  .quest-tracker strong { font-size: 12px; }
 
   #overlay {
     background:
@@ -1676,7 +1678,6 @@ button.bag-cell { cursor: pointer; }
   .avatar-fields { gap: 6px; grid-template-columns: 1fr; }
   #character-creation h2 { margin-bottom: 7px; }
   .quest-tracker { --quest-max-height: 140px; width: min(var(--quest-width), calc(100vw - var(--hud-left) - var(--hud-right))); padding: 4px 5px; font-size: 11px; }
-  .quest-tracker strong { font-size: 12px; }
 }
 
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 670px) {
@@ -2724,7 +2725,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .quest-story-actions button { padding: 4px 6px; font-weight: 500; color: #ead5aa; border: 1px solid #8d7547; border-radius: 2px; background: linear-gradient(#48462f, #242c21); cursor: pointer; }
 .quest-story-actions button:hover { border-color: #d4b66a; background: #494b32; }
 .quest-clue { margin: 5px 0; color: #d2c8ac; }
-.quest-clue p { font-family: var(--font-reading); margin: 5px 0; line-height: 1.8; }
+.quest-clue p { margin: 5px 0; line-height: 1.8; }
 .quest-navigation-notice { margin: 5px 0; color: #f1c890; line-height: 1.6; }
 .story-landmark { color: #ffe6a2; border-color: #b69b59; }
 .game-panel.story-dialog {
@@ -3273,7 +3274,6 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 /* 手机日志只缩小自身，不改变聊天栏预留的宽度。正文保留 11px，操作行至少 24px。 */
 @media (pointer: coarse) and (max-width: 690px), (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
   .quest-tracker { --quest-width: 124px; --quest-max-height: 216px; padding: 2px 4px; }
-  .quest-tracker strong { font-size: 12px; }
   .quest-tracker :is(button, summary) { min-height: 24px; }
   .quest-tracker summary { padding-block: 5px; line-height: 1.35; }
   .quest-tracker :is(.quest-story, .quest-active, .quest-offers, details) { margin-block: 2px 0; }
@@ -4077,7 +4077,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 }
 
 /* 同一行中的名称与数值分开排版。计时、读条、计数和飘字共用等宽数字。 */
-.quest-title, .quest-row .quest-weekly-title, .military-item span, .uniform-item-name {
+.military-item span, .uniform-item-name {
   font: 600 14px/1.4 var(--font-display);
 }
 .gear-set-name, .military-ranks .military-line .rank-emblem + span {
@@ -4099,7 +4099,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .panel-title, .armory .panel-title, .game-menu .panel-title, .pack-header h3, .forge-title, .discard-dialog h3, .attribute-confirm-title,
   #reshape-title, #menu-confirm h3, #menu-password h3, .menu-about-card h3 { font-size: 18px; }
   .mage-mana-text { font-size: 11px; }
-  .quest-title, .quest-row .quest-weekly-title, .hud-weapon-name, .drop-label, .landmark-sign { font-size: 12px; }
+  .hud-weapon-name, .drop-label, .landmark-sign { font-size: 12px; }
   .detail-title, .bag-name, .forge-recipe-name, .military-item span, .uniform-item-name { font-size: 13px; }
   .damage-text, .damage-text.missed, .heal-text, .loot-text { font-size: 15px; }
   .damage-text.crit { font-size: 21px; }
