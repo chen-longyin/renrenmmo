@@ -1,7 +1,7 @@
 import { paysMilitary, type MilitaryEvent } from './military';
 import { storedChange } from './relicStore';
 import type { RelicChange } from './relicStore';
-import type { BagStack, VillageAssets } from '@mmo/shared';
+import type { AttributeAllocation, AttributePoints, CharacterClass, BagStack, VillageAssets } from '@mmo/shared';
 import { isItemId, readAffixMap, readAffixes, readBag, readEnhanceMap, readEquipment, readRunePouch, sanitizeEnhance, sanitizeXp } from '@mmo/shared';
 import type { Affix, ChestState, ItemId } from '@mmo/shared';
 import type { CharacterState, Queryable } from './characters';
@@ -48,6 +48,7 @@ export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
   | { kind: 'dragon'; worldKey: string; encounter: number; stacks: readonly LootStack[] }
   | { kind: 'chest'; worldKey: string; objectId: string; generation: number; cooldownMs: number; stacks: readonly LootStack[] }
   | { kind: 'inventory'; returnedGear?: readonly BagStack[] }
+  | { kind: 'attributes'; classId: CharacterClass; revision: number; increase: AttributePoints }
   | { kind: 'village'; assets: VillageAssets }
   | { kind: 'relic'; change: RelicChange; assets?: VillageAssets }
   | { kind: 'discard'; stacks: readonly LootStack[] }
@@ -57,6 +58,13 @@ export type LootTransfer = { military?: readonly MilitaryEvent[] } & (
 interface TransferResult {
   id: string;
   settledAt: number;
+  conflict?: AttributeAllocation;
+}
+
+export function storedAttributes(row: Record<string, unknown>): AttributeAllocation {
+  const values = [row.strength_points, row.dexterity_points, row.intelligence_points, row.attribute_revision];
+  if (!values.every(n => Number.isSafeInteger(n) && Number(n) >= 0)) throw new Error('永久属性存档无效');
+  return { strength: Number(values[0]), dexterity: Number(values[1]), intelligence: Number(values[2]), revision: Number(values[3]) };
 }
 
 /** 同一笔交易里同种装备可能有多件（词条不同），序号避免撞键。 */
@@ -84,6 +92,14 @@ export async function writeLootTransfer(
       }))
     : [];
   const assets = 'assets' in transfer ? transfer.assets : undefined;
+  // 只有加点事务触碰永久列。先锁定预览版本，再写入本次增量、经验快照和幂等凭据。
+  const attributes = transfer.kind === 'attributes' ? transfer : undefined;
+  const reserveAttributes = attributes ? `AND EXISTS (
+    SELECT 1 FROM characters WHERE id = $2 AND attribute_revision = $36 AND class_id = $37
+      AND NOT profession_pending FOR UPDATE)` : '';
+  const addAttributes = attributes ? `strength_points = strength_points + $38::smallint,
+    dexterity_points = dexterity_points + $39::smallint, intelligence_points = intelligence_points + $40::smallint,
+    attribute_revision = attribute_revision + 1,` : '';
   const result = await db.query(
     `WITH reserved AS MATERIALIZED (
        SELECT id FROM pvp_drops WHERE id = $8::text AND count = $9::int FOR UPDATE
@@ -102,9 +118,11 @@ export async function writeLootTransfer(
          AND ($17 IS NULL OR EXISTS (SELECT 1 FROM chest_reserved))
          AND ($23::jsonb IS NULL OR (SELECT ok FROM relic_applied))
          AND ($21 IS NULL OR EXISTS (SELECT 1 FROM dragon_reserved))
+         ${reserveAttributes}
        ON CONFLICT (id) DO NOTHING RETURNING settled_at
      ), saved AS (
        UPDATE characters SET x = $3, z = $4, hp = $5, items = $6::jsonb, weapon = $7,
+         ${addAttributes}
          expedition = $12::jsonb, bag_slots = $13::jsonb, equipment = $14::jsonb,
          equipment_affixes = $28::jsonb, equipment_enhance = $32::jsonb, mana = $29, focus = $33, runes = $30::jsonb,
          profession_parcel = CASE WHEN $35::jsonb IS NULL THEN profession_parcel ELSE profession_parcel || $35::jsonb END,
@@ -157,10 +175,21 @@ export async function writeLootTransfer(
       JSON.stringify(readEnhanceMap(state.equipmentEnhance, readEquipment(state.equipment, state.weapon))), state.focus ?? 100,
       transfer.military?.length ? JSON.stringify(transfer.military.filter(paysMilitary)) : '[]',
       transfer.kind === 'inventory' && transfer.returnedGear?.length ? JSON.stringify(transfer.returnedGear) : null,
+      ...(attributes ? [attributes.revision, attributes.classId, attributes.increase.strength,
+        attributes.increase.dexterity, attributes.increase.intelligence] : []),
     ],
   );
   const settledAt = result.rows[0]?.settled_at;
   if (typeof settledAt !== 'number') {
+    if (attributes) {
+      // 等行锁期间另一笔可能完成。用新语句快照区分同一凭据回执丢失和过时的预览。
+      const { rows: [actual] } = await db.query(`SELECT c.strength_points, c.dexterity_points, c.intelligence_points,
+        c.attribute_revision, extract(epoch FROM t.settled_at)::float8 * 1000 AS settled_at
+        FROM characters c LEFT JOIN pvp_loot_transfers t ON t.id = $1 AND t.character_id = c.id WHERE c.id = $2`,
+        [id, characterId]);
+      if (actual && typeof actual.settled_at === 'number') return { id, settledAt: actual.settled_at };
+      if (actual) return { id, settledAt: Date.now(), conflict: storedAttributes(actual) };
+    }
     if (transfer.kind === 'relic') {
       // 世界轮次回执比通用掉落凭据保留得久。另一连接刚提交时用新的语句快照读取。
       const prior = await db.query('SELECT extract(epoch FROM settled_at)::float8 * 1000 AS settled_at FROM relic_operations WHERE id = $1', [id]);

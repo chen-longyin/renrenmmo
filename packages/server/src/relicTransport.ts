@@ -62,6 +62,7 @@ export class RelicTransport {
     return p.relicId ? this.cargo.get(p.relicId) : undefined;
   }
   hasOrAcquiring(p: Player): boolean { return !!p.relicId || this.settlingPlayer === p; }
+  channeling(p: Player): boolean { return this.channels.has(p.id); }
   lose(p: Player): void {
     this.cancel(p);
     if (this.hasOrAcquiring(p) && !this.forcedDrops.has(p.characterId)) this.forcedDrops.set(p.characterId, pointOf(p));

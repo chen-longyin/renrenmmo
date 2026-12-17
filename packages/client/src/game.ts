@@ -33,7 +33,6 @@ import {
   Pathfinder,
   patrolSites,
   PLAYER_MAX_HP,
-  playerMaxHp,
   PLAYER_RESPAWN_MS,
   POTION_COOLDOWN_MS,
   runningJumpWaypoint,
@@ -514,6 +513,7 @@ export class Game {
       if (!this.selfDead) this.net.send({ t: 'swapBag', from, to });
     };
     this.hud.onDiscard = request => this.net.send({ t: 'discard', ...request });
+    this.hud.attributes.onSubmit = msg => !this.selfDead && this.net.send(msg);
     this.hud.onBuy = (item, count) => {
       if (!this.selfDead) this.net.send({ t: 'buy', item, count });
     };
@@ -769,6 +769,11 @@ export class Game {
         break;
       case 'attackMiss':
         this.onAttackMiss(msg.id, msg.direction, msg.shot);
+        if (msg.id === this.selfId && msg.targetId) {
+          const target = this.viewOf(msg.targetId);
+          if (target) this.floating.spawn(target.root.position.x, target.headY + .3, target.root.position.z,
+            '未命中', 'damage-text missed');
+        }
         break;
       case 'firearmState':
         if (msg.charge === SPARK_MAX_STACKS && this.firearm.charge === SPARK_MAX_STACKS - 1) this.sound.play('charge');
@@ -814,11 +819,18 @@ export class Game {
         this.interactions.notify(msg.item === 'rations' ? '行军口粮生效：移动中恢复，受击后中断。' :
           `抗灼药剂生效：剩余 ${Math.ceil((msg.until - this.net.serverNow()) / 1000)} 秒。`, msg.item);
         break;
+      case 'attributeState':
+        this.hud.setAttributes(msg);
+        this.selfMaxHp = msg.maxHp;
+        this.hud.setHp(this.selfHp, msg.maxHp);
+        break;
+      case 'attributeError':
+        this.hud.attributes.error(msg.requestId, msg.text);
+        break;
       case 'progression': {
         const changed = this.hud.characterLevel !== msg.level;
         this.relics.level = msg.level;
         this.interactions.progression(msg.level);
-        this.selfMaxHp = playerMaxHp(msg.level, this.selfClass);
         this.hud.setProgression(msg.level, msg.xp);
         this.military.setPlayer(this.selfClass, msg.level);
         if (changed) {
@@ -905,11 +917,16 @@ export class Game {
         }
         this.showSkillError(msg.reason, msg.busyReason);
         break;
+      case 'maxHpChanged':
       case 'level': {
         const view = this.viewOf(msg.id);
-        view?.setLevel(msg.level);
+        if (msg.t === 'level') view?.setLevel(msg.level);
         if (msg.id === this.selfId) {
-          this.sound.play('levelUp');
+          if (msg.t === 'level') {
+            this.sound.play('levelUp');
+            const gained = msg.level - this.hud.characterLevel;
+            if (gained > 0 && !this.selfDead) this.hud.setBanner(`恭喜升至 ${msg.level} 级，获得 ${gained} 点自由属性点。`);
+          }
           this.selfMaxHp = msg.maxHp;
           this.hud.setHp(this.selfHp, msg.maxHp);
         } else {
@@ -920,7 +937,7 @@ export class Game {
             if (msg.id === this.selectedId) {
               this.hud.setTargetHp(remote.hp, msg.maxHp);
               if (remote.kind === 'player') this.targetHonor(remote);
-              if (remote.monsterKind) this.portraits.queue.bind('target', monsterPortraitRequest(remote.monsterKind, msg.level),
+              if (msg.t === 'level' && remote.monsterKind) this.portraits.queue.bind('target', monsterPortraitRequest(remote.monsterKind, msg.level),
                 image => this.hud.setTargetPortrait(image));
             }
           }
@@ -1005,6 +1022,7 @@ export class Game {
     this.hud.onSort = null;
     this.hud.onSwap = null;
     this.hud.onDiscard = null;
+    this.hud.attributes.onSubmit = undefined;
     this.hud.resetBagRequests();
     this.hud.onUsePotion = null;
     this.hud.onSkill = null;

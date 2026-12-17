@@ -27,7 +27,7 @@ describe('穿戴请求确认', () => {
       classId: 'mage', level: 1, alive: true, nextEquipId: 1, onEquip: send, bag: slots, element: { hidden: true },
       tooltip: { setEquipment: vi.fn(), hide: vi.fn() }, notice: { textContent: '' },
       discardDialog: { pending: false, inventory: vi.fn(), close: vi.fn(), reset: vi.fn() },
-      preview: { hide: vi.fn() },
+      attributes: { clearDraft: vi.fn(), disconnect: vi.fn() }, preview: { hide: vi.fn() },
     });
     const equip = () => bag['requestEquip']('mage_staff_1', 0);
     return { bag, slots, send, equip };
@@ -108,6 +108,7 @@ function setup() {
     canHealReason: '生命已满', bag: readBag({ mana_potion: 3 }), gear: {},
     choice: { item: 'mana_potion', index: 0 }, element: { hidden: false }, detail,
     discardDialog: { pending: false, close: vi.fn() }, closeContextMenu: closeMenu,
+    attributes: { setAlive: vi.fn() },
     render: () => bag['renderDetail'](equipmentPreview({}, {}, {})),
   });
   const hud: Hud = Object.create(Hud.prototype);

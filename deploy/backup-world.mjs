@@ -1,4 +1,4 @@
-// 供首次切换地图布局或四职业存档时调用。读取线上配置，不加载工作区的 .env。
+// 首次切换涉及地图、职业或永久属性的存档格式时调用。读取发布配置，不加载工作区的 .env。
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

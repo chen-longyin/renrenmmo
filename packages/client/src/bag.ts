@@ -33,6 +33,7 @@ import {
 import type { Affix, AffixMap, Appearance, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';
 import { DiscardDialog } from './discardDialog';
+import { AttributePanel } from './attributePanel';
 import type { CharacterAssets } from './entities';
 import type { ItemAssets } from './drops';
 import { equipmentContextActions, itemContextActions } from './bagActions';
@@ -62,6 +63,9 @@ function button(className: string, label: string, click: () => void): HTMLButton
 
 export class BagPanel {
   readonly element = block('bag game-panel armory');
+  readonly attributes = new AttributePanel();
+  private readonly attributeButton = button('armory-action attribute-open', '基础属性', () =>
+    this.tab(this.element.dataset.tab === 'attributes' ? 'character' : 'attributes'));
   onMilitary?: () => void;
   onShortcut?: (item: ItemId) => void;
   onUse?: (item: ItemId, index: number) => void;
@@ -142,9 +146,10 @@ export class BagPanel {
     close.ariaLabel = '关上背包';
     close.append(uiIcon('close'));
     const military = button('armory-action military-open', '军衔', () => this.onMilitary?.());
-    header.append(title, military, coins, close);
+    header.append(title, this.attributeButton, military, coins, close);
     for (const [id, text] of [
       ['character', '人物'],
+      ['attributes', '属性'],
       ['pack', '背包'],
     ]) {
       const tab = button('armory-tab', text, () => this.tab(id));
@@ -200,7 +205,7 @@ export class BagPanel {
     }
     this.grid.ariaLabel = '背包格子';
     pack.append(packHeader, this.filters, this.grid);
-    body.append(character, pack);
+    body.append(character, pack, this.attributes.element);
     this.detail.setAttribute('aria-live', 'polite');
     this.forgeReturn.hidden = true;
     this.notice.setAttribute('role', 'status');
@@ -262,6 +267,7 @@ export class BagPanel {
   }
 
   resetBagRequests(): void {
+    this.attributes.disconnect();
     this.pendingEquip = undefined;
     this.pendingSwap = false;
     this.runePending = false;
@@ -284,6 +290,7 @@ export class BagPanel {
     this.showPreview();
     this.render();
   }
+  showAttributes(): void { this.tab('attributes'); }
   showForgeEquipment(item: ItemId): void {
     this.show();
     this.slot = ITEMS[item].slot;
@@ -297,6 +304,7 @@ export class BagPanel {
     this.forgeReturn.hidden = !callback;
   }
   hide(): void {
+    this.attributes.clearDraft();
     this.tooltip.hide();
     this.discardDialog.close();
     this.closeContextMenu();
@@ -352,6 +360,7 @@ export class BagPanel {
     if (alive === this.alive && canHeal === this.canHeal && reason === this.canHealReason &&
       canUseOther === this.canUseOther && canRestoreMana === this.canRestoreMana) return;
     this.alive = alive;
+    this.attributes.setAlive(alive);
     this.canHeal = canHeal;
     this.canUseOther = canUseOther;
     this.canRestoreMana = canRestoreMana;
@@ -372,7 +381,16 @@ export class BagPanel {
   }
 
   private tab(id: string): void {
+    if (this.element.dataset.tab === 'attributes' && id !== 'attributes') this.attributes.clearDraft();
+    if (id === 'attributes') {
+      this.closeContextMenu();
+      this.tooltip.hide();
+      this.discardDialog.close();
+    }
     this.element.dataset.tab = id;
+    this.attributes.element.hidden = id !== 'attributes';
+    this.attributeButton.textContent = id === 'attributes' ? '返回行囊' : '基础属性';
+    this.attributeButton.ariaPressed = String(id === 'attributes');
     for (const el of this.mobileTabs.querySelectorAll('button')) el.ariaPressed = String(el.dataset.tab === id);
   }
   private selectSlot(slot: EquipSlot): void {

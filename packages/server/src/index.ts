@@ -133,8 +133,8 @@ async function main(): Promise<void> {
       scheduleSave(0);
     },
     transfer(characterId, state, change, confirm) {
-      characters.queueLoot(characterId, state, change, (id, settledAt) => {
-        confirm(id, settledAt - performance.timeOrigin);
+      characters.queueLoot(characterId, state, change, (id, settledAt, conflict) => {
+        confirm(id, settledAt - performance.timeOrigin, conflict);
       });
       scheduleSave(0);
     },
@@ -403,7 +403,7 @@ async function main(): Promise<void> {
     // 背包和手里的武器不受死亡和位置的影响，存档里有就原样带进去。
     const playerId = world.join(session.name, client.conn, performance.now(), spawn, hp, saved.items, saved.weapon,
       { characterId: session.characterId, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
-        respawning: saved.hp === 0,
+        respawning: saved.hp === 0, attributes: saved.attributes,
         focus: saved.hp === 0 ? undefined : saved.focus,
         mana: saved.hp !== null && saved.hp <= 0 ? undefined : saved.mana, equipmentAffixes: saved.equipmentAffixes,
         equipmentEnhance: saved.equipmentEnhance,
@@ -626,6 +626,9 @@ async function main(): Promise<void> {
           break;
         case 'discard':
           if (client.player) world.discard(client.player.playerId, msg, now);
+          break;
+        case 'addAttributes':
+          if (client.player) world.addAttributes(client.player.playerId, msg, now);
           break;
         case 'militaryCraft':
           if (client.player) world.militaryCraft(client.player.playerId, msg, now);

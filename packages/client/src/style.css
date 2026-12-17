@@ -3941,3 +3941,100 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   box-shadow: inset 0 -2px var(--uniform-trim);
 }
 .item-icon.uniform-art > * { filter: var(--uniform-filter) drop-shadow(0 0 1px var(--uniform-trim)); }
+
+/* 永久属性与角色装备共用人物栏。头像右下留给军衔，左上角显示未用点数入口。 */
+.unit-identity { position: relative; }
+.attribute-shortcut {
+  position: absolute; top: -5px; left: -5px; width: 24px; height: 24px; padding: 0; display: grid; place-items: center;
+  border: 1px solid #e6c078; border-radius: 50%; color: #ffeab6; cursor: pointer; pointer-events: auto;
+  background: radial-gradient(circle at 45% 22%, #57744e, #243e2e 73%); font: bold 20px/1 Georgia, serif;
+  box-shadow: 0 0 0 2px #18231e, inset 0 0 0 2px #304832, 1px 3px 5px #0008;
+}
+.attribute-shortcut:hover { filter: brightness(1.3); }
+.damage-text.missed { color: #e2e5e5; font-size: .9em; }
+.profession-attributes { display: block; margin-block: 3px; color: #fce1a4; font-weight: bold; }
+.armory .attribute-open { color: #f6d593; white-space: nowrap; }
+.armory[data-tab="attributes"] :is(.armory-pack,.armory-detail,.bag-notice) { display: none; }
+.attribute-panel {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; padding: 10px;
+  color: var(--cream); background: linear-gradient(128deg,#263c32,#172920 64%,#17231d);
+  border: 1px solid var(--edge); box-shadow: inset 0 0 18px #09191280;
+  font-variant-numeric: tabular-nums;
+}
+.attribute-heading, .attribute-stat, .attribute-actions {
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+.attribute-heading { padding: 1px 3px 8px; border-bottom: 1px solid #a187566e; color: #ecd7ac; }
+.attribute-title { font: 600 16px var(--font-display); }
+.attribute-free { font-size: 14px; color: #ffdf85; font-weight: 700; }
+.attribute-rows { display: grid; gap: 6px; }
+.attribute-row {
+  --tint: #eda196; display: grid; gap: 7px; align-items: center; grid-template-columns: 1fr auto auto;
+  border: 1px solid #86745370; border-left: 3px solid var(--tint); padding: 6px 9px;
+  background: linear-gradient(105deg, color-mix(in srgb,var(--tint) 10%, #15231f), #112019a1);
+}
+.attribute-row[data-attribute="dexterity"] { --tint: #a9df98; }
+.attribute-row[data-attribute="intelligence"] { --tint: #94c3f0; }
+.attribute-label { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 1px 9px; }
+.attribute-name { color: var(--tint); font-weight: 600; font-size: 15px; }
+.attribute-value { color: #ffebc5; font: bold 19px Georgia, serif; }
+.attribute-detail, .attribute-benefit { grid-column: 1/-1; color: #cec7b3; font-size: 12px; line-height: 1.45; }
+.attribute-benefit { color: var(--tint); }
+.attribute-row .armory-action { width: 36px; height: 36px; padding: 0; font: 600 21px/1 Georgia, serif; color: #ffe6af; }
+.attribute-panel .armory-action:disabled { opacity: .48; cursor: default; }
+.attribute-summary { display: grid; gap: 7px; }
+.attribute-stats, .attribute-changes {
+  display: grid; gap: 4px; padding: 7px 10px; background: #08120e5c;
+  border-block: 1px solid #98815161; color: #d4ccae; font-size: 13px;
+}
+.attribute-stat > :last-child { font-weight: 600; color: #ffebbe; }
+.attribute-stat > .changed, .attribute-value.changed, .attribute-notice { color: #aaecab; }
+.attribute-warning, .attribute-notice { display: block; font-size: 13px; line-height: 1.4; }
+.attribute-warning { color: #ffc58d; }
+.attribute-notice:empty { display: none; }
+.attribute-actions { gap: 10px; }
+.attribute-actions button { flex: 1; min-height: 36px; padding-inline: 3px; font-size: 14px; touch-action: manipulation; }
+.attribute-review, .attribute-accept {
+  background: linear-gradient(#4b694c,#254633); border-color: #c3a56c; color: #fff0c4; font-weight: 700;
+}
+.game-panel.attribute-confirm {
+  position: fixed; inset: 0; margin: auto; width: min(394px,calc(100vw - 24px)); padding: 15px;
+  color: var(--cream); max-height: calc(100dvh - 24px); pointer-events: auto; background: var(--metal);
+}
+.attribute-confirm[open] {
+  display: grid; grid-template-rows: auto minmax(0,1fr) repeat(3,auto); gap: 12px; overflow-y: auto;
+}
+.attribute-confirm::backdrop { background: #050a07b8; backdrop-filter: blur(3px); }
+.attribute-confirm-title { font: bold 21px var(--font-display); color: #ffe1a1; }
+.attribute-changes { gap: 6px; font-size: 14px; overflow-y: auto; overscroll-behavior: contain; }
+.attribute-changes .attribute-stat:nth-child(3) { padding-bottom: 7px; margin-bottom: 1px; border-bottom: 1px solid #ae915060; }
+.attribute-spend { font-size: 15px; font-weight: 600; text-align: center; color: #ffe1a1; }
+.attribute-confirm .attribute-actions { gap: 32px; }
+.attribute-accept:disabled { filter: grayscale(.65); opacity: .5; }
+@media (pointer: coarse) {
+  .attribute-shortcut::after { position: absolute; inset: -8px; content: ''; }
+  .attribute-actions button, .attribute-row .armory-action { min-height: 44px; min-width: 44px; }
+  .attribute-row .armory-action { touch-action: manipulation; }
+}
+@media (max-width: 639px) and (orientation: portrait) {
+  .armory .attribute-open, .armory[data-tab="attributes"] .armory-character { display: none; }
+  .attribute-panel { padding: 8px; }
+  .attribute-title { font-size: 15px; }
+  .attribute-row { gap: 5px; padding-inline: 7px; }
+  .attribute-stats { font-size: 12px; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .armory[data-tab="attributes"] .armory-character { display: none; }
+  .armory[data-tab="attributes"] .armory-body { display: block; overflow-y: auto; }
+  .attribute-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; padding: 6px 10px; }
+  .attribute-heading { grid-column: 1/-1; padding-bottom: 4px; }
+  .attribute-rows { gap: 4px; }
+  .attribute-row { padding-block: 3px; }
+  .attribute-label { gap: 0 6px; }
+  .attribute-detail,.attribute-benefit { line-height: 1.35; }
+  .attribute-stats { gap: 2px; padding: 4px 8px; }
+  .attribute-summary { gap: 4px; }
+  .game-panel.attribute-confirm { padding: 8px 14px; gap: 5px; max-height: calc(100dvh - 12px); }
+  .attribute-changes { gap: 2px; font-size: 13px; }
+  .attribute-confirm-title { font-size: 18px; }
+}

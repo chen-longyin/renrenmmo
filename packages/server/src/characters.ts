@@ -1,6 +1,6 @@
 import type { MilitaryEvent, Results } from './military';
 import { saveResults } from './militaryStore';
-import { readFocus, isCharacterClass, maxMana, readMana } from '@mmo/shared';
+import { allocationProblem, readFocus, isCharacterClass, maxMana, readMana, type AttributeAllocation } from '@mmo/shared';
 import { copyBag } from '@mmo/shared';
 import type { VillageAssets } from '@mmo/shared';
 import { writeRelicChange } from './relicStore';
@@ -8,7 +8,7 @@ import type { RelicChange } from './relicStore';
 import { randomUUID } from 'node:crypto';
 import { bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
 import type { AffixMap, Appearance, CharacterProfile, BagSlots, EnhanceMap, Equipment, ExpeditionProgress, Inventory, ItemId, Point, QuestState, RunePouch } from '@mmo/shared';
-import { ChestConflictError, writeLootTransfer } from './pvpLoot';
+import { ChestConflictError, storedAttributes, writeLootTransfer } from './pvpLoot';
 import type { LootTransfer } from './pvpLoot';
 import { dragonDropKey, dragonMageDropKey } from './dragonChallenge';
 import type { DragonBattle } from './dragonChallenge';
@@ -41,6 +41,7 @@ export type Vitals = Pick<CharacterState, 'x' | 'z' | 'hp' | 'mana' | 'focus'>;
 
 /** 从库里读出来的存档。hp 为 null 表示这个角色还没存过血量。 */
 export interface SavedCharacter {
+  attributes?: AttributeAllocation;
   mana?: number;
   focus?: number;
   x: number;
@@ -92,7 +93,7 @@ interface QueuedLoot {
   characterId: number;
   state: CharacterState;
   transfer: LootTransfer;
-  confirm: (id: string, settledAt: number) => void;
+  confirm: (id: string, settledAt: number, conflict?: AttributeAllocation) => void;
 }
 
 interface QueuedBattle {
@@ -269,7 +270,7 @@ export class CharacterStore {
     let waitedForSave = false;
     for (;;) {
       const flushCount = this.flushCount;
-      const res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit FROM characters WHERE id = $1', [characterId]);
+      const res = await this.db.query('SELECT x, z, hp, mana, class_id, focus, profession_pending, profession_parcel, xmin::text AS row_version, items, weapon, faction, appearance, expedition, bag_slots, equipment, equipment_affixes, equipment_enhance, runes, xp, quests, warehouse_slots, warehouse_gold, warehouse_size, merit, lifetime_merit, strength_points, dexterity_points, intelligence_points, attribute_revision FROM characters WHERE id = $1', [characterId]);
       const row = res.rows.at(0);
       const storedAppearance = readAppearance(row?.appearance);
       const pendingAppearance = this.appearances.get(characterId) ?? this.flushingAppearances.get(characterId);
@@ -291,7 +292,11 @@ export class CharacterStore {
         waitedForSave = true;
         continue;
       }
-      if (pending) return { ...copyState(pending), ...moving, ...(profile ? { profile } : {}) };
+      // 内存快照只保存战斗与物品，永久属性始终使用已提交的行，避免下线期间读回旧分配。
+      const attributes = row?.attribute_revision === undefined ? undefined : storedAttributes(row);
+      if (attributes && allocationProblem(classId, levelForXp(sanitizeXp(row?.xp)), attributes))
+        throw new Error('角色永久属性与职业或经验不匹配');
+      if (pending) return { ...copyState(pending), ...moving, ...(profile ? { profile } : {}), ...(attributes && { attributes }) };
       if (!row) return undefined;
       if (typeof row.x !== 'number' || typeof row.z !== 'number') return null;
       const counts = sanitizeInventory(row.items);
@@ -315,7 +320,8 @@ export class CharacterStore {
         ...(row.profession_pending === true && { reshapeVersion: String(row.row_version) }),
         ...(parcel && { parcel }),
         ...(classId === 'archer' && {focus:readFocus(moving?.focus ?? row.focus)}),
-        mana: readMana(moving?.mana ?? row.mana, classId, levelForXp(xp)),
+        ...(attributes && { attributes }),
+        mana: readMana(moving?.mana ?? row.mana, classId, levelForXp(xp), attributes),
         hp: moving?.hp ?? (typeof row.hp === 'number' ? row.hp : null),
         // 库里存的是 JSON，这里只留下认识的物品和合法的数量。
         items: bagTotals(bag),
@@ -430,7 +436,7 @@ export class CharacterStore {
       return () => action.confirm(at);
     }
     const result = await writeLootTransfer(this.db, action.id, action.characterId, action.state, action.transfer);
-    return () => action.confirm(result.id, result.settledAt);
+    return () => action.confirm(result.id, result.settledAt, result.conflict);
   }
 
   private rejectChest(characterId: number, chest: Extract<LootTransfer, { kind: 'chest' }>): void {

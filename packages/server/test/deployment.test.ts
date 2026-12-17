@@ -100,22 +100,24 @@ fi
   const active = (service: string) => existsSync(join(state, 'active-' + service));
   const enabled = (service: string) => existsSync(join(state, 'enabled-' + service));
   const events = () => readFileSync(join(state, 'events'), 'utf8');
-  const addCompactMigration = (professions = false, ranger = false) => {
+  const addCompactMigration = (version = '027') => {
     const dir = join(repo, 'packages/server/migrations');
     mkdirSync(dir);
     writeFileSync(join(dir, '026_river_valley.sql'), '');
     writeFileSync(join(dir, '027_compact_valley.sql'), '');
-    if (professions) writeFileSync(join(dir, '028_professions.sql'), '');
-    if (ranger) writeFileSync(join(dir, '029_ranger_weapons.sql'), '');
+    if (version >= '028') writeFileSync(join(dir, '028_professions.sql'), '');
+    if (version >= '029') writeFileSync(join(dir, '029_ranger_weapons.sql'), '');
+    if (version >= '033') writeFileSync(join(dir, '033_character_attributes.sql'), '');
     writeFileSync(join(repo, 'deploy/backup-world.mjs'), readFileSync(join(source, 'backup-world.mjs')));
     git('add', '.'); git('commit', '-qm', '模拟河谷缩图升级');
     const previous = join(app, 'current/packages/server/migrations');
     mkdirSync(previous, { recursive: true });
     writeFileSync(join(previous, '026_river_valley.sql'), '');
-    if (ranger) {
+    if (version >= '029') {
       writeFileSync(join(previous, '027_compact_valley.sql'), '');
       writeFileSync(join(previous, '028_professions.sql'), '');
     }
+    if (version >= '033') writeFileSync(join(previous, '029_ranger_weapons.sql'), '');
     writeFileSync(join(envDir, 'env'), config.replace('DATABASE_URL=production', 'DATABASE_URL=postgres://test:private@localhost/world?options=-c%20search_path%3Ddev'));
     command('pg_dump', `test "$PGPASSWORD" = private && [[ "$*" != *private* && "$*" == *-c%20search_path* ]] || exit 1
 test "\${FAIL_DUMP:-0}" != 1
@@ -304,11 +306,11 @@ it('首次缩图校验积压、备份和种子，失败不丢旧存档，切换�
   expect(f.events().match(/backup/g)).toHaveLength(1);
 });
 
-it.each([['028', '四职业存档'], ['029', '游侠武器']])('首次升级 %s 前验证备份，切换失败后不自动退回不兼容的旧服', (version, name) => {
+it.each([['028', '四职业存档'], ['029', '游侠武器'], ['033', '永久属性']])('首次升级 %s 前验证备份，切换失败后不自动退回不兼容的旧服', (version, name) => {
   const f = installation();
   expect(f.run().status).toBe(0);
   const previous = realpathSync(join(f.app, 'current'));
-  f.addCompactMigration(true, version === '029');
+  f.addCompactMigration(version);
   const stats = { TEST_STATS: '{"unsavedCharacters":0,"pendingPvpTransfers":0}' };
   expect(f.run({ ...stats, FAIL_DUMP: '1' }).stderr).toContain('备份失败');
   expect(realpathSync(join(f.app, 'current'))).toBe(previous);
@@ -317,4 +319,18 @@ it.each([['028', '四职业存档'], ['029', '游侠武器']])('首次升级 %s 
   expect(result.stdout).toContain(name + '迁移，不能自动回退');
   expect(result.stdout).toContain('before-' + version + '-');
   expect(realpathSync(join(f.app, 'current'))).not.toBe(previous);
+});
+
+it('永久属性升级后可重发，拒绝回退到会截断生命与法力的版本', () => {
+  const f = installation();
+  expect(f.run().status).toBe(0);
+  f.addCompactMigration('033');
+  expect(f.run({ TEST_STATS: '{"unsavedCharacters":0,"pendingPvpTransfers":0}' }).status).toBe(0);
+  expect(f.run({ FAIL_DUMP: '1' }).status).toBe(0);
+  expect(f.events().match(/backup/g)).toHaveLength(1);
+  const current = realpathSync(join(f.app, 'current'));
+  const old = f.run({}, 'HEAD~1');
+  expect(old.status).not.toBe(0);
+  expect(old.stderr).toContain('永久属性');
+  expect(realpathSync(join(f.app, 'current'))).toBe(current);
 });

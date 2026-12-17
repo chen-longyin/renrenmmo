@@ -58,6 +58,7 @@ export interface SetRuntime {
 }
 
 export interface Player extends EntityBase {
+  attributes: import('@mmo/shared').AttributeAllocation;
   readonly classId: CharacterClass;
   mana: number;
   focus: number;

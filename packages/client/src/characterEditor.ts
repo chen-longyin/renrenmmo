@@ -1,7 +1,7 @@
 import { CharacterPreview } from './characterPreview';
 import {
   CHARACTER_CLASSES, CLASS_NAMES, CLASS_INFO, CLASS_SKILLS, CLASS_SERIES, ARMOR_SERIES, ITEMS, PASSIVES, SKILLS, SKILL_DESCRIPTIONS, STARTING_ITEMS, availableHairstyles, AVATAR_HAIRSTYLES, AVATAR_MODELS, BODY_TYPES, BODY_TYPE_NAMES, bodyAvailable,
-  FACTIONS, FACTION_NAMES, MODEL_NAMES, VILLAGE_NAMES,
+  BASE_ATTRIBUTES, FACTIONS, FACTION_NAMES, MODEL_NAMES, VILLAGE_NAMES,
   skinToneFor, matchingHairstyle,
 } from '@mmo/shared';
 import type { ReshapeOffer, AvatarModel, CharacterProfile, Faction, CharacterClass } from '@mmo/shared';
@@ -225,8 +225,12 @@ export class CharacterEditor {
   private updatePreview(): void {
     const id = this.selection.classId!;
     const role = CLASS_INFO[id];
+    const base = BASE_ATTRIBUTES[id];
+    const hint = '力量增加生命上限，敏捷提高对怪普攻命中率' + (id === 'mage' ? '，智慧增加法力上限' : '');
     this.info.replaceChildren(uiText('profession-title', `${role.symbol} ${role.role} · 难度${role.difficulty}`),
-      uiText('profession-style', role.style));
+      uiText('profession-style', role.style),
+      uiText('profession-attributes', `力量 ${base.strength}　敏捷 ${base.dexterity}　智慧 ${base.intelligence}`),
+      uiText('profession-style', hint + '。加点确认后无法重置。'));
     if (this.offer) {
       const result = this.offer.roles[id];
       const changes = element('details');

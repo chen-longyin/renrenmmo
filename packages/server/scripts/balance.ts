@@ -1,3 +1,4 @@
+import { printAttributeBalance } from './attributeBalance';
 import {
   MILITARY_GRADES, MILITARY_RANKS, STEEL_DROPS, SET_PIECE_SLOTS, ITEMS, MERIT_OFFERS, XP_SCALE, duplicateSeriesChance, equipmentDrop, rollMageWeaponDrop,
 } from '@mmo/shared';
@@ -98,3 +99,5 @@ console.table(STEEL_DROPS.map(({ min, max, chance, count }) => {
   const kills = base.kills.filter(level => level >= min && level <= max).length;
   return { 等级段: min + '–' + max, 击杀: kills, 命中率: chance, 每堆: count, 预期钢锭: +(kills * chance * count).toFixed(2) };
 }));
+
+printAttributeBalance();

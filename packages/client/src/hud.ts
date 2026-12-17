@@ -1,5 +1,5 @@
 import type { ThreatMeter } from './threatMeter';
-import type { CharacterClass, CharacterInfo, MageCast } from '@mmo/shared';
+import type { AttributeState, CharacterClass, CharacterInfo, MageCast } from '@mmo/shared';
 import { isMageSpell, isPistol, SPARK_MAX_STACKS } from '@mmo/shared';
 import { ActionBar } from './actionBar';
 import { MouseSkillBar } from './mouseSkills';
@@ -175,6 +175,7 @@ export class Hud {
   onEditAppearance: (() => void) | null = null;
   onBeforePanelOpen: (() => void) | null = null;
   private readonly player = new UnitFrame('player', '角色状态', this.rankLabel);
+  private readonly attributeButton = document.createElement('button');
   private readonly target = new UnitFrame('target', '当前目标');
   private readonly targetMenu: TargetMenu;
   private selfName = '';
@@ -292,6 +293,18 @@ export class Hud {
     this.target.element.hidden = true;
     const frames = document.createElement('div');
     frames.className = 'hud-units';
+    const add = this.attributeButton;
+    add.type = 'button';
+    add.className = 'attribute-shortcut';
+    add.textContent = '+';
+    add.hidden = true;
+    add.setAttribute('aria-controls', 'bag-panel');
+    add.onclick = () => {
+      if (this.menuOpen) return;
+      if (!this.bag.open) this.toggleBag();
+      this.bag.showAttributes();
+    };
+    this.player.portrait.parentElement!.append(add);
     frames.append(this.player.element, this.target.element);
     this.boss.className = 'boss-status';
     this.boss.hidden = true;
@@ -673,7 +686,16 @@ export class Hud {
 
   finishEquip(requestId: number, reason?: EquipErrorReason): void { this.bag.finishEquip(requestId, reason); }
 
-  resetBagRequests(): void { this.bag.resetBagRequests(); }
+  get attributes() { return this.bag.attributes; }
+  setAttributes(state: AttributeState): void {
+    this.attributes.update(state);
+    this.attributeButton.hidden = state.remaining <= 0;
+    this.attributeButton.title = this.attributeButton.ariaLabel = `分配属性点，剩余 ${state.remaining} 点`;
+  }
+  resetBagRequests(): void {
+    this.attributeButton.hidden = true;
+    this.bag.resetBagRequests();
+  }
 
   setInventory(bag: Bag, gear: Equipment, discarded?: DiscardReceipt, affixes: AffixMap = {}, runes: RunePouch = {}, enhances: EnhanceMap = {}): void {
     const items = bagTotals(bag), weapon = gear.mainHand ?? null;

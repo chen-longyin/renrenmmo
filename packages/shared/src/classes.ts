@@ -1,3 +1,5 @@
+import type { AttributePoints } from './attributes';
+
 /** 职业与法力的权威参数，客户端只复用计算和展示。 */
 export const CHARACTER_CLASSES = ['adventurer', 'knight', 'mage', 'archer'] as const;
 export type CharacterClass = typeof CHARACTER_CLASSES[number];
@@ -18,12 +20,12 @@ export const MAGE = {
   frostMonster: .2, frostPlayer: .15, frostMonsterMs: 3000, frostPlayerMs: 2000,
   combatRegen: 2, idleRegen: 8, manaDropChance: .08,
 } as const;
-export function maxMana(classId: CharacterClass, level: number): number {
-  return classId === 'mage' ? 100 + 3 * (Math.max(1, Math.min(30, Math.floor(level))) - 1) : 0;
+export function maxMana(classId: CharacterClass, level: number, points?: AttributePoints): number {
+  return classId === 'mage' ? 100 + 3 * (Math.max(1, Math.min(30, Math.floor(level))) - 1) + 2 * (points?.intelligence ?? 0) : 0;
 }
-export function readMana(value: unknown, classId: CharacterClass, level: number): number {
+export function readMana(value: unknown, classId: CharacterClass, level: number, points?: AttributePoints): number {
   return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.min(maxMana(classId, level), value)) : 0;
+    ? Math.max(0, Math.min(maxMana(classId, level, points), value)) : 0;
 }
 export function frostSpeedFactor(player: boolean, until: number | undefined, now: number): number {
   return (until ?? 0) > now ? 1 - (player ? MAGE.frostPlayer : MAGE.frostMonster) : 1;

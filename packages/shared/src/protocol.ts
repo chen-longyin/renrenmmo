@@ -1,4 +1,6 @@
 import { readMilitaryCraft } from './militaryCraft';
+import { readAddAttributes } from './attributes';
+import type { AddAttributes, AttributeState } from './attributes';
 import type { MilitaryCraft, MilitaryCraftResult } from './militaryCraft';
 import type { MilitaryBadge, MilitaryMessage, MilitaryRequest } from './military';
 import { isCharacterClass } from './classes';
@@ -235,6 +237,7 @@ export function readChatText(value: unknown): string | null {
 }
 
 export type ClientMsg =
+  | AddAttributes
   | DuelRequest
   | VillageMessage
   | MilitaryRequest
@@ -307,6 +310,9 @@ export interface ThreatOwn {
 export type EquipErrorReason = 'busy' | 'dead' | 'unavailable';
 
 export type ServerMsg =
+  | AttributeState
+  | { t: 'attributeError'; requestId: number; text: string }
+  | { t: 'maxHpChanged'; id: number; maxHp: number }
   | { t: 'duelState'; state: DuelState }
   | { t: 'duelError'; reason: DuelErrorReason }
   | SystemNotice
@@ -384,8 +390,8 @@ export type ServerMsg =
   | { t: 'hit'; from: number; to: number; damage: number;
       skillFx?: SkillHitFx;
       shot?: { origin: Point; target: Point; interval: number; staff?: true; bow?: true } }
-  /** 没有目标时的一次空挥或空射；只驱动表现，不表示命中。 */
-  | { t: 'attackMiss'; id: number; direction: Point; shot?: { interval: number; dry?: true; staff?: true; bow?: true } }
+  /** 普攻落空时带怪物编号，主动空挥或空射省略。只驱动表现。 */
+  | { t: 'attackMiss'; id: number; direction: Point; targetId?: number; shot?: { interval: number; dry?: true; staff?: true; bow?: true } }
   /** 一次回血。仅 potion 触发举瓶，未标来源只飘字。血量以快照为准。 */
   | { t: 'heal'; id: number; amount: number; source?: 'potion' | 'lifesteal' }
   /** 金币、格子与穿戴状态在一次可靠更新中一起交给本人。 */
@@ -435,6 +441,7 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return Object.keys(m).length === 2 && Number.isSafeInteger(m.duelId) && (m.duelId as number) > 0
         ? { t: m.t, duelId: m.duelId as number } : null;
     case 'militaryCraft': return readMilitaryCraft(m);
+    case 'addAttributes': return readAddAttributes(m);
     case 'claimMilitary':
       return Object.keys(m).length === 2 && typeof m.week === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.week) &&
         Number.isFinite(Date.parse(m.week)) && new Date(m.week).toISOString().slice(0, 10) === m.week &&

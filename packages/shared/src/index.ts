@@ -1,4 +1,5 @@
 export * from './classes';
+export * from './attributes';
 export * from './account';
 export * from './affixes';
 export * from './bag';

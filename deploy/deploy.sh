@@ -217,6 +217,10 @@ backup_world=0
 backup_version=027
 profession_migration=packages/server/migrations/028_professions.sql
 ranger_migration=packages/server/migrations/029_ranger_weapons.sql
+attribute_migration=packages/server/migrations/033_character_attributes.sql
+if [ -n "$rollback_target" ] && [ -f "$rollback_target/$attribute_migration" ] && [ ! -f "$release/$attribute_migration" ]; then
+  die "目标版本会按旧上限截断生命和法力，请使用能读取永久属性的版本。"
+fi
 if [ -n "$rollback_target" ] && [ -f "$rollback_target/$ranger_migration" ] && [ ! -f "$release/$ranger_migration" ]; then
   die "目标版本的武器职业限制与新存档不兼容，请一起还原数据库和发布版本。"
 fi
@@ -226,7 +230,13 @@ fi
 if [ -n "$rollback_target" ] && [ -f "$rollback_target/$compact_migration" ] && [ ! -f "$release/$compact_migration" ]; then
   die "目标版本无法读取缩图后的坐标，请按地图恢复说明一起还原数据库和发布版本。"
 fi
-if [ -f "$release/$ranger_migration" ] &&
+if [ -f "$release/$attribute_migration" ] &&
+   [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
+   [ ! -f "$rollback_target/$attribute_migration" ]; then
+  incompatible_migration="永久属性"
+  backup_world=1
+  backup_version=033
+elif [ -f "$release/$ranger_migration" ] &&
    [ -n "$rollback_target" ] && [ -d "$rollback_target" ] &&
    [ ! -f "$rollback_target/$ranger_migration" ]; then
   incompatible_migration="游侠武器"

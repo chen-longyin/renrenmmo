@@ -59,6 +59,8 @@ it.skipIf(!chromiumPath)('职业重塑在游戏内核对，取消、重复确认
     await primary.click();
     await profession.click();
     await page.locator('[data-value="archer"]:visible').click();
+    expect(await page.locator('.profession-attributes').textContent()).toBe('力量 7　敏捷 15　智慧 7');
+    expect(await page.locator('.profession-card').textContent()).toContain('加点确认后无法重置');
     await primary.click();
     expect(await dialog.isVisible()).toBe(true);
     expect(await page.locator('#reshape-title').textContent()).toContain('游侠');
@@ -82,6 +84,7 @@ it.skipIf(!chromiumPath)('职业重塑在游戏内核对，取消、重复确认
 
     await profession.click();
     await page.locator('[data-value="knight"]:visible').click();
+    expect(await page.locator('.profession-attributes').textContent()).toBe('力量 11　敏捷 11　智慧 7');
     await primary.click();
     expect(await page.locator('#reshape-overflow').isVisible()).toBe(false);
     await page.clock.fastForward(499);

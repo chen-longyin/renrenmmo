@@ -7,12 +7,13 @@ import {
   emptyMap, enhanceChance, enhanceCost, enhanceFailDownChance, maxMana, monsterXpMilli,
   levelDamage, playerMaxHp, seriesForLevel, totalXpForLevel, weeklyReward, weeklyTier, xpForNextLevel,
 } from '@mmo/shared';
-import type { CharacterClass, EnhanceMap, Equipment, ItemId, SkillId } from '@mmo/shared';
+import type { AttributeAllocation, CharacterClass, EnhanceMap, Equipment, ItemId, SkillId } from '@mmo/shared';
 import { World } from '../src/world';
 
 export type Route = 'blade' | 'bow' | 'pistol' | 'knight_blade' | 'mage_pistol' | 'mage_staff';
 const tierAt = (level: number) => Math.min(7, Math.floor(level / 5) + 1);
 const stage = (level: number) => level < 10 ? 0 : level < 20 ? 1 : 2;
+export const standardRate = (level: number) => [50, 60, 40][stage(level)];
 
 export function routeClass(route: Route): CharacterClass {
   return route === 'blade' ? 'adventurer' : route === 'bow' || route === 'pistol' || route === 'mage_pistol' ? 'archer' : route === 'knight_blade' ? 'knight' : 'mage';
@@ -34,26 +35,29 @@ export function plannedEnhance(level: number): number {
   return level < 5 ? 0 : Math.min(8, Math.floor(level / 5) + 2);
 }
 
-/** 真实战斗使用同一份 World、AI 和技能冷却。固定随机数，不计暴击，回合开始时生命与法力充足。 */
-export function encounter(route: Route, level: number, enhance = plannedEnhance(level), coldStart = false, sigilBudget = 20) {
+interface AttributeTrial { attributes: AttributeAllocation; roll: () => number }
+
+/** 使用真实战斗的 World、AI 和技能冷却。固定随机序列，不计暴击，回合开始时生命与法力充足。 */
+export function encounter(route: Route, level: number, enhance = plannedEnhance(level), coldStart = false, sigilBudget = 20,
+  trial?: AttributeTrial) {
   const { classId, equipment } = loadout(route, level);
   const equipmentEnhance = Object.fromEntries(Object.keys(equipment).map(slot => [slot, enhance]));
-  return fightWithGear(level, classId, equipment, equipmentEnhance, sigilBudget, coldStart);
+  return fightWithGear(level, classId, equipment, equipmentEnhance, sigilBudget, coldStart, trial);
 }
 
 export function fightWithGear(level: number, classId: CharacterClass, equipment: Equipment,
-  equipmentEnhance: EnhanceMap, sigilBudget: number, coldStart = false) {
+  equipmentEnhance: EnhanceMap, sigilBudget: number, coldStart = false, trial?: AttributeTrial) {
   const stats = combatStats(equipment, {}, equipmentEnhance, classId, level);
   const noProc = () => .999;
   const world = new World(emptyMap(128), noProc, undefined, undefined, noProc, noProc, noProc,
-    undefined, noProc, noProc, noProc, noProc);
+    undefined, noProc, noProc, noProc, noProc, noProc, trial?.roll);
   const mage = classId === 'mage';
   const kind = level <= 20 ? REGULAR_MONSTER_KINDS.find(id => MONSTERS[id].maxLevel >= level)!
     : level <= 25 ? (level % 2 ? 'ghost' : 'skullGhost') : (level % 2 ? 'skullGhost' : 'demon');
   const id = world.join(CLASS_NAMES[classId], { send() {} }, 0, { x: mage || classId === 'archer' ? 92.5 : 99.5, z: 100.5 },
     undefined, { battle_sigil: sigilBudget, potion: 3 }, null, {
       classId, characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'),
-      xp: totalXpForLevel(level), equipment, equipmentEnhance,
+      xp: totalXpForLevel(level), equipment, equipmentEnhance, attributes: trial?.attributes,
     });
   // 持续练级时会在赶路期间完成首轮自动装填。另测刚进场的空弹匣。
   const approach = coldStart ? 0 : 2000 + TICK_MS;
@@ -75,7 +79,7 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
     if (ms % 250 === TICK_MS) {
       const p = world.getPlayer(id)!;
       if (p.dead) break;
-      if (p.hp < playerMaxHp(level, classId) / 2) world.useItem(id, 'potion', approach + ms);
+      if (p.hp < playerMaxHp(level, classId, trial?.attributes) / 2) world.useItem(id, 'potion', approach + ms);
       for (const skill of rotation) {
         if (SKILLS[skill].cost > (p.items.battle_sigil ?? 0) || SKILLS[skill].level > level || (ready.get(skill) ?? 0) > ms) continue;
         if (world.useSkill(id, skill, approach + ms)) {
@@ -89,8 +93,8 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
   const p = world.getPlayer(id)!;
   const potions = 3 - (p.items.potion ?? 0);
   const sigils = sigilBudget - (p.items.battle_sigil ?? 0);
-  const hpLost = playerMaxHp(level, classId) - p.hp;
-  const manaSpent = maxMana(classId, level) - p.mana;
+  const hpLost = playerMaxHp(level, classId, trial?.attributes) - p.hp;
+  const manaSpent = maxMana(classId, level, trial?.attributes) - p.mana;
   const recovery = REGEN_DELAY_MS / 1000 + Math.max(hpLost / stats.regen, manaSpent / (MAGE.idleRegen + stats.mage.manaRegen));
   return { won: world.getMonster(target)!.dead, seconds: ms / 1000, recovery, hpLost, manaSpent, sigils, potions,
     armor: stats.armor, damage: stats.damage, spells: world.stats.spellsCompleted, reloads: world.stats.reloadsCompleted };
@@ -155,7 +159,7 @@ export function simulate(options: Schedule = {}) {
     progress += earned;
   };
   for (let min = 1; min <= 60 * 540 && level < MAX_LEVEL; min++) {
-    const rate = options.field?.rate(level, gold, merit, sigils) ?? options.rates?.[level - 1] ?? [50, 60, 40][stage(level)];
+    const rate = options.field?.rate(level, gold, merit, sigils) ?? options.rates?.[level - 1] ?? standardRate(level);
     if (options.field && rate <= 0) break;
     killMeter += rate * speed / 60;
     while (killMeter >= 1 - 1e-9) {

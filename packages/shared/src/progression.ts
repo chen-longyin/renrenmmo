@@ -1,5 +1,6 @@
 import { CLASS_INFO, MAGE_SPELLS } from './classes';
 import type { CharacterClass } from './classes';
+import type { AttributePoints } from './attributes';
 import { PLAYER_MAX_HP } from './constants';
 import type { Point } from './pathfinding';
 import { TAUNT_MS } from './threat';
@@ -41,8 +42,8 @@ export function levelMultiplier(level: number): number {
   return 1 + 0.018 * (Math.max(1, Math.min(MAX_LEVEL, Math.floor(level))) - 1);
 }
 
-export function playerMaxHp(level: number, classId: CharacterClass = 'adventurer'): number {
-  return Math.round(PLAYER_MAX_HP * levelMultiplier(level) * CLASS_INFO[classId].hp);
+export function playerMaxHp(level: number, classId: CharacterClass = 'adventurer', points?: AttributePoints): number {
+  return Math.round(PLAYER_MAX_HP * levelMultiplier(level) * CLASS_INFO[classId].hp) + 2 * (points?.strength ?? 0);
 }
 
 export function levelDamage(damage: number, level: number): number {

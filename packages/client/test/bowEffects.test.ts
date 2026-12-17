@@ -9,7 +9,7 @@ import { mountBowRelease } from '../src/professionPose';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-function setup() {
+function setup(selfId = 1) {
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
@@ -33,7 +33,7 @@ function setup() {
   fx.bows.onRelease = (id, pos) => release(id, pos.clone());
   fx.bows.onCancel = cancel;
   const game: Game = Object.assign(Object.create(Game.prototype), {
-    selfId: 1, selectedId: 2, viewOf: (id: number) => id === 1 ? archer : targets[id-2],
+    selfId, selectedId: 2, viewOf: (id: number) => id === 1 ? archer : targets[id-2],
     playAt: sound, sparks, mageEffects: fx, floating: { spawn },
     skillEffects: { impact: vi.fn() }, net: { serverNow: () => 10_000 + now },
   });
@@ -48,7 +48,7 @@ function setup() {
     now = ms;
     game['selectedId'] = selectedId;
     sparks.update(.016);
-    fx.update(10_000 + ms, camera, 1, selectedId, low);
+    fx.update(10_000 + ms, camera, selfId, selectedId, low);
     // 从批次的实际顶点反算光点中心，连同镜头偏移一起检查。
     const batch = fx['batch']['batches'].get('light_01')!;
     const points = [];
@@ -107,7 +107,7 @@ describe('游侠松弦与弹道', () => {
   });
 
   it('空射在松弦帧从左手沿原方向飞，不安排命中', () => {
-    const { archer, game, frame, root, hand, shot, sound } = setup();
+    const { archer, game, frame, root, hand, shot, sound, spawn } = setup();
     archer['bowRelease'] = undefined;
     game.handleMessage({ t: 'attackMiss', id: 1, direction: { x: 0, z: 1 }, shot });
     root.position.x = 4;
@@ -115,6 +115,28 @@ describe('游侠松弦与弹道', () => {
     expect(frame(150)[0].distanceTo(at)).toBeLessThan(1e-5);
     expect(frame(230)[0].distanceTo(at.add(new THREE.Vector3(0,0,5)))).toBeLessThan(1e-5);
     expect(sound).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('对怪普攻落空只显示未命中，照常松弦，不播放受击或清除目标', () => {
+    const { game, frame, shot, targets, release, spawn } = setup();
+    game.handleMessage({ t: 'attackMiss', id: 1, targetId: 2, direction: { x: 0, z: 1 }, shot });
+    expect(game['selectedId']).toBe(2);
+    frame(150);
+    frame(320);
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(2, 2.3, 10, '未命中', 'damage-text missed');
+    expect(release).toHaveBeenCalledOnce();
+    expect(targets[0].flash).not.toHaveBeenCalled();
+    expect(targets[0].reactToHit).not.toHaveBeenCalled();
+  });
+
+  it('其他玩家射向本人选中的怪物时，保留松弦和弹道，不显示对方的未命中飘字', () => {
+    const { game, frame, shot, release, spawn } = setup(3);
+    game.handleMessage({ t: 'attackMiss', id: 1, targetId: 2, direction: { x: 0, z: 1 }, shot });
+    expect(frame(150)).toHaveLength(1);
+    expect(release).toHaveBeenCalledOnce();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(game['selectedId']).toBe(2);
   });
 
   it('强力射击的起手和伤害共用一支箭，命中等待扣除两条消息间的时间', () => {
