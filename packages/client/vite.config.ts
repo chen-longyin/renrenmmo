@@ -1,11 +1,18 @@
 import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
 import { readCombatPack } from './combatPack.ts';
+import { renderLoginRelease } from './loginRelease.ts';
 
 const combat = readCombatPack();
 
 export default defineConfig({
   define: { 'import.meta.env.HAS_COMBAT_PACK': JSON.stringify(combat.size > 0) },
   plugins: [{
+    name: 'renrenmmo-login-release',
+    transformIndexHtml(html) {
+      return renderLoginRelease(html, readFileSync(new URL('../../docs/RELEASE_NOTES.md', import.meta.url), 'utf8'));
+    },
+  }, {
     name: 'renrenmmo-combat',
     configureServer(server) {
       // 只提供已校验的模型，不挂载整个本地素材目录。

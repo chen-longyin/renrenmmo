@@ -24,6 +24,9 @@ function collect() {
   }
   for (let code = 32; code < 127; code++) add('first', String.fromCodePoint(code));
   add('first', html.slice(html.indexOf('<div id="overlay">')).replace(/<dl>[\s\S]*?<\/dl>/g, ''));
+  // 与登录页的构建入口一致，只提前加载最新版本的简短摘要。
+  const latest = read('docs/RELEASE_NOTES.md').split(/^## /m, 2)[1] ?? '';
+  add('first', (latest.match(/^> - .+$/gm) ?? []).join('') + '北京时间待发布');
   add('game', html);
   add('game', '≤≥');
   for (const pkg of ['client', 'shared', 'server']) {

@@ -393,6 +393,15 @@ if [ "$backup_world" = 1 ]; then
   fi
 fi
 
+# 只给本次构建中待发布的登录页填入切换时间，已有的上线记录保持原样。
+entry="$release/packages/client/dist/index.html"
+pending='<span data-release-pending>待发布</span>'
+if grep -Fq "$pending" "$entry"; then
+  stamp="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')"
+  sed -i "s|$pending|北京时间 <time datetime=\"${stamp/ /T}:00+08:00\">$stamp</time>|" "$entry"
+  say "登录页版本说明已写入北京时间 $stamp"
+fi
+
 switch_to "$release"
 switched=1
 systemctl enable --quiet "$SERVICE"

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
+import { renderLoginRelease } from '../../client/loginRelease';
 
 const temporary: string[] = [];
 afterEach(() => { for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true }); });
@@ -42,7 +43,12 @@ function installation() {
   }
   command('id', 'echo 0\n');
   command('sleep', ':\n');
-  command('date', `n=$(cat "$DEPLOY_TEST_STATE/date" 2>/dev/null || echo 0)
+  command('date', `if [ "$1" = '+%Y-%m-%d %H:%M' ]; then
+  test "$TZ" = Asia/Shanghai
+  echo '2026-12-03 08:30'
+  exit
+fi
+n=$(cat "$DEPLOY_TEST_STATE/date" 2>/dev/null || echo 0)
 n=$((n + 1)); echo "$n" > "$DEPLOY_TEST_STATE/date"
 printf '20261203-0000%02d\\n' "$n"
 `);
@@ -86,7 +92,7 @@ test -z "\${DATABASE_URL:-}"; test -z "\${REDIS_URL:-}"
 if [ "$1" = build ]; then
   test "\${FAIL_BUILD:-0}" != 1
   mkdir -p packages/client/dist/assets
-  echo 新版 > packages/client/dist/index.html
+  echo "\${TEST_ENTRY:-新版}" > packages/client/dist/index.html
   echo 新版 > packages/client/dist/assets/game-new.js
 fi
 `);
@@ -146,6 +152,18 @@ touch "$DEPLOY_TEST_STATE/verified"
   };
   return { repo, git, run, active, enabled, events, app, oldApp, envDir, oldEnvDir, units, config, oldRelease, addManaMigration, addCompactMigration };
 }
+
+it('登录页只在待发布时写入切换时的北京时间，重发已有记录的版本保留原时间', () => {
+  const f = installation();
+  const entry = join(f.app, 'current/packages/client/dist/index.html');
+  const deploy = (status: string) => {
+    const html = renderLoginRelease('<!-- release-time -->', `## v1.0.0\n\n${status}\n\n> - 营火`);
+    expect(f.run({ TEST_ENTRY: html }).status).toBe(0);
+    return readFileSync(entry, 'utf8').trim();
+  };
+  expect(deploy('待发布')).toBe('北京时间 <time datetime="2026-12-03T08:30:00+08:00">2026-12-03 08:30</time>');
+  expect(deploy('2026 年 12 月 2 日 21:35 上线')).toContain('2026-12-02 21:35');
+});
 
 it('发布新玩法要递增小版本号，重发、仅补说明和回退保留版本号', () => {
   const f = installation();
