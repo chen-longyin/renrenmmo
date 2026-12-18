@@ -59,6 +59,8 @@ function reachableLand(map: GameMap, village: Village): Uint8Array {
   return seen;
 }
 
+// 林场允许追击和阵营冲突。初始驻点与重生候选要给正在劳动的玩家留出巡逻和索敌距离。
+const workMargin = MONSTER_AGGRO_RADIUS + Math.max(...Object.values(MONSTER_AMBIENT).map(a => a.radius)) + 1;
 function validSpawn(map: GameMap, villages: readonly Village[], point: Point): boolean {
   const terrain = map.terrain[Math.floor(point.z) * map.size + Math.floor(point.x)];
   return isWalkable(map, point.x, point.z)
@@ -69,7 +71,10 @@ function validSpawn(map: GameMap, villages: readonly Village[], point: Point): b
       && point.z >= house.z && point.z < house.z + house.d)
     && terrain !== Terrain.Road && terrain !== Terrain.Village && terrain !== Terrain.Bridge && terrain !== Terrain.Water
     && villages.every(v => Math.hypot(point.x - v.x, point.z - v.z) >= SAFE_ZONE_RADIUS + MONSTER_SPAWN_SAFE_MARGIN)
-    && (map.sites?.objects ?? []).every(o => Math.hypot(point.x - o.at.x, point.z - o.at.z) >= MONSTER_SPAWN_OBJECT_MARGIN);
+    && (map.sites?.objects ?? []).every(o => {
+      const margin = o.kind === 'hearth' || o.kind === 'timber' ? workMargin : MONSTER_SPAWN_OBJECT_MARGIN;
+      return (point.x - o.at.x) ** 2 + (point.z - o.at.z) ** 2 >= margin ** 2;
+    });
 }
 
 function starterSpawns(map: GameMap, villages: readonly Village[], limit: number, seed: number): MonsterSpawn[] {
@@ -151,7 +156,7 @@ export class MonsterHabitatPlanner {
     this.land = new Int32Array(map.size * map.size);
     const depot = map.bridges.length ? patrolSites(map).northBridge : null;
     // 普通怪的最远巡逻点与箱边之间仍留出索敌距离。这里照常允许追击和 PvP。
-    const depotMargin = QUEST_INTERACTION_RANGE + MONSTER_AGGRO_RADIUS + Math.max(...Object.values(MONSTER_AMBIENT).map(a => a.radius)) + 1;
+    const depotMargin = QUEST_INTERACTION_RANGE + workMargin;
     const queue = new Int32Array(this.land.length);
     for (let key = 0; key < this.land.length; key++) {
       const x = key % map.size, z = Math.floor(key / map.size);

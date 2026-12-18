@@ -7,6 +7,7 @@ export * from './discard';
 export * from './duel';
 export * from './enhance';
 export * from './mining';
+export * from './forestry';
 export * from './appearance';
 export * from './constants';
 export * from './expedition';

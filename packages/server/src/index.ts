@@ -20,7 +20,7 @@ import {
   generateMap,
   isWalkable,
   MAP_LAYOUT_VERSION,
-  chestWorldKey, mineWorldKey, MINES,
+  chestWorldKey, forestWorldKey, mineWorldKey, MINES,
   GAME_PROTOCOL_VERSION,
   MONSTER_COUNT,
   monsterPopulation,
@@ -153,6 +153,8 @@ async function main(): Promise<void> {
   const relative = (s: import('@mmo/shared').ChestState): import('@mmo/shared').ChestState =>
     s.until <= Date.now() ? { ...s, phase: 'ready', until: 0 } : { ...s, until: s.until - performance.timeOrigin };
   world.interactions.restoreSharedMines(sharedMines.map(relative), performance.now());
+  const forest = await loadChestStates(pool, forestWorldKey(map.seed), [...world.interactions.forest.keys()]);
+  world.interactions.restoreForest(forest.map(relative), performance.now());
   const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
     (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
   world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
@@ -201,6 +203,7 @@ async function main(): Promise<void> {
       try {
         const states = await loadChestStates(pool, worldKey, [objectId]);
         if (worldKey === mineWorldKey(map.seed)) world.interactions.restoreSharedMines(states.map(relative), performance.now(), true);
+        else if (worldKey === forestWorldKey(map.seed)) world.interactions.restoreForest(states.map(relative), performance.now(), true);
         else if (!worldKey.startsWith('mine:')) world.interactions.refresh(states.map(relative), performance.now());
         chestRecoveryTimers.delete(objectId);
       } catch (err) {
@@ -552,6 +555,9 @@ async function main(): Promise<void> {
           break;
         case 'changeAppearance':
           if (client.player) world.changeAppearance(client.player.playerId, msg.appearance, now);
+          break;
+        case 'campAction':
+          if (client.player) world.campAction(client.player.playerId, msg, now);
           break;
         case 'interact':
           if (client.player) world.interact(client.player.playerId, msg.id, now);

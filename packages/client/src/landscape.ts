@@ -120,12 +120,17 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   scenery.build(resources);
 
   const expansion = map.expansion;
+  const harvestable = new Set(map.sites?.objects.filter(o=>o.kind==='timber')
+    .map(o=>Math.floor(o.z)*map.size+Math.floor(o.x)));
   const outer = expansion && new LandscapeChunks(map.size, (cx, cz) => {
     const key = chunkKey(cx, cz);
     const chunk = new Scenery(nature);
     const rand = mulberry32(map.seed ^ Math.imul(cx + 1, 0x17a445) ^ Math.imul(cz + 1, 0x9e3779b9));
     for (const obstacle of outerObstacles.get(key) ?? []) {
-      if (obstacle.kind === 'tree') addTree(chunk, obstacle, rand, map.expansion?.biomes[obstacle.z * map.size + obstacle.x], map.seed);
+      if (obstacle.kind === 'tree') {
+        const i=obstacle.z*map.size+obstacle.x;
+        addTree(chunk,obstacle,rand,expansion.biomes[i],map.seed,harvestable.has(i));
+      }
       else if (obstacle.kind === 'rock') addRock(chunk, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand);
       else if (obstacle.kind === 'wall') addWall(chunk, obstacle, rand);
       else if (obstacle.kind === 'fence') addFence(chunk, obstacle);
@@ -179,7 +184,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   };
 }
 
-function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, biome?: number, seed = 0): void {
+function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, biome?: number, seed = 0, harvestedSeparately = false): void {
   const x = obstacle.x + 0.5;
   const z = obstacle.z + 0.5;
   const height = obstacle.h;
@@ -192,7 +197,8 @@ function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, bio
   const variantAt = biome !== undefined ? spruce : pine ? spruce / .72 : (spruce - .72) / .28;
   const form = treeGrowth(seed, obstacle.x, obstacle.z, variants[Math.min(variants.length - 1, Math.floor(variantAt * variants.length))],
     biome === Biome.Pine, biome === Biome.Grove);
-  const modeled = scenery.addNature('tree', form.model, [x, 0, z],
+  // 可采树木由交互层单独控制，根部阴影和后续树木的随机序列仍保留。
+  const modeled = harvestedSeparately || scenery.addNature('tree', form.model, [x, 0, z],
     [height * form.spread, height * form.height, height * form.spread], yaw);
   scenery.add('contact', [x, 0.012, z], [2.46, 1, 2.08], 0xffffff);
   if (!modeled) {

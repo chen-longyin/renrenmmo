@@ -130,8 +130,8 @@ const loads = new WeakMap<ItemAssets, Map<ItemId, Promise<ItemModel | null>>>();
 const wearers = new WeakMap<ItemAssets, ModelSubscriptions<ItemId, ItemModel>>();
 const fileLoads = new Map<string, Promise<THREE.Object3D>>();
 
-export async function loadPickaxe(tool: import('@mmo/shared').Pickaxe): Promise<THREE.Object3D> {
-  return (await loadFile('pickaxe_' + tool + '.glb')).clone(true);
+export async function loadWorkTool(tool: import('@mmo/shared').WorkPose['tool']): Promise<THREE.Object3D> {
+  return (await loadFile(tool==='axe' ? 'logging_axe.glb' : 'pickaxe_' + tool + '.glb')).clone(true);
 }
 
 export async function loadQuiver(): Promise<THREE.Object3D> {

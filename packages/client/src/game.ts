@@ -396,7 +396,7 @@ export class Game {
     });
 
     this.interactions = new InteractionView(map, this.world.scene, hud, this.world.reflections, msg => {
-      if (msg.t === 'interact') this.clearTarget(true, 'manual');
+      if (msg.t === 'interact' || msg.t==='campAction') this.clearTarget(true, 'manual');
       net.send(msg);
     }, (x,z) => {
       // 前往交互点保留自己的提示，普通地面移动才取消旧选择。
@@ -405,9 +405,10 @@ export class Game {
       this.requestMove(x,z);
     }, (sound, object) => {
       const atForge = object.kind === 'forge';
-      this.playAt(sound, object.x, object.z, atForge || sound === 'chestUnlock');
+      this.playAt(sound, object.x, object.z, atForge || sound === 'chestUnlock', undefined,
+        sound==='treeFall' ? .45 : 0);
       if (atForge) { this.selfView?.turnTo(object.x, object.z); this.selfView?.interact(); }
-    });
+    }, nature);
     this.relics = new RelicView(map, this.world.scene, hud, this.interactions, pathfinder, m => net.send(m),
       (x,z) => this.requestMove(x,z), () => this.clearTarget(true, 'stop'), () => {
         this.headingToShop = null; this.headingToWarehouse = null; this.quest?.interrupt(); this.interactions.close();
@@ -589,7 +590,7 @@ export class Game {
       case 'partyError': this.hud.setPartyError(); this.hud.setBanner(PARTY_ERRORS[msg.reason]); break;
       case 'partyRecruit': this.hud.setPartyRecruit(msg.posts); break;
       case 'partyApplications': this.hud.setPartyApplications(msg.postId, msg.applicants); break;
-      case 'miningPose': this.applyMining(msg.id,this.viewOf(msg.id),msg.pose); break;
+      case 'workPose': this.applyWork(msg.id,this.viewOf(msg.id),msg.pose); break;
       case 'restPose': {
         const view = this.viewOf(msg.id);
         if (msg.id === this.selfId) this.selfRestAt = msg.at;
@@ -642,6 +643,10 @@ export class Game {
         if (r && msg.id === this.selectedId) this.targetHonor(r);
         break;
       }
+      case 'forest':
+        this.interactions.forest(msg.states);
+        this.hud.worldMap.setMines(msg.states, () => this.net.serverNow());
+        break;
       case 'mines':
         this.interactions.mines(msg.states, msg.pickaxe);
         this.hud.worldMap.setMines(msg.states, () => this.net.serverNow());
@@ -1116,7 +1121,7 @@ export class Game {
       this.clearTarget(false);
       if (!this.selfView) {
         this.selfView = new EntityView(info, true, this.assets, this.itemAssets, this.world.reflections);
-        this.applyMining(info.id,this.selfView,info.mining);
+        this.applyWork(info.id,this.selfView,info.work);
         this.selfView.setReducedDetail(this.quality.lowDetail);
         this.world.scene.add(this.selfView.root);
         this.hud.enterPlayer(info, this.selfView.portrait);
@@ -1183,7 +1188,7 @@ export class Game {
     if (info.kind === 'player') remote.view.setMilitary(info.military);
     remote.combatTargetId = info.combatTargetId;
     this.showCarrier(info.id, info.relicUntil ?? 0);
-    this.applyMining(info.id,remote.view,info.mining);
+    this.applyWork(info.id,remote.view,info.work);
     remote.restAt = info.restAt;
     remote.x = info.x;
     remote.z = info.z;
@@ -1308,7 +1313,7 @@ export class Game {
           (respawnAt !== undefined ? Math.max(0, respawnAt - this.net.serverNow()) : PLAYER_RESPAWN_MS);
         if (this.soundtrack) {
           this.soundtrack.resetBattle();
-          this.sound.setScene(region(this.map, this.villages, { x, z }));
+          this.sound.setScene(region(this.map, this.villages, { x, z }, this.interactions.burning));
         }
         this.sound.cancel?.('cast-' + this.selfId);
         if (sampleTime !== undefined) {
@@ -1495,20 +1500,21 @@ export class Game {
     this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH, own, group, delaySeconds);
   }
 
-  private applyMining(id:number, view:EntityView | null, pose?: import('@mmo/shared').MiningPose | null) {
+  private applyWork(id:number, view:EntityView | null, pose?: import('@mmo/shared').WorkPose | null) {
     if (!view) return;
     if (!pose) {
       this.strikeSounds.stop(id);
-      view.setMining(null);
+      view.setWork(null);
       return;
     }
     const site = this.interactions.workSite(pose.objectId), now = this.net.serverNow();
-    view.setMining(pose,now,site);
+    view.setWork(pose,now,site);
     if (!site) return;
-    const group = 'strike-' + id;
+    // 奇偶两组轮换，下一声排程时保留当前击打的余响。中断和离场同时清理两组。
+    const groups = ['strike-a-'+id,'strike-b-'+id];
     this.strikeSounds.start(id, now-pose.startedAt, MINING_MS,
-      delay => this.playAt(site.sound,site.point.x,site.point.z,id===this.selfId,group,delay),
-      () => this.sound.cancel(group));
+      (delay,beat) => this.playAt(site.sound, site.point.x, site.point.z, id===this.selfId, groups[beat%2], delay),
+      () => { for (const group of groups) this.sound.cancel(group); });
   }
 
   private onHeal(id: number, amount: number, source?: 'potion' | 'lifesteal'): void {
@@ -2837,7 +2843,7 @@ export class Game {
       ? Math.hypot(this.local.x - fromX, this.local.z - fromZ) : 0;
     this.updateSteps(dt, keyboardTravel);
     if (this.selfName && !this.selfDead) {
-      const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue));
+      const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue),this.interactions.burning);
       if (scene) this.sound.setScene(scene);
     }
 

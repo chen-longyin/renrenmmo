@@ -81,7 +81,7 @@ export interface Player extends EntityBase {
   firearm: FirearmState;
   /** 补给和施法共用的动作截止时间，不能提前射击、开始换弹或施法。 */
   firearmBlockedUntil: number;
-  mining?: import('@mmo/shared').MiningPose;
+  work?: import('@mmo/shared').WorkPose;
   /** pickaxe 随背包事务保存，重连和采集只使用已确认的工具。 */
   pickaxe: import('@mmo/shared').Pickaxe;
   publishedPickaxe: import('@mmo/shared').Pickaxe;

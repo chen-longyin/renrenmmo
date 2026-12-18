@@ -20,7 +20,7 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
   const view: InteractionView = Object.create(InteractionView.prototype);
   Object.assign(view, {
     selected: null, arrived: false, pending: false, state: null, attempt: null, forgePhase: 'idle',
-    forgePanel: panel, forgeEligible: false, returningFromBag: false, hud, prompt, action, progress,
+    forgePanel: panel, forgeEligible: false, returningFromBag: false, hud, prompt, action, progress, split:{},ignite:{},burning:new Set(),bag:{gold:0,slots:[]},
     title: {}, hint: {}, lastUi: 0, notice: {}, noticeUntil: 0,
     fragments:{ update: vi.fn() }, effects: { update: vi.fn() }, decorations: [], batches: [], send, move, cue, notify: vi.fn(),
     states: new Map([object, other].map(o => [o.id, { id: o.id, phase: 'ready', generation: 0, until: 0 }])),
@@ -281,6 +281,7 @@ it('四声落镐由时钟排程，进入视野从下一击开始，取消和离�
     expect(cue.mock.calls[0][0]).toBeCloseTo(.82);
     vi.advanceTimersByTime(5000);
     expect(cue).toHaveBeenCalledTimes(4);
+    expect(cue.mock.calls.map(([,beat])=>beat)).toEqual([0,1,2,3]);
     cue.mockClear();
     track.start(12,2500,4000,cue,cancel);
     expect(cue.mock.calls[0][0]).toBeCloseTo(.32);

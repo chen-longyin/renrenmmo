@@ -605,6 +605,18 @@
   },
   "foley": {
     "mix": {
+      "chopWood": {
+        "gain": 0.56,
+        "jitter": 0.06
+      },
+      "splitWood": {
+        "gain": 0.48,
+        "jitter": 0.05
+      },
+      "treeFall": {
+        "gain": 0.46,
+        "jitter": 0.04
+      },
       "mineIron": {
         "gain": 0.44,
         "jitter": 0.06
@@ -702,6 +714,171 @@
       ]
     },
     "layers": {
+      "chopWood": [
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 2100,
+          "to": 460,
+          "duration": 0.14,
+          "decay": 0.028,
+          "gain": 0.81
+        },
+        {
+          "type": "triangle",
+          "from": 370,
+          "to": 177.6,
+          "duration": 0.12,
+          "attack": 0.002,
+          "decay": 0.027,
+          "gain": 0.67
+        },
+        {
+          "type": "sine",
+          "from": 222,
+          "to": 133.2,
+          "duration": 0.18,
+          "attack": 0.003,
+          "decay": 0.043,
+          "gain": 0.75
+        },
+        {
+          "type": "noise",
+          "pass": "high",
+          "from": 3150,
+          "at": 0.032,
+          "duration": 0.09,
+          "attack": 0.001,
+          "decay": 0.012,
+          "gain": 0.46
+        },
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 1120,
+          "at": 0.048,
+          "to": 810,
+          "duration": 0.17,
+          "attack": 0.001,
+          "decay": 0.031,
+          "gain": 0.34
+        }
+      ],
+      "splitWood": [
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 3520,
+          "to": 460,
+          "duration": 0.14,
+          "decay": 0.028,
+          "gain": 0.81
+        },
+        {
+          "type": "triangle",
+          "from": 605,
+          "to": 290.4,
+          "duration": 0.12,
+          "attack": 0.002,
+          "decay": 0.027,
+          "gain": 0.67
+        },
+        {
+          "type": "sine",
+          "from": 363,
+          "to": 217.79999999999998,
+          "duration": 0.18,
+          "attack": 0.003,
+          "decay": 0.043,
+          "gain": 0.75
+        },
+        {
+          "type": "noise",
+          "pass": "high",
+          "from": 3150,
+          "at": 0.032,
+          "duration": 0.09,
+          "attack": 0.001,
+          "decay": 0.012,
+          "gain": 0.46
+        },
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 1120,
+          "at": 0.048,
+          "to": 810,
+          "duration": 0.17,
+          "attack": 0.001,
+          "decay": 0.031,
+          "gain": 0.34
+        }
+      ],
+      "treeFall": [
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 3200,
+          "to": 1200,
+          "duration": 0.52,
+          "attack": 0.029,
+          "decay": 0.148,
+          "gain": 0.28
+        },
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 3300,
+          "to": 600,
+          "at": 0.12,
+          "duration": 0.41,
+          "decay": 0.114,
+          "gain": 0.26
+        },
+        {
+          "type": "noise",
+          "pass": "low",
+          "from": 1850,
+          "to": 190,
+          "at": 0.16,
+          "duration": 0.9,
+          "attack": 0.41,
+          "decay": 0.25,
+          "gain": 0.66
+        },
+        {
+          "type": "noise",
+          "pass": "band",
+          "from": 3400,
+          "to": 1120,
+          "at": 0.29,
+          "duration": 0.82,
+          "attack": 0.38,
+          "decay": 0.14,
+          "gain": 0.31
+        },
+        {
+          "type": "sine",
+          "from": 119,
+          "to": 55,
+          "at": 0.76,
+          "duration": 0.4,
+          "attack": 0.018,
+          "decay": 0.09,
+          "gain": 0.85
+        },
+        {
+          "type": "noise",
+          "pass": "low",
+          "from": 920,
+          "to": 102,
+          "at": 0.77,
+          "duration": 0.38,
+          "attack": 0.014,
+          "decay": 0.094,
+          "gain": 0.93
+        }
+      ],
       "mineIron": [
         {
           "type": "noise",

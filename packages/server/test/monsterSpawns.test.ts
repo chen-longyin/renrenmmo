@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultAppearance, ELITE_MONSTER_COUNT, emptyMap, generateMap, inStarterRegion, isWalkable, MONSTER_COUNT,
-  MONSTER_RESPAWN_MIN_MS, MONSTER_RESPAWN_MAX_MS,
+  MONSTER_AGGRO_RADIUS, MONSTER_AMBIENT, MONSTER_RESPAWN_MIN_MS, MONSTER_RESPAWN_MAX_MS,
   MONSTERS, monsterPopulation, monsterXpMilli, Pathfinder, questSnapshot, readQuestState,
   MONSTER_HABITAT_RADIUS, REGULAR_MONSTER_KINDS, SAFE_ZONE_RADIUS, STARTER_HIGH_LEVEL_MARGIN, STARTER_MONSTERS,
   riverBank, Terrain, TICK_MS, totalXpForLevel, villagePositions, WILD_MONSTER_COUNT,
@@ -19,6 +19,11 @@ describe('双村和外围怪物规划', () => {
     const villages = villagePositions(map.size);
     expect(MONSTER_COUNT).toBe(446);
     expect(spawns).toHaveLength(MONSTER_COUNT);
+    const margin = MONSTER_AGGRO_RADIUS + Math.max(...Object.values(MONSTER_AMBIENT).map(a=>a.radius));
+    const sites = map.sites!.objects.filter(o=>o.kind==='hearth' || o.kind==='timber');
+    const away = (p:{x:number;z:number})=>sites.every(o=>(p.x-o.at.x)**2+(p.z-o.at.z)**2 > margin**2);
+    expect(spawns.every(away)).toBe(true);
+    expect([...habitats.values()].every(h=>h.points.every(away))).toBe(true);
     const starters = spawns.filter(s => s.starterVillage);
     expect(starters).toHaveLength(60);
     const elites = spawns.filter(s => s.elite);

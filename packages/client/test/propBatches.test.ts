@@ -12,6 +12,11 @@ afterEach(() => vi.restoreAllMocks());
 
 function setup(failOnce?: string) {
   const images = new Map<string, Set<string>>();
+  // 独立装载的林木和手持工具有自己的分辨率，不能和静态合批道具按贴图名混算。
+  const parts = new GLTFLoader().register(parser => {
+    parser.loadTextureImage = async () => new THREE.Texture();
+    return { name:'standalone-parts' };
+  });
   const loader = new GLTFLoader().register(parser => {
     // Node 不解码 WebP，保留实际的贴图名并对比同名图片的压缩字节。
     parser.loadTextureImage = async (_, index) => {
@@ -32,7 +37,7 @@ function setup(failOnce?: string) {
       throw new Error('模拟下载失败');
     }
     const file = new URL('../public/' + url.slice(url.indexOf('models/')), import.meta.url);
-    return loader.parseAsync(Uint8Array.from(readFileSync(file)).buffer, '');
+    return (url.includes('models/props/') ? loader : parts).parseAsync(Uint8Array.from(readFileSync(file)).buffer, '');
   });
   const map = generateMap(20261127);
   const view: InteractionView = Object.create(InteractionView.prototype);
@@ -66,6 +71,8 @@ describe('真实场景道具合批', () => {
     const veins = targets.filter(t => t.object.mine);
     expect(veins).toHaveLength(25);
     for (const t of veins) expect(t.ore?.children).toHaveLength(t.object.mine === 'rich' ? 2 : 1);
+    expect(targets.filter(t=>t.tree)).toHaveLength(16);
+    expect(targets.filter(t=>t.block)).toHaveLength(4);
     expect(images.size).toBe(13);
     for (const [name, digests] of images) expect(digests.size, name).toBe(1);
     const active = decorations.filter(d => d.root.parent);

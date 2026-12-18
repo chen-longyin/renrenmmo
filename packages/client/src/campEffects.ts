@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { WorldObject } from '@mmo/shared';
+interface FireSite { id:string; kind:string; x:number; z:number }
 
 /** 使用授权贴图的轻量公告板特效，场景道具仍全部来自真实模型。 */
 export class CampEffects {
   private readonly root = new THREE.Group();
-  private readonly fires: { object: WorldObject; sprites: THREE.Sprite[] }[] = [];
+  private readonly fires: { object: FireSite; sprites: THREE.Sprite[] }[] = [];
   private readonly sparks: THREE.Sprite[] = [];
   private readonly light = new THREE.PointLight(0xffb252, 0, 7, 2);
   private readonly textures: THREE.Texture[] = [];
@@ -12,13 +12,14 @@ export class CampEffects {
   private elapsed = 0;
   private burstLeft = 0;
   private burstAt = new THREE.Vector3();
-  constructor(scene: THREE.Scene, objects: readonly WorldObject[]) {
+  constructor(scene: THREE.Scene, objects: readonly FireSite[],
+    url=(file:string)=>`${import.meta.env.BASE_URL}effects/${file}`) {
     scene.add(this.root);
     this.root.add(this.light);
     const loader = new THREE.TextureLoader();
     const load = (file: string) => {
       const map = loader.load(
-        `${import.meta.env.BASE_URL}effects/${file}`,
+        url(file),
         (texture) => {
           if (this.disposed) texture.dispose();
         },
@@ -27,7 +28,8 @@ export class CampEffects {
           /* 贴图失败不阻断场景交互。 */
         },
       );
-      map.colorSpace = THREE.SRGBColorSpace;
+      // Kenney 粒子灰度表示能量强度，按线性遮罩采样，避免日光下火苗消失。
+      map.colorSpace = THREE.NoColorSpace;
       this.textures.push(map);
       return map;
     };
@@ -50,20 +52,24 @@ export class CampEffects {
       return result;
     };
     for (const object of objects)
-      if (object.kind === 'campfire')
+      if (object.kind === 'campfire' || object.kind === 'hearth')
         this.fires.push({ object, sprites: Array.from({ length: 3 }, () => sprite(flame, 0xffa435)) });
     for (let i = 0; i < 8; i++) this.sparks.push(sprite(spark, 0xffcf73));
   }
-  forge(object: WorldObject): void {
+  forge(object: FireSite): void {
     this.burstAt.set(object.x, 1.05, object.z);
     this.burstLeft = 0.65;
   }
-  update(x: number, z: number, dt: number, reduced: boolean): void {
+  update(x: number, z: number, dt: number, reduced: boolean, burning?: ReadonlySet<string>): void {
     this.elapsed += dt;
     this.burstLeft = Math.max(0, this.burstLeft - dt);
-    let closest: WorldObject | undefined,
+    let closest: FireSite | undefined,
       distance = 12;
     for (const { object, sprites } of this.fires) {
+      if (object.kind === 'hearth' && !burning?.has(object.id)) {
+        for (const sprite of sprites) sprite.visible=false;
+        continue;
+      }
       const d = Math.hypot(object.x - x, object.z - z);
       if (d < distance) {
         distance = d;
@@ -73,9 +79,10 @@ export class CampEffects {
         s.visible = d < (reduced ? 16 : 28) && (!reduced || i === 0);
         if (!s.visible) return;
         const phase = this.elapsed * (2.1 + i * 0.17) + i * 2;
-        s.position.set(object.x + Math.sin(phase) * 0.07, 0.74 + i * 0.06, object.z + Math.cos(phase) * 0.07);
-        s.scale.set(0.42 + Math.sin(phase * 1.7) * 0.04, 0.62 + Math.cos(phase) * 0.09, 1);
-        s.material.opacity = i === 0 ? 0.85 : 0.35;
+        s.position.set(object.x + Math.sin(phase) * .085, .64 + i * .06, object.z + Math.cos(phase) * .085);
+        s.scale.set(.92 + Math.sin(phase * 1.7) * .095, 1.16 + Math.cos(phase) * .14, 1);
+        s.material.rotation = Math.cos(phase)*.16;
+        s.material.opacity = i === 0 ? .98 : .49;
       });
     }
     // 只保留一盏不投影的局部光；低画质关闭强度，不新增阴影通道。

@@ -11,17 +11,17 @@ interface Track { timer?:ReturnType<typeof setTimeout>; cancel:()=>void }
 /** 每个角色只排下一击。浏览器掉帧仍由 Web Audio 对时，后台恢复时跳过已经过去的节拍。 */
 export class StrikeSounds {
   private readonly active = new Map<number,Track>();
-  start(id:number, ageMs:number, durationMs:number, schedule:(seconds:number)=>void, cancel:()=>void) {
+  start(id:number, ageMs:number, durationMs:number, schedule:(seconds:number, beat:number)=>void, cancel:()=>void) {
     this.stop(id);
     const start = performance.now()-Math.max(0,ageMs);
     const track:Track = {cancel};
     const next = () => {
       const elapsed = (performance.now()-start)/1000;
-      const due = strikeNumber(elapsed)+STRIKE_TIME;
+      const beat = strikeNumber(elapsed), due = beat+STRIKE_TIME;
       if (due*1000>=durationMs) { this.active.delete(id); return; }
       const delay = due-elapsed;
-      schedule(delay);
-      track.timer = setTimeout(next, (delay+.36)*1000);
+      schedule(delay,beat);
+      track.timer = setTimeout(next, (delay+.08)*1000);
     };
     this.active.set(id,track);
     next();

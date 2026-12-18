@@ -19,8 +19,9 @@ import { isFaction } from './villages';
 import type { Faction } from './villages';
 import { BAG_SIZE, isEquipSlot, isItemId, ITEMS } from './items';
 import { isGem, weaponGem } from './items';
+import type { CampRequest } from './forestry';
 import { readSmith } from './mining';
-import type { SmithRequest, MiningPose, Pickaxe } from './mining';
+import type { SmithRequest, WorkPose, Pickaxe } from './mining';
 import type { GemId, AffixMap, EnhanceMap, Equipment, EquipSlot, ItemId } from './items';
 import { ENHANCE_ERRORS } from './enhance';
 import type { EnhanceProblem } from './enhance';
@@ -103,7 +104,7 @@ export interface CharacterInfo {
   reloadUntil?: number;
   /** 服务端确认的营火朝向点；仅用于休息姿态，不参与移动。 */
   restAt?: Point;
-  mining?: MiningPose;
+  work?: WorkPose;
   /** 当前攻击目标仅用于战斗朝向；伤害仍由服务器判定。 */
   combatTargetId?: number;
   /** 双手斧处于交战握姿。进场时也同步，和是否锁定目标相互独立。 */
@@ -249,6 +250,7 @@ export type ClientMsg =
   | MilitaryRequest
   | MilitaryCraft
   | { t: 'reload' }
+  | CampRequest
   | { t: 'interact'; id: string }
   | { t: 'cancelInteraction' }
   /** 铁匠强化：只能逐级强化背包里单独一格的装备，失败最多降 1 级。 */
@@ -342,8 +344,9 @@ export type ServerMsg =
   /** 选中怪物的仇恨概况；不可靠，只发给当前选中它的玩家。 */
   | { t: 'threatState'; id: number; targetId: number | null;
       tauntUntil: number; top: { playerId: number; share: number }[]; you: ThreatOwn | null }
+  | { t: 'forest'; states: ChestState[] }
   | { t: 'mines'; states: ChestState[]; pickaxe?: Pickaxe }
-  | { t: 'miningPose'; id: number; pose: MiningPose | null }
+  | { t: 'workPose'; id: number; pose: WorkPose | null }
   | { t: 'smithResult'; requestId: number; ok: boolean; text: string }
   | { t: 'chests'; states: ChestState[] }
   | { t: 'interaction'; state: InteractionState | null }
@@ -555,6 +558,10 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       return appearance && appearanceAvailable(appearance) ? { t: 'changeAppearance', appearance } : null;
     }
     case 'cancelInteraction': return { t: 'cancelInteraction' };
+    case 'campAction':
+      if (Object.keys(m).length !== 4 || typeof m.id !== 'string' || !/^hearth_[a-z_]{1,33}$/.test(m.id) ||
+          !isPositiveId(m.requestId) || (m.action !== 'split' && m.action !== 'light')) return null;
+      return { t:'campAction', id:m.id, action:m.action, requestId:m.requestId };
     case 'interact':
       return typeof m.id === 'string' && /^[a-z_]{1,40}$/.test(m.id) ? { t: 'interact', id: m.id } : null;
     case 'smith': return readSmith(m);

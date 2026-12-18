@@ -102,7 +102,7 @@ describe('探索地图', () => {
     const features = (m: GameMap) => ({
       landmarks: m.landmarks.map(l => l.name),
       bridges: m.bridges.filter(b => b.id !== 'north3').map(({ id, w, d, style }) => ({ id, w, d, style })),
-      objects: m.sites!.objects.filter(o => !o.mine).map(o => [o.id, o.model, o.chest]),
+      objects: m.sites!.objects.filter(o => !o.mine && o.kind!=='timber' && o.kind!=='hearth').map(o => [o.id, o.model, o.chest]),
       story: m.sites!.story!.map(o => o.id),
       props: m.sites!.props.filter(p => riverBank(m, p.x, p.z) !== 'island').map(o => [o.model, o.height]),
       discoveries: m.expansion!.discoveries.map(d => d.name),

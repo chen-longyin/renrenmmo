@@ -1,4 +1,5 @@
 import {
+  forestWorldKey, HEARTH_BURN_MS, TIMBER_REGROW_MS, prepareForestry,
   CORE_VEIN_ID, MINING_MS, WORK_STANCE_RANGE, MINES, miningReward, mineWorldKey,
   CAMP_HEAL_FRACTION,
   CHESTS,
@@ -17,7 +18,7 @@ import {
   RUNE_RECIPES,
 } from '@mmo/shared';
 import type {
-  ChestState,
+  CampAction, ForestryAction, ChestState,
   InteractionState,
   InteractionError,
   WorldObject,
@@ -32,7 +33,7 @@ const CORE_WARNING_MS = 60_000;
 export interface InteractionHost {
   worldKey: string;
   seed?: number;
-  mining?(p: Player, object: WorldObject | null, startedAt?: number): void;
+  work?(p: Player, object: WorldObject | null, startedAt?: number): void;
   blocked?(p: Player): boolean;
   objects: readonly WorldObject[];
   reachable(p: Player, object: WorldObject): boolean;
@@ -51,6 +52,7 @@ interface Action {
 }
 /** 场景物的同步状态机。所有落库工作都经宿主的事务队列完成。 */
 export class WorldInteractions {
+  readonly forest = new Map<string, ChestState>();
   readonly sharedMines = new Map<string, ChestState>();
   readonly chests = new Map<string, ChestState>();
   private readonly actions = new Map<number, Action>();
@@ -66,6 +68,8 @@ export class WorldInteractions {
   ) {
     for (const object of host.objects) if (object.mine && MINES[object.mine].shared)
       this.sharedMines.set(object.id, this.fresh(object.id));
+    for (const object of host.objects) if (object.kind==='timber' || object.kind==='hearth')
+      this.forest.set(object.id,this.fresh(object.id));
     this.objects = new Map(host.objects.map((o) => [o.id, o]));
     for (const object of host.objects)
       if (object.kind === 'chest')
@@ -83,12 +87,23 @@ export class WorldInteractions {
       if (notify) this.host.broadcast({ t: 'mines', states: [{ ...current }] });
     }
   }
+  restoreForest(states:readonly ChestState[], now:number, notify=false):void {
+    for (const state of states) {
+      if (!this.forest.has(state.id)) continue;
+      const current: ChestState = { ...state, phase: state.until > now ? 'cooldown' : 'ready' };
+      this.forest.set(state.id,current);
+      if (notify) this.publishForest(current);
+    }
+  }
+  private publishForest(node:ChestState) {
+    this.host.broadcast({ t:'forest', states:[{...node}] });
+  }
   private publishMine(p: Player, state: ChestState): void {
     const message: ServerMsg = { t: 'mines', states: [{ ...state }] };
     if (this.sharedMines.has(state.id)) this.host.broadcast(message);
     else p.conn.send(message);
   }
-  private miningProblem(p: Player, now: number): InteractionError | null {
+  private workProblem(p: Player, now: number): InteractionError | null {
     if (now - p.lastCombatAt < REGEN_DELAY_MS || now - p.lastPvpAt < PVP_DISCONNECT_MS) return 'combat';
     if (p.motion || p.mageCast || p.profession.sequence || p.firearm.reloadUntil !== null ||
         p.queued || p.pathJobSeq !== null || this.host.blocked?.(p)) return 'busy';
@@ -96,7 +111,7 @@ export class WorldInteractions {
   }
   private startMining(p: Player, object: WorldObject, now: number): boolean {
     const kind = object.mine!;
-    const issue = this.miningProblem(p, now);
+    const issue = this.workProblem(p, now);
     if (issue) return this.error(p, issue);
     if (MINES[kind].steel && p.publishedPickaxe !== 'steel') return this.error(p, 'pickaxe');
     const map = MINES[kind].shared ? this.sharedMines : p.mines;
@@ -109,7 +124,7 @@ export class WorldInteractions {
     state.until = now + MINING_MS;
     map.set(object.id, state);
     this.publishMine(p, state);
-    this.host.mining?.(p, object, now);
+    this.host.work?.(p, object, now);
     const progress: InteractionState = { objectId: object.id, phase: 'mining', until: state.until };
     this.actions.set(p.id, { p, object, state: progress, nextHeal: 0 });
     p.conn.send({ t: 'interaction', state: { ...progress } });
@@ -119,13 +134,13 @@ export class WorldInteractions {
     const { p, object, state } = action;
     const kind = object.mine!, config = MINES[kind];
     const node = (MINES[kind].shared ? this.sharedMines : p.mines).get(object.id)!;
-    if (this.miningProblem(p, now) || node.phase !== 'opening') return this.cancel(p);
+    if (this.workProblem(p, now) || node.phase !== 'opening') return this.cancel(p);
     if (now < state.until) return;
     if (!miningReward(p.bag, kind, true)) {
       this.cancel(p); this.error(p, 'bagFull'); return;
     }
     p.bag = miningReward(p.bag, kind, config.chance > 0 && this.miningRandom() < config.chance)!;
-    this.host.mining?.(p, null);
+    this.host.work?.(p, null);
     state.phase = node.phase = 'settling';
     state.until = node.until = 0;
     this.publishMine(p, node);
@@ -140,6 +155,87 @@ export class WorldInteractions {
       this.actions.delete(p.id);
       this.publishMine(p, node);
       p.conn.send({ t: 'interaction', state: null });
+    });
+  }
+  /** 同一树木独占，劈柴只锁当前木墩，旁边已经点燃的火仍可以休息。 */
+  private beginWork(p:Player, object:WorldObject, job:ForestryAction, now:number):boolean {
+    const problem = this.workProblem(p,now);
+    if (problem) return this.error(p,problem);
+    const node = this.forest.get(object.id)!;
+    if (job==='split') {
+      for (const a of this.actions.values())
+        if (a.object===object && a.state.phase==='splitting') return this.error(p,'busy');
+    } else {
+      if (node.phase==='cooldown' && node.until<=now) node.phase='ready';
+      if (node.phase==='cooldown') return this.error(p,job==='light' ? 'burning' : 'depleted');
+      if (node.phase!=='ready') return this.error(p,'busy');
+    }
+    const preview = prepareForestry(p.bag,job);
+    if (typeof preview==='string') return this.error(p,preview);
+    const state:InteractionState = { objectId:object.id, until:now+MINING_MS,
+      phase:job==='chop' ? 'chopping' : job==='split' ? 'splitting' : 'settling' };
+    const action = {p,object,state,nextHeal:0};
+    this.actions.set(p.id,action);
+    if (job==='light') {
+      this.finishWork(action,job,preview,now);
+      return true;
+    }
+    if (job==='chop') {
+      node.phase='opening';
+      node.until=state.until;
+      this.publishForest(node);
+    }
+    this.host.work?.(p,object,now);
+    p.conn.send({t:'interaction',state:{...state}});
+    return true;
+  }
+  camp(p:Player, id:string, job:CampAction, now:number):boolean {
+    const object=this.objects.get(id);
+    if (!object || object.kind!=='hearth') return this.error(p,'invalid');
+    const problem=this.valid(p,object,job==='split');
+    if (problem) return this.error(p,problem);
+    if (this.actions.has(p.id)) return this.error(p,'busy');
+    return this.beginWork(p,object,job,now);
+  }
+  private advanceWork(action:Action, now:number) {
+    const {p,object,state}=action;
+    if (this.workProblem(p,now)) return this.cancel(p);
+    if (now<state.until) return;
+    const job=state.phase==='chopping' ? 'chop' : 'split';
+    if (job==='chop' && this.forest.get(object.id)?.phase!=='opening') return this.cancel(p);
+    const next=prepareForestry(p.bag,job);
+    if (typeof next==='string') {
+      this.cancel(p);
+      this.error(p,next);
+      return;
+    }
+    this.finishWork(action,job,next,now);
+  }
+  private finishWork(action:Action, job:ForestryAction, next:Player['bag'], now:number) {
+    const {p,object,state}=action;
+    if (job!=='light') this.host.work?.(p,null);
+    p.bag=next;
+    state.phase='settling'; state.until=0;
+    p.conn.send({t:'interaction',state:{...state}});
+    const node=job==='split' ? undefined : this.forest.get(object.id);
+    const cooldownMs=job==='light' ? HEARTH_BURN_MS : TIMBER_REGROW_MS;
+    if (node) {
+      node.phase='settling'; node.until=0;
+      this.publishForest(node);
+    }
+    // 树木刷新和火焰熄灭均从数据库确认时起算。木墩没有世界冷却，劈柴只提交个人背包。
+    this.host.transfer(p,node ? {
+      kind:'chest',worldKey:forestWorldKey(this.host.seed??0),objectId:object.id,
+      generation:node.generation,cooldownMs,stacks:[],
+    } : {kind:'inventory'},now,(_id,at)=>{
+      if (node) {
+        node.generation++;
+        node.phase='cooldown';
+        node.until=at+cooldownMs;
+        this.publishForest(node);
+      }
+      this.actions.delete(p.id);
+      p.conn.send({t:'interaction',state:null});
     });
   }
   restore(states: readonly ChestState[], now: number): void {
@@ -161,6 +257,7 @@ export class WorldInteractions {
   welcome(p: Player): void {
     if (!this.objects.size) return;
     p.conn.send({ t: 'mines', pickaxe: p.publishedPickaxe, states: [...this.sharedMines.values(), ...p.mines.values()].map(s => ({ ...s })) });
+    if (this.forest.size) p.conn.send({t:'forest',states:[...this.forest.values()].map(s=>({...s}))});
     p.conn.send({ t: 'chests', states: [...this.chests.values()].map((s) => ({ ...s })) });
     p.conn.send({ t: 'interaction', state: this.actions.get(p.id)?.state ?? null });
     // 重连回到同一个实体时，把还没选的候选补发给玩家。
@@ -174,11 +271,11 @@ export class WorldInteractions {
     p.conn.send({ t: 'interactionError', reason });
     return false;
   }
-  private valid(p: Player, object: WorldObject): InteractionError | null {
+  private valid(p: Player, object: WorldObject, splitting = false): InteractionError | null {
     if (p.dead || p.disconnectedUntil !== null) return 'dead';
     if (p.lootWrites || p.moving || p.path || p.pendingTarget || p.targetId) return 'busy';
     if (
-      Math.hypot(p.x - object.at.x, p.z - object.at.z) > (object.mine ? WORK_STANCE_RANGE : INTERACTION_RANGE) ||
+      Math.hypot(p.x - object.at.x, p.z - object.at.z) > (object.mine || object.kind==='timber' || splitting ? WORK_STANCE_RANGE : INTERACTION_RANGE) ||
       !this.host.reachable(p, object)
     )
       return 'distance';
@@ -191,6 +288,8 @@ export class WorldInteractions {
     if (problem) return this.error(p, problem);
     if (this.actions.has(p.id)) return this.error(p, 'busy');
     if (object.kind === 'mine') return this.startMining(p, object, now);
+    if (object.kind === 'timber') return this.beginWork(p,object,'chop',now);
+    if (object.kind === 'hearth' && !this.lit(object,now)) return this.error(p,'extinguished');
     if (object.kind === 'chest') {
       const chest = this.chests.get(id)!;
       if (chest.phase !== 'ready') return this.error(p, 'busy');
@@ -210,6 +309,10 @@ export class WorldInteractions {
     p.conn.send({ t: 'interaction', state: { ...state } });
     return true;
   }
+  private lit(object:WorldObject,now:number):boolean {
+    const node=this.forest.get(object.id);
+    return node?.phase==='cooldown' && node.until>now;
+  }
   cancel(p: Player): void {
     const action = this.actions.get(p.id);
     if (!action || action.state.phase === 'settling') return;
@@ -218,8 +321,16 @@ export class WorldInteractions {
     if (action.state.phase === 'mining') {
       const node = (MINES[action.object.mine!].shared ? this.sharedMines : p.mines).get(action.object.id)!;
       node.phase = 'ready'; node.until = 0;
-      this.host.mining?.(p, null);
+      this.host.work?.(p, null);
       this.publishMine(p, node);
+    }
+    if (action.state.phase==='chopping' || action.state.phase==='splitting') {
+      this.host.work?.(p,null);
+      const node = this.forest.get(action.object.id);
+      if (action.state.phase==='chopping' && node?.phase==='opening') {
+        node.phase='ready'; node.until=0;
+        this.publishForest(node);
+      }
     }
     const chest = this.chests.get(action.object.id);
     if (chest?.phase === 'opening') {
@@ -289,6 +400,10 @@ export class WorldInteractions {
       this.warnedCoreGeneration = core.generation;
       this.host.notice?.('铁心洲中央的富集精铁矿脉将在一分钟内刷新。');
     }
+    for (const node of this.forest.values()) if (node.phase==='cooldown' && now>=node.until) {
+      node.phase='ready'; node.until=0;
+      this.publishForest(node);
+    }
     for (const node of this.sharedMines.values()) if (node.phase === 'cooldown' && now >= node.until) {
       node.phase = 'ready';
       this.host.broadcast({ t: 'mines', states: [{ ...node }] });
@@ -301,13 +416,14 @@ export class WorldInteractions {
     for (const action of this.actions.values()) {
       const { p, object, state } = action;
       if (state.phase === 'settling') continue;
-      if (this.valid(p, object)) {
+      if (this.valid(p, object, state.phase==='splitting')) {
         this.cancel(p);
         continue;
       }
       if (state.phase === 'mining') { this.mine(action, now); continue; }
+      if (state.phase==='chopping' || state.phase==='splitting') { this.advanceWork(action,now); continue; }
       if (state.phase === 'resting') {
-        if (now - p.lastCombatAt < REGEN_DELAY_MS || p.hp >= p.maxHp) {
+        if ((object.kind==='hearth' && !this.lit(object,now)) || now - p.lastCombatAt < REGEN_DELAY_MS || p.hp >= p.maxHp) {
           this.cancel(p);
           continue;
         }

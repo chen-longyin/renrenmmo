@@ -24,7 +24,7 @@ function setIconKey(item: ItemId): ItemId {
 }
 
 export function equipmentIcon(item: ItemId) {
-  if (ITEMS[item].mining || ITEMS[item].runeDrop) return { file: item + '.webp' };
+  if (ITEMS[item].mining || ITEMS[item].forestry || ITEMS[item].runeDrop) return { file: item + '.webp' };
   const source = ITEMS[item].set || ITEMS[item].series ? setIconKey(item) : equipmentArt(item);
   if (/^(pistol|mage_staff|bow|mail)_/.test(source)) return { file: source + '.webp' };
   const weapon = QUATERNIUS_WEAPON_ITEMS.indexOf(source);

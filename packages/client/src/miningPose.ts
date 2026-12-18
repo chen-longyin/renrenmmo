@@ -7,6 +7,7 @@ const rot = (joint:Object3D) => joint.getWorldQuaternion(new Quaternion());
 
 // 两把镐的刃尖都在正 X 的极点。坐标来自成品 GLB，在游戏测试中与真实顶点比对。
 export const PICK_TIP = new Vector3(.403,.484,0);
+export const AXE_TIP = new Vector3(.294,.522,0);
 export const STRIKE_TIME = .82;
 export type Contact = { x:number; y:number; z:number };
 
@@ -49,7 +50,7 @@ export class MiningSwing {
     this.aim(lower,pos(hand).sub(pivot),axis.multiplyScalar(d).add(shoulder).sub(pivot));
     hand.quaternion.copy(rot(lower).invert().multiply(palm));
   }
-  apply(root:Object3D, tool:Object3D, seconds:number, contact?: Contact) {
+  apply(root:Object3D, tool:Object3D, seconds:number, contact?: Contact, axe=false) {
     if (this.joints.length !== 7) return;
     for (const {bone,q} of this.joints) q.copy(bone.quaternion);
     this.applied = true;
@@ -58,7 +59,7 @@ export class MiningSwing {
       : t < STRIKE_TIME ? 1-smooth((t-.54)/(STRIKE_TIME-.54))
       : .08*smooth((t-STRIKE_TIME)/(1-STRIKE_TIME));
     const bounce = .126*Math.sin(Math.PI*smooth((t-STRIKE_TIME)/(1-STRIKE_TIME)));
-    const tilt = 1.305 - 1.585*lift - bounce;
+    const tilt = (axe ? 1.46-1.74*lift : 1.305-1.585*lift) - bounce;
     this.spine.rotateX(.55-.68*lift);
     this.spine.rotateY(-.13+.26*lift);
     const facing = rot(root);
@@ -70,11 +71,12 @@ export class MiningSwing {
     const shaft = v(-.03,Math.cos(tilt),Math.sin(tilt)).normalize().applyQuaternion(facing);
     const edge = v(0,-Math.sin(tilt),Math.cos(tilt)).applyQuaternion(facing);
     const normal = edge.clone().cross(shaft).normalize();
-    const scale = Math.max(1.02,length / .51);
+    // 斧刃比矿镐短，握姿保留两腕的弯曲余量，避免最远站位时肘关节伸直离柄。
+    const scale = Math.max(1.02,length / .51) * (axe ? 1.04 : 1);
     const orientation = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(edge,shaft,normal));
     // 两腕与刃尖共用一根柄的刚体变换。接近接触帧时才修正落点，保留举镐弧线。
     if (contact) {
-      const tip = PICK_TIP.clone().applyQuaternion(orientation).multiplyScalar(scale)
+      const tip = (axe ? AXE_TIP : PICK_TIP).clone().applyQuaternion(orientation).multiplyScalar(scale)
         .addScaledVector(shaft,.12*scale);
       const correction = v(contact.x,contact.y,contact.z).sub(tip).sub(center);
       const weight = smooth((t-.57)/(STRIKE_TIME-.57)) * (1-smooth((t-STRIKE_TIME)/(1-STRIKE_TIME)));

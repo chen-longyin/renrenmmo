@@ -1,4 +1,4 @@
-import { loadPickaxe } from './drops';
+import { loadWorkTool } from './drops';
 import { MiningSwing, STRIKE_TIME, strikeNumber, type Contact } from './miningPose';
 import { rankLabel } from './militaryBadge';
 import type { MilitaryBadge } from '@mmo/shared';
@@ -414,8 +414,8 @@ export class EntityView {
   }
 
   private miningSwing?: MiningSwing;
-  private mining?: import('@mmo/shared').MiningPose;
-  private miningSince = 0;
+  private work?: import('@mmo/shared').WorkPose;
+  private workSince = 0;
   private lastStrike = 0;
   private workSite?: {point: Contact; strike(beat:number):void};
   private pickaxe?: THREE.Object3D;
@@ -869,7 +869,7 @@ export class EntityView {
       this.shieldPose = ShieldGripPose.fromModel(model);
       if (this.player) {
         this.professionPose = new ProfessionPose(model);
-        if (this.mining) this.miningSwing = new MiningSwing(model);
+        if (this.work) this.miningSwing = new MiningSwing(model);
         if (this.bowDraw) this.professionPose.start(this.bowDraw.skill);
       }
       if (this.player) this.stridePose = StridePose.fromModel(model);
@@ -1058,8 +1058,8 @@ export class EntityView {
     const travelling = moving && !correcting;
     if (this.monsterKind || (this.player && travelling)) this.motionDistance += Math.hypot(dx, dz);
     const jumping = this.combatPose?.skill === 'jump';
-    if (this.mining && !moving) {
-      const point = this.workSite?.point ?? this.mining;
+    if (this.work && !moving) {
+      const point = this.workSite?.point ?? this.work;
       this.targetYaw = Math.atan2(point.x-x,point.z-z);
     }
     else if (combatFacing !== undefined && !jumping) this.targetYaw = combatFacing;
@@ -1627,12 +1627,12 @@ export class EntityView {
   }
 
   /** 收到动作或中途进入视野时对齐服务器的起点，跳过已经过去的敲击。 */
-  setMining(pose?: import('@mmo/shared').MiningPose | null, serverNow = 0, site?: EntityView['workSite']): void {
-    if (!this.player || (!pose && !this.mining)) return;
+  setWork(pose?: import('@mmo/shared').WorkPose | null, serverNow = 0, site?: EntityView['workSite']): void {
+    if (!this.player || (!pose && !this.work)) return;
     this.miningSwing?.restore();
     this.pickaxe?.removeFromParent();
     this.pickaxe = undefined;
-    this.mining = pose ?? undefined;
+    this.work = pose ?? undefined;
     this.workSite = site;
     this.updateHeldItems();
     if (!pose) return;
@@ -1640,11 +1640,11 @@ export class EntityView {
     this.turnTo(point.x, point.z);
     this.interruptBow();
     const age = Math.max(0,serverNow-pose.startedAt);
-    this.miningSince = performance.now()-age;
+    this.workSince = performance.now()-age;
     this.lastStrike = strikeNumber(age/1000);
     if (!this.miningSwing && this.model) this.miningSwing = new MiningSwing(this.model);
-    void loadPickaxe(pose.pickaxe).then(tool => {
-      if (this.disposed || this.mining !== pose) return;
+    void loadWorkTool(pose.tool).then(tool => {
+      if (this.disposed || this.work !== pose) return;
       tool.name = 'MiningTool';
       tool.visible = false;
       this.root.add(tool);
@@ -2139,9 +2139,9 @@ export class EntityView {
     if (this.pickaxe && this.miningSwing) {
       this.updateHeldItems();
       if (this.pickaxe.visible) {
-        const elapsed = Math.max(0,frameTime-this.miningSince)/1000;
+        const elapsed = Math.max(0,frameTime-this.workSince)/1000;
         const seconds = Math.min(MINING_MS/1000,elapsed);
-        this.miningSwing.apply(this.root,this.pickaxe,seconds,this.workSite?.point);
+        this.miningSwing.apply(this.root,this.pickaxe,seconds,this.workSite?.point,this.work?.tool==='axe');
         const beat = strikeNumber(seconds);
         if (beat > this.lastStrike) {
           this.lastStrike = beat;

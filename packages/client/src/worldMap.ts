@@ -2,7 +2,7 @@ import { loadMapFont, mapFont } from './mapFonts';
 import { MAP_SIZE, type ChestState, type GameMap, type Point, type WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
-import { picks } from './worldMapArt';
+import { picks, woodlandMark } from './worldMapArt';
 import { paintMapLabels } from './worldMapLabels';
 import { hitMineMarker, isSilver, layoutMineMarkers, MINE_BADGE, mineGroupScale, type MineMarker } from './mineMarkers';
 
@@ -51,6 +51,7 @@ export class WorldMapPanel {
     this.draw();
   }
   private get mines() {
+    if (this.mineMode>=5) return this.map?.sites?.objects.filter(o=>o.kind===(this.mineMode===5 ? 'timber':'hearth'))??[];
     return this.map?.sites?.objects.filter(o => o.mine && (this.mineMode === 1 ||
       (this.mineMode === 2 && o.mine === 'normal') || (this.mineMode === 3 && o.mine === 'rich') ||
       (this.mineMode === 4 && isSilver(o)))) ?? [];
@@ -70,17 +71,29 @@ export class WorldMapPanel {
     filter.type = 'button'; filter.className = 'map-mine-filter';
     filter.setAttribute('aria-label', '切换矿脉显示');
     const names = ['矿脉', '全部矿', '普通矿', '富矿', '精铁矿'];
-    filter.textContent = names[0];
-    filter.onclick = () => {
-      this.tap = undefined;
-      this.mineMode = (this.mineMode + 1) % names.length;
-      filter.textContent = names[this.mineMode];
-      filter.setAttribute('aria-pressed', String(!!this.mineMode));
-      note.textContent = this.mineMode ? '点双镐放大，点单矿导航\n青色普通　金色富矿　紫色精铁　灰色冷却' :
+    const forest=document.createElement('button');
+    forest.type='button'; forest.className='map-forest-filter';
+    forest.setAttribute('aria-label','切换林木和营火显示');
+    const resourceMode=(mode:number)=>{
+      this.tap=undefined;
+      this.mineMode=mode;
+      filter.textContent=names[mode]??names[0];
+      forest.textContent=mode===5 ? '林木' : mode===6 ? '营火' : '林场';
+      filter.setAttribute('aria-pressed',String(mode>0 && mode<5));
+      forest.setAttribute('aria-pressed',String(mode>=5));
+      note.textContent = mode===5 ? '点树群放大，点单树导航，灰色为树桩\n再点「林木」查找野外营火' :
+        mode===6 ? '点营火导航，灰色火塘可劈柴、点火\n橙色营火可休息，双方共用' :
+        mode ? '点双镐放大，点单矿导航\n青色普通　金色富矿　紫色精铁　灰色冷却' :
         '虚线内为新手区，放大可查看营火和野外景点。';
       this.draw();
     };
-    header.append(filter, title, close);
+    filter.textContent=names[0]; forest.textContent='林场';
+    filter.onclick=()=>resourceMode(this.mineMode>=5 ? 1 : (this.mineMode+1)%names.length);
+    forest.onclick=()=>resourceMode(this.mineMode===5 ? 6 : this.mineMode===6 ? 0 : 5);
+    const filters=document.createElement('div');
+    filters.className='map-filters';
+    filters.append(filter,forest);
+    header.append(filters, title, close);
     new ResizeObserver(() => this.draw()).observe(this.canvas);
     this.canvas.setAttribute('aria-label', '可拖动查看世界地图，滚轮或双指缩放');
     const frame = document.createElement('div'); frame.className = 'world-map-frame';
@@ -277,11 +290,13 @@ export class WorldMapPanel {
       if (nodes.length > 1) {
         const available = nodes.filter(n => {
           const s = this.mineStates.get(n.id);
+          if (n.kind==='hearth') return s?.phase==='cooldown' && s.until>now;
           return !s || s.phase === 'ready' || (s.phase === 'cooldown' && s.until <= now);
         }).length;
         ctx.save();
         ctx.translate(x, y);
-        picks(ctx);
+        if (node.kind==='timber' || node.kind==='hearth') woodlandMark(ctx,node.kind,!!available);
+        else picks(ctx);
         ctx.fillStyle = !available ? '#d7d4d1' : node.mine === 'normal' ? '#54e1df' : '#ffdc82';
         ctx.strokeStyle = '#362039';
         ctx.beginPath(); ctx.arc(MINE_BADGE.x, MINE_BADGE.z, MINE_BADGE.radius, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
@@ -291,6 +306,19 @@ export class WorldMapPanel {
       }
       const state = this.mineStates.get(node.id);
       const seconds = state ? Math.ceil((state.until - now) / 1000) : 0;
+      if (node.kind==='timber' || node.kind==='hearth') {
+        const active = state?.phase==='cooldown' && seconds>0;
+        ctx.save();
+        ctx.translate(x,y);
+        woodlandMark(ctx,node.kind,node.kind==='hearth' ? active : state?.phase==='ready');
+        if (active && scale>=2.5) {
+          const left=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+          ctx.fillStyle='#fff3d3';ctx.strokeStyle='#302316';
+          ctx.strokeText(left,0,-13);ctx.fillText(left,0,-13);
+        }
+        ctx.restore();
+        continue;
+      }
       const rich = node.mine === 'rich', core = node.mine === 'core', r = core ? 10 : rich || isSilver(node) ? 9 : 7;
       const busy = state?.phase === 'opening' || state?.phase === 'settling';
       ctx.strokeStyle = core ? '#ffda72' : '#302316';

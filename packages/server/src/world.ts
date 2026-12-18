@@ -7,7 +7,7 @@ import { militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/s
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
 import { gemAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
-import type { GemId, Pickaxe, ChestState, SmithRequest } from '@mmo/shared';
+import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
 import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
   SPARK_MAX_STACKS, SPARK_LIFETIME_MS, MOVING_STAFF_DAMAGE_MULTIPLIER } from '@mmo/shared';
@@ -396,7 +396,7 @@ export class World {
   private readonly drops = new Map<number, Drop>();
   private readonly persistentDrops = new Set<Drop>();
   private readonly discardRequests = new WeakMap<Connection, { session: string; sequence: number }>();
-  private readonly smithRequests = new WeakMap<Connection, number>();
+  private readonly workshopRequests = new WeakMap<Connection, number>();
   private readonly attributeRequests = new WeakMap<Connection, number>();
   private readonly craftRequests = new WeakMap<Connection, number>();
   private readonly equipRequests = new WeakMap<Connection, { last: number; confirmed?: number }>();
@@ -558,9 +558,9 @@ export class World {
     this.interactions = new WorldInteractions({
       seed: map.seed,
       blocked: p => !!this.duels.opponentId(p.id) || this.keyboardSteps.has(p) || this.relics.channeling(p),
-      mining: (p, object, startedAt = this.clock) => {
-        p.mining = object ? { objectId: object.id, startedAt, x: object.x, z: object.z, pickaxe: p.publishedPickaxe } : undefined;
-        this.broadcastNear(p.id, { t: 'miningPose', id: p.id, pose: p.mining ?? null });
+      work: (p, object, startedAt = this.clock) => {
+        p.work = object ? { objectId: object.id, startedAt, x: object.x, z: object.z, tool: object.mine ? p.publishedPickaxe : 'axe' } : undefined;
+        this.broadcastNear(p.id, { t: 'workPose', id: p.id, pose: p.work ?? null });
       },
       worldKey: chestWorldKey(map.seed), objects: map.sites?.objects ?? [],
       reachable: (p, o) => this.pathfinder.lineOfSight(p.x, p.z, o.at.x, o.at.z),
@@ -1105,15 +1105,21 @@ export class World {
     return started;
   }
   cancelInteraction(id: number): void { const p = this.players.get(id); if (p) this.interactions.cancel(p); }
-  private acceptSmith(p: Player, requestId: number): boolean {
-    if (!Number.isSafeInteger(requestId) || requestId <= (this.smithRequests.get(p.conn) ?? 0)) return false;
-    this.smithRequests.set(p.conn, requestId);
+  private acceptWorkshop(p: Player, requestId: number): boolean {
+    if (!Number.isSafeInteger(requestId) || requestId <= (this.workshopRequests.get(p.conn) ?? 0)) return false;
+    this.workshopRequests.set(p.conn, requestId);
     return true;
+  }
+
+  campAction(id:number, msg:CampRequest, now:number):boolean {
+    const p=this.players.get(id);
+    if (!p || !this.acceptWorkshop(p,msg.requestId)) return false;
+    return this.interactions.camp(p,msg.id,msg.action,now);
   }
 
   smith(id: number, msg: SmithRequest, now: number): void {
     const p = this.players.get(id);
-    if (!p || !this.acceptSmith(p, msg.requestId)) return;
+    if (!p || !this.acceptWorkshop(p, msg.requestId)) return;
     const conn = p.conn;
     const reply = (ok: boolean, text: string) => {
       if (p.conn === conn) conn.send({ t: 'smithResult', requestId: msg.requestId, ok, text });
@@ -1144,7 +1150,7 @@ export class World {
   enhance(id: number, objectId: string, index: number, item: ItemId, target: number, now: number,
     mode: 'gold' | 'ingot', requestId: number, gem?: GemId): boolean {
     const p = this.players.get(id);
-    if (!p || !this.acceptSmith(p, requestId)) return false;
+    if (!p || !this.acceptWorkshop(p, requestId)) return false;
     const conn = p.conn;
     const reject = (reason: EnhanceProblem) => this.enhanceError(p, reason, requestId);
     if (mode !== 'gold' && mode !== 'ingot') return reject('invalid');
@@ -5089,7 +5095,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
     if (e.firearm.reloadUntil !== null) out.reloadUntil = e.firearm.reloadUntil;
     if (e.targetId) out.combatTargetId = e.targetId;
     if (e.combatStanceUntil !== undefined && carriesTwoHandedAxe(e)) out.combatStance = true;
-    if (e.mining) out.mining = { ...e.mining };
+    if (e.work) out.work = { ...e.work };
     if (e.restAt) out.restAt = { ...e.restAt };
     if (Object.keys(e.publishedEquipment).length) out.equipment = { ...e.publishedEquipment };
     if (Object.keys(e.publishedEnhance).length) out.equipmentEnhance = { ...e.publishedEnhance };

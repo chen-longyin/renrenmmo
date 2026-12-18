@@ -26,11 +26,11 @@ describe('采矿事务和武器打造', () => {
     const w = setup(), a=join(w), b=join(w);
     b.messages.length=0;
     expect(w.interact(a.id,'mine_normal',0)).toBe(true);
-    expect(b.messages).toContainEqual({t:'miningPose', id:a.id,
-      pose:{objectId:'mine_normal', startedAt:0, x:site.x, z:site.z, pickaxe:'bronze'}});
+    expect(b.messages).toContainEqual({t:'workPose', id:a.id,
+      pose:{objectId:'mine_normal', startedAt:0, x:site.x, z:site.z, tool:'bronze'}});
     const c = join(w);
     expect(c.messages).toContainEqual({t:'enter', entities:expect.arrayContaining([
-      expect.objectContaining({id:a.id, mining:expect.objectContaining({objectId:'mine_normal',startedAt:0})}),
+      expect.objectContaining({id:a.id, work:expect.objectContaining({objectId:'mine_normal',startedAt:0})}),
     ])});
     expect(b.messages.some(m=>m.t==='mines')).toBe(false);
     expect(w.interact(b.id,'mine_normal',0)).toBe(true);
@@ -39,7 +39,7 @@ describe('采矿事务和武器打造', () => {
     w.tick(MINING_MS);
     for (const p of [a,b]) {
       expect(w.getPlayer(p.id)?.items.iron_ore).toBe(3);
-      expect(p.messages.some(m=>m.t==='miningPose' && m.id===p.id && !m.pose)).toBe(true);
+      expect(p.messages.some(m=>m.t==='workPose' && m.id===p.id && !m.pose)).toBe(true);
       expect(w.interact(p.id,'mine_normal',MINING_MS+MINES.normal.cooldown-1)).toBe(false);
       expect(w.interact(p.id,'mine_normal',MINING_MS+MINES.normal.cooldown)).toBe(true);
     }
@@ -131,7 +131,7 @@ describe('采矿事务和武器打造', () => {
     expect(fresh.find(m => m.t === 'inv')).toMatchObject({ slots: [null] });
     expect([...a.messages, ...fresh].some(m => m.t === 'smithResult')).toBe(false);
     expect(w.interact(a.id, 'mine_rich', 400)).toBe(true);
-    expect(fresh.some(m => m.t === 'miningPose' && m.pose?.pickaxe === 'steel')).toBe(true);
+    expect(fresh.some(m => m.t === 'workPose' && m.pose?.tool === 'steel')).toBe(true);
   });
 
   it('金币强化检查原格宝石，失败保级后重发相同编号不会二次扣费或抽取', () => {

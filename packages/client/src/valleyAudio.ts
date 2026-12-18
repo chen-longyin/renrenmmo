@@ -48,7 +48,7 @@ function near(a: Point, b: Point, radius: number) {
 }
 
 /** 地貌每 250ms 采一次。村界与敌我无关，木桥和石桥上也能听见水声。 */
-export function region(map: GameMap, villages: Village[], at: Point): Soundscape {
+export function region(map: GameMap, villages: Village[], at: Point, burning?:ReadonlySet<string>): Soundscape {
   const x = Math.floor(at.x), z = Math.floor(at.z);
   const biome = map.expansion?.biomes[z*map.size+x];
   const land = map.terrain[z*map.size+x];
@@ -59,7 +59,7 @@ export function region(map: GameMap, villages: Village[], at: Point): Soundscape
   const theme = village?.faction ?? (rift || barren ? 'ruins' : 'valley');
   const backdrop = village ? 'birds' : rift ? 'rift' : barren || biome === Biome.Mountain ||
     biome === Biome.Canyon ? 'waste' : woods ? 'forest' : 'wind';
-  const fire = map.sites?.objects.some(o => o.kind === 'campfire' && near(o,at,10));
+  const fire = map.sites?.objects.some(o => (o.kind === 'campfire' || burning?.has(o.id)) && near(o,at,10));
   let water = village?.faction === 'tidebound' || land === Terrain.Bridge || land === Terrain.Bank;
   for (let row = Math.max(z-6,0); !water && row <= Math.min(z+6,map.size-1); row++) {
     const start = row*map.size;
@@ -107,10 +107,10 @@ export class ValleyAudio {
   }
 
   update(now: number, at: Point, status: BossStatus | null, serverTime: number,
-    play: (cue: Cue) => void): Soundscape | undefined {
+    play: (cue: Cue) => void, burning?:ReadonlySet<string>): Soundscape | undefined {
     if (now < this.nextCheck) return;
     this.nextCheck = now+250;
-    const area = region(this.map,this.villages,at);
+    const area = region(this.map,this.villages,at,burning);
     if (!this.theme) this.theme = area.theme;
     if (this.candidate !== area.theme) { this.candidate = area.theme; this.changed = now; }
     if (now-this.changed >= 2000) this.theme = area.theme;

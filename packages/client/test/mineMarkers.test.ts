@@ -82,3 +82,26 @@ describe('世界地图矿脉排版与点选', () => {
     expect(hitMineMarker(hidden, { x: side / 2, z: 0 })).toBeUndefined();
   });
 });
+
+const forest = generateMap(20261127).sites!.objects;
+it.each([206,236,321,570])('边长 %i 时四个林场分组准确，营火和放大后的每棵树均可点选',side=>{
+  const trees=forest.filter(o=>o.kind==='timber'), fires=forest.filter(o=>o.kind==='hearth');
+  const scale=side/724;
+  for (const player of [...fires,...trees]) {
+    const camps=layoutMineMarkers(fires,player,center,scale,side);
+    expect(camps).toHaveLength(4);
+    for (const camp of camps) expect(hitMineMarker(camps,camp)?.nodes).toEqual([camp.anchor]);
+    const groups=layoutMineMarkers(trees,player,center,scale,side);
+    expect(groups).toHaveLength(4);
+    for (const group of groups) {
+      expect(group.nodes).toHaveLength(4);
+      expect(new Set(group.nodes.map(n=>n.id.split('_')[1])).size).toBe(1);
+      expect(hitMineMarker(groups,group)).toBe(group);
+      const expanded=layoutMineMarkers(trees,player,group.anchor,Math.min(8*scale,mineGroupScale(group,side,scale)),side);
+      for (const tree of group.nodes) {
+        const marker=expanded.find(m=>m.nodes.includes(tree))!;
+        expect(hitMineMarker(expanded,marker)?.nodes).toEqual([tree]);
+      }
+    }
+  }
+});

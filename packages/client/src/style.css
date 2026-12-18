@@ -2451,14 +2451,20 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .name-label.crowd-background .name-text, .name-label.crowd-background .hp-bar { display: none; }
 
 /* 营地操作条不遮住左下聊天，铁匠面板接入 HUD 的输入拦截。 */
-.world-interaction { position: absolute; z-index: 5; right: 18px; bottom: 110px; width: min(350px, calc(100vw - 32px)); padding: 14px; pointer-events: auto; color: #ead9b4; background: linear-gradient(135deg,#242920f5,#141a18f5); border: 2px solid #84704b; border-radius: 6px; box-shadow: 0 6px 24px #0009; }
+#hud:has(.hud-firearm:not([hidden])) .world-interaction {
+  --interaction-ammo: calc(var(--firearm-row-height) + 2 * var(--firearm-padding) + 2px + var(--firearm-offset));
+}
+.world-interaction {
+  --interaction-floor: max(var(--interaction-min, 110px), calc(var(--hud-bottom) + (var(--dock-height, 103px) + var(--interaction-ammo, 0px)) * var(--hud-scale) + 8px));
+  bottom: var(--interaction-floor); max-height: calc(100dvh - var(--interaction-floor) - var(--hud-top)); overflow-y: auto;
+  position: absolute; z-index: 5; right: max(18px, env(safe-area-inset-right)); width: min(350px, calc(100vw - 32px)); padding: 14px; pointer-events: auto; color: #ead9b4; background: linear-gradient(135deg,#242920f5,#141a18f5); border: 2px solid #84704b; border-radius: 6px; box-shadow: 0 6px 24px #0009; }
 .world-interaction h2 { font-size: 17px; margin: 0 0 8px; color: #efd49b; }
 .world-interaction p { font-size: 13px; line-height: 1.5; }
 .world-interaction button { min-height: var(--control-height); padding: var(--control-padding-block) var(--control-padding-inline); margin: 3px; color: #efdcac; background: #30382c; border: 1px solid #8f784c; border-radius: 4px; cursor: pointer; font-size: var(--control-font-size); }
 .world-interaction button:disabled { opacity: .5; cursor: default; }
 .world-interaction progress { width: 100%; accent-color: #cfb263; }
-@media (pointer: coarse) { .world-interaction { bottom: 210px; right: 8px; padding: 10px; width: min(310px, calc(100vw - 16px)); } }
-@media (pointer: coarse) and (orientation: landscape) { .world-interaction { bottom: 100px; right: 8px; max-height: calc(100dvh - 120px); overflow-y: auto; width: 280px; } }
+@media (pointer: coarse) { .world-interaction { --interaction-min: 210px; right: max(8px, env(safe-area-inset-right)); padding: 10px; width: min(310px, calc(100vw - 16px)); } }
+@media (pointer: coarse) and (orientation: landscape) { .world-interaction { --interaction-min: 92px; width: 280px; } }
 
 .interaction-notice { position: absolute; z-index: 40; left: 50%; top: 24%; transform: translateX(-50%); max-width: min(440px, 85vw); padding: 14px 20px; color: #ffe4a1; background: #20291af2; border: 1px solid #b39458; border-radius: 6px; box-shadow: 0 5px 24px #0008; pointer-events: none; font-size: 14px; line-height: 1.6; }
 .interaction-notice .ui-icon { width: 32px; height: 32px; vertical-align: middle; margin-right: 10px; }
@@ -4132,15 +4138,30 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .forge-method .forge-page-tab { min-height:36px }
   .smith-colors .forge-page-tab { font-size:12px }
 }
-.world-map-header .map-mine-filter { left: 0; right: auto; width: 60px; font-size: 12px; }
-.world-map-header .map-mine-filter::before { border-radius: 5px; }
-.world-map-header .map-mine-filter[aria-pressed="true"] { color: #fff0c1; }
-.world-map-header .map-mine-filter[aria-pressed="true"]::before { background: #315857; }
+.map-filters { display:flex; position:absolute; left:0; z-index:1; }
+.world-map-header .map-filters button { position:relative; width:56px; font-size:12px; }
+.world-map-header .map-filters button + button { width:48px; }
+.world-map-header .map-filters button::before { border-radius:5px; }
+.world-map-header .map-filters button[aria-pressed="true"] { color:#fff0c1; }
+.world-map-header .map-filters button[aria-pressed="true"]::before { background:#315857; }
+@media (min-width:481px) and (min-height:621px) {
+  .world-map-header strong { width:calc(100% - 218px); }
+}
+@media (max-width:480px) and (orientation:portrait) {
+  .world-map-header strong { width:auto; margin-left:60px; font-size:17px; }
+  .world-map-header strong::before, .world-map-header strong::after { display:none; }
+}
 #hud:has(.world-map:not([hidden])) .world-interaction { display: none; }
 @media (orientation: landscape) and (max-height: 620px) {
   .world-map-header { grid-template-rows: 44px 42px; }
   .world-map-header button { top: 0; }
-  .world-map-header .map-mine-filter { position: relative; width: 100%; grid-row: 2; }
+  .world-map-header .map-filters { position:relative; width:100%; grid-row:2; }
+  .world-map-header .map-filters button { flex:1; }
+}
+.landmark-sign.forest-sign { color:#d8f3b5; background:#1b321fe6; border-color:#90a665; }
+.world-interaction button:not([hidden]) { white-space:nowrap; }
+@media (pointer: coarse) {
+  .world-interaction button { padding-inline:7px; margin-inline:2px; }
 }
 .landmark-sign.rich-vein { color:#ffce62 }
 .landmark-sign.silver-vein { color: #e3bcff; }

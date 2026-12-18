@@ -1,3 +1,5 @@
+import { loadNatureAssets, type NatureAssets } from './natureAssets';
+import { isleSupplies, splittingBlock, timberTree, woodContact } from './forestScene';
 import { CampEffects } from './campEffects';
 import { chestOpened } from './interactionFeedback';
 import type { Cue } from './valleyAudio';
@@ -11,9 +13,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { HarvestFx } from './harvestFx';
 import { assembleVein, exposedSeam, seamPoint, silverOre, veinStyle } from './isleOre';
-import { CLIENT_WORK_STANCE_RANGE, MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
+import { bagTotals, CLIENT_WORK_STANCE_RANGE, MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
 import type {
-  Pickaxe, SmithAction,
+  CampAction, Pickaxe, SmithAction,
   Affix,
   Bag,
   ChestState,
@@ -41,8 +43,10 @@ const ERRORS: Record<InteractionError, string> = {
   busy: '请站定，等待当前操作结束',
   key: '缺少对应钥匙',
   combat: '请先脱离战斗并站定',
-  bagFull: '请为本次采矿产物预留行囊空间',
-  depleted: '这处矿脉还没有刷新',
+  bagFull: '请为本次产物预留行囊空间',
+  depleted: '这里还没有刷新',
+  extinguished: '营火已熄灭，请添加木柴',
+  burning: '营火还在燃烧，无需添柴',
   pickaxe: '请先在本村铁匠处升级钢制矿镐',
   faction: '请前往己方村庄铁匠',
   level: '角色等级不足',
@@ -62,27 +66,33 @@ interface Target {
   phase?: string;
   ore?: THREE.Object3D;
   seam?: ReturnType<typeof exposedSeam>;
+  tree?: ReturnType<typeof timberTree>;
+  block?: ReturnType<typeof splittingBlock>;
 }
 
 /** 场景交互层只显示权威状态；客户端走到操作点之后仍需要显式确认。 */
 export class InteractionView {
   readonly targets: Target[] = [];
+  readonly burning = new Set<string>();
   readonly mineLabels = new Map<number, {labelElement: HTMLElement}>();
   private standingAt?: {x: number; z: number};
   private readonly forgePanel: EnhancePanel;
   get panel(): HTMLElement { return this.forgePanel.element; }
   get busy(): boolean {
-    return this.pending || this.mineWhenArrived || !!this.smithPending || this.state !== null || this.attempt !== null || this.forgePanel.open || this.returningFromBag;
+    return this.pending || !!this.whenArrived || !!this.smithPending || this.state !== null || this.attempt !== null || this.forgePanel.open || this.returningFromBag;
   }
   private readonly prompt = document.createElement('section');
   private readonly title = document.createElement('h2');
   private readonly hint = document.createElement('p');
   private readonly action = document.createElement('button');
   private readonly cancel = document.createElement('button');
+  private readonly split = document.createElement('button');
+  private readonly ignite = document.createElement('button');
   private readonly progress = document.createElement('progress');
   private readonly retry = document.createElement('button');
   private readonly states = new Map<string, ChestState>();
   private readonly decorations: Decoration[] = [];
+  private supplies?: ReturnType<typeof isleSupplies>;
   private readonly batches: THREE.Mesh[] = [];
   private readonly resources: THREE.Object3D[] = [];
   private selected: WorldObject | null = null;
@@ -111,7 +121,7 @@ export class InteractionView {
   private pickaxe: Pickaxe = 'bronze';
   private requestId = 0;
   private smithPending?: number;
-  private mineWhenArrived = false;
+  private whenArrived: 'interact' | 'split' | null = null;
   private onIsle = false;
   private attempt: { requestId: number; index: number; item: ItemId; target: number; object: WorldObject } | null = null;
   private forgePhase: ForgePhase = 'idle';
@@ -129,6 +139,7 @@ export class InteractionView {
     private readonly send: (msg: ClientMsg) => void,
     private readonly move: (x: number, z: number) => void,
     private readonly cue: (sound: Cue, object: WorldObject) => void = () => {},
+    private nature: NatureAssets | null = null,
   ) {
     this.fragments = new HarvestFx(scene);
     this.effects = new CampEffects(scene, map.sites?.objects ?? []);
@@ -159,6 +170,12 @@ export class InteractionView {
     this.prompt.hidden = true;
     this.action.type = this.cancel.type = this.retry.type = 'button';
     this.action.onclick = () => this.activate();
+    this.split.type = this.ignite.type = 'button';
+    this.split.textContent='劈柴（4 秒）';
+    this.ignite.textContent='点火（木柴 ×1）';
+    this.split.hidden=this.ignite.hidden=true;
+    this.split.onclick=()=>this.activate('split');
+    this.ignite.onclick=()=>this.activate('light');
     this.cancel.textContent = '取消';
     this.cancel.onclick = () => {
       this.send({ t: 'cancelInteraction' });
@@ -169,7 +186,7 @@ export class InteractionView {
     this.retry.onclick = () => void this.load();
     this.progress.max = 1;
     this.progress.hidden = true;
-    this.prompt.append(this.title, this.hint, this.progress, this.action, this.cancel, this.retry);
+    this.prompt.append(this.title, this.hint, this.progress, this.action, this.ignite, this.split, this.cancel, this.retry);
     document.getElementById('hud')!.append(this.prompt, this.panel, this.notice, this.bulletin);
     for (const [i, object] of (map.sites?.objects ?? []).entries()) {
       const root = new THREE.Group();
@@ -183,7 +200,8 @@ export class InteractionView {
       root.add(marker);
       const pickId = -100 - i;
       this.targets.push({ object, pickId, root, marker });
-      if (object.mine) this.mineLabels.set(pickId, { labelElement: label });
+      if (object.kind==='timber' || object.kind==='hearth') label.classList.add('forest-sign');
+      if (object.mine || object.kind==='timber' || object.kind==='hearth') this.mineLabels.set(pickId, { labelElement: label });
     }
     void this.load();
   }
@@ -193,7 +211,7 @@ export class InteractionView {
     this.retry.hidden = true;
     // 矿石和原石各自下载。任一文件失败都不阻塞原有场景，重试只补缺项。
     const results = await Promise.allSettled([
-      this.loadProps(), this.loadMinePart('iron_ore'), this.loadMinePart('raw_gem'), this.loadMinePart('refined_iron'),
+      this.loadProps(), this.loadForest(), this.loadMinePart('iron_ore'), this.loadMinePart('raw_gem'), this.loadMinePart('refined_iron'),
     ]);
     this.loading = false;
     if (this.disposed) return;
@@ -241,6 +259,55 @@ export class InteractionView {
       }
     }
     this.loaded.add(name);
+  }
+
+  private async loadForest():Promise<void> {
+    const sites=this.targets.filter(t=>t.object.kind==='hearth' || t.object.kind==='timber');
+    if (!sites.length || this.loaded.has('forest')) return;
+    const loader=new GLTFLoader();
+    const load=async (file:string, prefix='item_')=>{
+      const {scene}=await loader.loadAsync(`${import.meta.env.BASE_URL}models/${prefix}${file}.glb`);
+      this.resources.push(scene);
+      if (this.disposed) this.releaseResources();
+      return scene;
+    };
+    const [log,bundle,nature]=await Promise.all([load('wood_log'),load('firewood'),
+      this.nature?.trees.size ? this.nature : loadNatureAssets()]);
+    if (this.disposed) return;
+    for (const t of sites) {
+      const o=t.object;
+      if (o.kind==='hearth') {
+        if (t.block) continue;
+        t.block=splittingBlock(o,log,bundle);
+        t.root.add(t.block.root);
+      } else if (!t.tree) {
+        const model=nature?.trees.get(o.model);
+        if (!model) throw Error('缺少林场树木 '+o.model);
+        const crown=new THREE.Group();
+        for (const part of model.parts) {
+          const mesh=new THREE.Mesh(part.geometry,part.material);
+          mesh.castShadow=part.castsShadow;
+          mesh.receiveShadow=true;
+          crown.add(mesh);
+        }
+        t.tree=timberTree(o,crown,log);
+        t.tree.update(performance.now(),this.states.get(o.id)?.phase==='cooldown');
+        t.root.add(t.tree.root);
+        t.marker.position.y=2.2;
+      }
+    }
+    const central=this.targets.find(t=>t.object.mine==='core');
+    if (central && !this.supplies) {
+      const tool=await load('pickaxe_bronze','');
+      if (this.disposed) return;
+      this.supplies=isleSupplies(log,bundle,tool);
+      for (const part of Object.values(this.supplies)) {
+        part.position.x=central.object.x;
+        part.visible=false;
+        this.scene.add(part);
+      }
+    }
+    this.loaded.add('forest');
   }
 
   private async loadProps(): Promise<void> {
@@ -294,10 +361,10 @@ export class InteractionView {
         }
         if (pack === 'core')
           for (const t of this.targets) {
-            if (t.object.mine) continue;
+            if (t.object.mine || t.object.kind==='timber') continue;
             const model = create(
               t.object.model,
-              t.object.kind === 'campfire' ? 0.65 : t.object.kind === 'forge' ? 1.0 : 0.85,
+              t.object.kind === 'campfire' || t.object.kind==='hearth' ? 0.65 : t.object.kind === 'forge' ? 1.0 : 0.85,
               Infinity,
               Infinity,
               0.95,
@@ -435,8 +502,19 @@ export class InteractionView {
   }
   workSite(id:string) {
     const t = this.targets.find(t => t.object.id === id);
-    const kind = t?.object.mine;
-    if (!t || !kind) return;
+    if (!t) return;
+    if (t.object.kind==='timber' || t.object.kind==='hearth') {
+      const point=woodContact(t.object);
+      const sound = t.object.kind==='timber' ? 'chopWood' as const : 'splitWood' as const;
+      return { point, sound, strike: () => {
+        if (this.disposed || document.hidden) return;
+        const time=performance.now();
+        (t.tree??t.block)?.hit(time);
+        this.fragments.hit(point,'wood',time,this.reduced);
+      }};
+    }
+    const kind = t.object.mine;
+    if (!kind) return;
     const point = t.seam?.point ?? seamPoint(t.object);
     const sound = { normal:'mineIron', rich:'mineRich', refined:'mineSilver', core:'mineCore' } as const;
     return { point, sound:sound[kind], strike: (beat:number) => {
@@ -447,7 +525,7 @@ export class InteractionView {
     }};
   }
   selectMine(id: string): void {
-    const t = this.targets.find(t => t.object.mine && t.object.id === id);
+    const t = this.targets.find(t => t.object.id===id && (t.object.mine || t.object.kind==='timber' || t.object.kind==='hearth'));
     if (t) this.select(t.pickId, false);
   }
   select(id: number, move = true): boolean {
@@ -458,29 +536,34 @@ export class InteractionView {
     this.forgeEligible = false;
     this.prompt.hidden = false;
     this.title.textContent = target.object.name;
-    this.mineWhenArrived = move && !!target.object.mine;
+    this.hint.textContent = '';
+    this.lastUi = 0;
+    this.action.hidden = this.ignite.hidden = this.split.hidden = this.progress.hidden = true;
+    const gather=!!target.object.mine || target.object.kind==='timber';
+    this.whenArrived = move && gather ? 'interact' : null;
     const at = target.object.at;
     // 已站在落脚格时不再发送原地移动，避免同一模拟步内的采集被未结算移动挡住。
-    if (move && !(target.object.mine && this.standingAt &&
+    if (move && !((gather || target.object.kind==='hearth') && this.standingAt &&
         Math.hypot(at.x - this.standingAt.x, at.z - this.standingAt.z) <= CLIENT_WORK_STANCE_RANGE)) this.move(at.x, at.z);
     return true;
   }
-  private activate(): void {
-    if (!this.selected) return;
+  private activate(job?:CampAction): void {
+    if (!this.selected || (job && this.selected.kind!=='hearth')) return;
     if (this.selected.kind === 'forge') {
       if (this.forgeEligible) this.showForge();
       return;
     }
-    if (this.pending) return;
-    const {at,mine} = this.selected;
-    if (mine && (!this.standingAt || Math.hypot(at.x-this.standingAt.x,at.z-this.standingAt.z)>CLIENT_WORK_STANCE_RANGE)) {
-      this.mineWhenArrived = true;
+    if (this.pending || this.state) return;
+    const {at,mine,kind} = this.selected;
+    if ((mine || kind==='timber' || job==='split') && (!this.standingAt || Math.hypot(at.x-this.standingAt.x,at.z-this.standingAt.z)>CLIENT_WORK_STANCE_RANGE)) {
+      this.whenArrived = job==='split' ? 'split' : 'interact';
       this.move(at.x,at.z);
       return;
     }
     this.pending = true;
     this.pendingAt = performance.now();
-    this.send({ t: 'interact', id: this.selected.id });
+    if (job) this.send({t:'campAction',id:this.selected.id,action:job,requestId:++this.requestId});
+    else this.send({ t: 'interact', id: this.selected.id });
   }
   close(): void {
     this.forgePanel.hide();
@@ -489,7 +572,7 @@ export class InteractionView {
     this.hud.clearForgeReturn();
     this.returningFromBag = false;
     this.forgeEligible = false;
-    this.mineWhenArrived = false;
+    this.whenArrived = null;
     this.selected = null;
     this.arrived = false;
   }
@@ -679,6 +762,26 @@ export class InteractionView {
       this.states.set(state.id, state);
     }
   }
+  forest(states: ChestState[]):void {
+    for (const state of states) {
+      const previous=this.states.get(state.id);
+      const t=this.targets.find(t=>t.object.id===state.id);
+      if (!t) continue;
+      this.states.set(state.id,state);
+      if (t.object.kind==='hearth') {
+        if (state.phase==='cooldown') this.burning.add(state.id);
+        else this.burning.delete(state.id);
+      }
+      if (!chestOpened(previous,state) || !t.marker.visible || document.hidden) continue;
+      if (t.object.kind==='timber') {
+        const time=performance.now();
+        t.tree?.fell(time);
+        this.fragments.hit(woodContact(t.object),'wood',time,this.reduced,true);
+        this.cue('treeFall',t.object);
+      } else if (t.object.kind==='hearth') this.cue('campfire',t.object);
+    }
+  }
+
   chests(states: ChestState[]): void {
     for (const s of states) {
       const previous = this.states.get(s.id);
@@ -731,16 +834,34 @@ export class InteractionView {
     const frame = performance.now();
     this.reduced = reduced;
     this.fragments.update(frame,reduced);
-    this.effects.update(x, z, dt, reduced);
+    this.effects.update(x,z,dt,reduced,this.burning);
+    if (this.supplies) {
+      const {quarry,camp}=this.supplies;
+      quarry.visible=Math.hypot(x-quarry.position.x,z-78)<64;
+      camp.visible=Math.hypot(x-camp.position.x,z-105)<64;
+    }
     if (performance.now() >= this.noticeUntil) this.notice.hidden = true;
     for (const t of this.targets) {
-      const near = Math.hypot(t.object.x - x, t.object.z - z) < 48;
+      const distance = Math.hypot(t.object.x - x, t.object.z - z);
+      const near = distance < 48;
       // 远处同样可见箱盖。仅名称和点选限距，开合完成后无需再推进混合器。
       t.marker.visible = near;
-      if (t.object.mine) t.marker.element.style.visibility = this.selected?.id === t.object.id ? 'hidden' : '';
+      if (t.object.mine || t.tree || t.block) t.marker.element.style.visibility = this.selected?.id === t.object.id ? 'hidden' : '';
       if (t.action?.isRunning()) t.mixer?.update(dt);
       const s = this.states.get(t.object.id);
       if (t.object.mine && s?.phase === 'cooldown' && s.until <= now) s.phase = 'ready';
+      if (t.object.kind==='timber' || t.object.kind==='hearth') {
+        const cut=t.object.kind==='timber', active=s?.phase==='cooldown' && s.until>now;
+        t.tree?.update(frame,active,reduced);
+        t.block?.update(frame,active);
+        t.root.visible=distance<64;
+        if (near) {
+          const label=cut ? active ? '树桩 · '+mineTime(s.until-now) : s?.phase==='ready' ? t.object.name : '伐木中'
+            : active ? '营火 · '+mineTime(s.until-now) : '营火 · 可劈柴';
+          if (t.marker.element.textContent!==label) t.marker.element.textContent=label;
+        }
+        continue;
+      }
       if (t.ore) t.ore.visible = s?.phase !== 'cooldown';
       t.seam?.update(frame,s?.phase === 'cooldown');
       if (!near) continue;
@@ -784,9 +905,17 @@ export class InteractionView {
     this.prompt.hidden = this.forgePanel.open || (this.returningFromBag && this.hud.panelOpen);
     const chest = this.states.get(o.id),
       working = this.state?.objectId === o.id;
-    if (o.mine && this.mineWhenArrived && distance <= CLIENT_WORK_STANCE_RANGE && !moving) {
-      this.mineWhenArrived = false;
-      if ((!chest || chest.phase === 'ready') && (!MINES[o.mine].steel || this.pickaxe === 'steel')) this.activate();
+    if (this.whenArrived && distance<=CLIENT_WORK_STANCE_RANGE && !moving) {
+      const job=this.whenArrived;
+      this.whenArrived=null;
+      if (job==='split') this.activate(job);
+      else if ((!chest || chest.phase==='ready') && (!o.mine || !MINES[o.mine].steel || this.pickaxe==='steel')) this.activate();
+    }
+    this.action.hidden=false;
+    this.split.hidden=this.ignite.hidden=true;
+    if (o.kind==='timber' || o.kind==='hearth') {
+      this.forestPrompt(o,chest,working,near,!moving,now);
+      return;
     }
     this.action.disabled =
       !near ||
@@ -822,6 +951,42 @@ export class InteractionView {
                 ? '其他玩家正在开启或结算'
                 : `${CHESTS[o.chest!].key ? '消耗 ' + ITEMS[CHESTS[o.chest!].key!].name + ' ×1' : '免费开启'}；奖励落地保护 30 秒，120 秒消失。满包请及时整理。`;
   }
+  private forestPrompt(o:WorldObject,node:ChestState|undefined,working:boolean,near:boolean,still:boolean,now:number) {
+    const active=node?.phase==='cooldown' && node.until>now;
+    const busy=!near || !still || this.pending || !!this.state || !!this.whenArrived;
+    let text:string;
+    if (o.kind==='hearth') {
+      const {wood_log=0,firewood=0}=bagTotals(this.bag);
+      this.action.hidden=!active;
+      this.action.disabled=busy || !active;
+      this.action.textContent='休息';
+      this.split.hidden=false;
+      this.split.disabled=busy || !wood_log;
+      this.ignite.hidden=active;
+      this.ignite.disabled=busy || !firewood || node?.phase!=='ready';
+      text = active ? '剩余 '+mineTime(node.until-now)+' · 双方可休息，每秒额外回复 2% 生命'
+        : '原木 ×1 可劈成木柴 ×2，点火持续 10 分钟。';
+      text += ' 持有原木 '+wood_log+'，木柴 '+firewood+'。';
+    } else {
+      this.action.disabled=busy || node?.phase!=='ready';
+      this.action.textContent='伐木（4 秒）';
+      text = active ? '树桩 · '+mineTime(node.until-now)+' 后长成' : node?.phase==='ready'
+        ? '自带青铜伐木斧，获得原木 ×1。双方共享，10 分钟后长成。' : '已有玩家在伐木';
+    }
+    this.progress.hidden=!working || (this.state?.phase!=='chopping' && this.state?.phase!=='splitting');
+    if (!this.progress.hidden) this.progress.value=1-Math.max(0,this.state!.until-now)/MINING_MS;
+    if (performance.now()<this.lastUi) return;
+    if (!near || this.whenArrived) text='正在前往操作点…';
+    if (working) {
+      switch (this.state!.phase) {
+        case 'resting': text='正在休息，火焰熄灭、移动或受伤即结束'; break;
+        case 'settling': text='正在结算…'; break;
+        case 'chopping': text='正在伐木，移动或受伤会中断'; break;
+        case 'splitting': text='正在劈柴，移动或受伤会中断'; break;
+      }
+    }
+    if (this.hint.textContent!==text) this.hint.textContent=text;
+  }
   private releaseResources(): void {
     const geometry = new Set<THREE.BufferGeometry>(),
       materials = new Set<THREE.Material>(),
@@ -846,6 +1011,8 @@ export class InteractionView {
     this.disposed = true;
     this.close();
     this.effects.dispose();
+    this.supplies?.quarry.removeFromParent();
+    this.supplies?.camp.removeFromParent();
     this.fragments.dispose();
     for (const timer of this.bulletinTimers) window.clearTimeout(timer);
     this.bulletin.remove();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 const palette = {
+  wood: [0x99734a, 0xe7ad63, 0xfbd092],
   normal: [0x82513a, 0xd09159, 0xffb34d],
   rich: [0xb16235, 0x57b790, 0xffde8b],
   refined: [0x728393, 0xadd7ee, 0xbff7ff],
@@ -55,11 +56,11 @@ export class HarvestFx {
     const count = (reduced ? 6 : 18) * (finish ? 2 : 1);
     for (let i=0;i<count;i++) {
       const part = this.pool[this.next++ % capacity];
-      const dust = i%5===4, spark = !dust && i%2===0;
+      const dust = i%5===4, spark = surface!=='wood' && !dust && i%2===0;
       part.origin.set(at.x,at.y+.015,at.z);
       const theta = i * 2.39996 + now*.01, speed = (.6 + Math.random()*1.4) * (dust ? .32 : 1);
       part.velocity.set(Math.sin(theta)*speed, dust ? .52 : .46+Math.random()*2.25, Math.cos(theta)*speed);
-      part.color.setHex(palette[surface][spark ? 2 : dust ? 0 : 1]);
+      part.color.setHex(palette[surface][dust ? 0 : spark || (surface==='wood' && i%2===0) ? 2 : 1]);
       part.start = now;
       part.life = dust ? .72 : spark ? .28 : .68;
       part.kind = dust ? 2 : spark ? 1 : 0;

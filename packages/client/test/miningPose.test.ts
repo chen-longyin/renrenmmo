@@ -5,7 +5,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORK_STANCE_RANGE } from '@mmo/shared';
 import { exposedSeam } from '../src/isleOre';
 import { HarvestFx } from '../src/harvestFx';
-import { MiningSwing, STRIKE_TIME, PICK_TIP, strikeNumber } from '../src/miningPose';
+import { splittingBlock, timberTree } from '../src/forestScene';
+import { AXE_TIP, MiningSwing, STRIKE_TIME, PICK_TIP, strikeNumber } from '../src/miningPose';
 
 const load = (file:string) => {
   const loader = new GLTFLoader().register(parser => {
@@ -111,4 +112,59 @@ it('击打节拍按同一个起点采样，掉帧与重进视野不补旧声，�
   expect(fx.points.visible).toBe(false);
   fx.dispose();
   expect(scene.children).toHaveLength(0);
+});
+
+it.each(['male','female'].flatMap(sex=>['','_regular','_teen'].map(size=>sex+size)))(
+  '%s 伐木、劈柴的斧刃落点和双手握姿覆盖站位边缘', async name => {
+    const {scene,animations}=await load('characters-v2/human_'+name);
+    const mixer=new AnimationMixer(scene);
+    mixer.clipAction(animations.find(a=>a.name==='Idle_Loop')!).play();
+    const swing=new MiningSwing(scene);
+    const {scene:tool}=await load('logging_axe');
+    const tip=extreme(tool,'x');
+    expect(tip.distanceTo(AXE_TIP)).toBeLessThan(.001);
+    const root=new Group().add(scene,tool);
+    const log=(await load('item_wood_log')).scene, bundle=(await load('item_firewood')).scene;
+    const tree={x:49,z:12,treeHeight:4,at:{x:50.13,z:12}};
+    const fire={x:103,z:30,at:{x:102,z:31.25}};
+    const block=splittingBlock(fire,log,bundle);
+    const pine=timberTree(tree,new Group(),log);
+    for (const [at,point,yaw] of [[fire.at,block.point,Math.PI],[tree.at,pine.point,-Math.PI/2]] as const) {
+      const top=new Vector3().copy(point);
+      for (const delta of [-WORK_STANCE_RANGE,0,WORK_STANCE_RANGE]) {
+        root.position.set(at.x-delta*Math.sin(yaw),0,at.z-delta*Math.cos(yaw));
+        root.rotation.y=yaw;
+        let worst=0;
+        for (let i=0;i<4;i++) for (const phase of [0,.38,.54,.69,.79,STRIKE_TIME,.92]) {
+          mixer.setTime(i+phase);
+          swing.apply(root,tool,i+phase,point,true);
+          if (phase===STRIKE_TIME) expect(tool.localToWorld(tip.clone()).distanceTo(top)).toBeLessThan(.001);
+          for (const [index,joint] of ['Shield_L','Weapon_R'].entries()) {
+            const wrist=scene.getObjectByName(joint)!.getWorldPosition(new Vector3());
+            worst=Math.max(worst,tool.worldToLocal(wrist).distanceTo(new Vector3(0,index ? .005 : -.245,0)));
+          }
+          swing.restore();
+        }
+        expect(worst).toBeLessThan(.005);
+      }
+    }
+  });
+
+it('新进入林场直接显示树桩，确认砍倒时树向远离玩家的一侧倒下，刷新后恢复原树', async ()=>{
+  const log=(await load('item_wood_log')).scene;
+  const tree=timberTree({x:10,z:10,treeHeight:4.5,at:{x:11.13,z:10}},new Group(),log);
+  tree.update(100,true);
+  expect(tree.pivot.visible).toBe(false);
+  tree.update(200,false);
+  tree.hit(220);
+  tree.update(260,false);
+  expect(tree.pivot.visible).toBe(true);
+  tree.fell(300);
+  tree.update(1500,true);
+  expect(new Vector3(0,1,0).applyQuaternion(tree.pivot.quaternion).x).toBeLessThan(-.9);
+  tree.update(3000,true);
+  expect(tree.pivot.visible).toBe(false);
+  tree.update(603000,false,true);
+  expect(tree.pivot.visible).toBe(true);
+  expect(tree.pivot.quaternion.w).toBe(1);
 });

@@ -2,6 +2,7 @@ import { islandBridges, islandRoads, paintValleyRiver, placeIronIsle } from './r
 import { bridgeCenter, valleyLayout, VILLAGE_ROAD_OFFSET } from './worldLayout';
 import type { Crossing, Discovery } from './worldLayout';
 import { paintGeography, scatterNature } from './geography';
+import { placeForestry } from './forestry';
 import { placeMines, placeStorySites, placeWorldSites, placeDiscoveries } from './worldObjects';
 import type { WorldSites } from './worldObjects';
 import { LEGACY_MAP_SIZE, MAP_SIZE, VALLEY_V12_SIZE, SPAWN_CLEAR_RADIUS } from './constants';
@@ -477,7 +478,10 @@ function generateExpandedMap(seed: number, size: number, island = size === MAP_S
   keepLandConnected(blocked, size, west.z * size + west.x, obstacles);
   carveHouses(blocked, size, obstacles);
   sites.story = placeStorySites({ ...map, sites });
-  if (size === MAP_SIZE) placeMines(map, sites, discoveries);
+  if (size === MAP_SIZE) {
+    placeMines(map,sites,discoveries);
+    if (island) placeForestry(map,sites,discoveries);
+  }
   return { ...map, sites, expansion: { ...expansion, discoveries } };
 }
 

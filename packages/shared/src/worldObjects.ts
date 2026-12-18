@@ -12,9 +12,10 @@ import type { StoryClueId } from './story';
 
 export interface WorldObject extends Point {
   id: string;
-  kind: 'chest' | 'campfire' | 'forge' | 'mine';
+  kind: 'chest' | 'campfire' | 'forge' | 'mine' | 'timber' | 'hearth';
   mine?: import('./mining').MineKind;
   rockHeight?: number;
+  treeHeight?: number;
   name: string;
   model: string;
   at: Point;
@@ -219,7 +220,7 @@ export interface ChestState {
 }
 export interface InteractionState {
   objectId: string;
-  phase: 'opening' | 'resting' | 'mining' | 'settling';
+  phase: 'opening' | 'resting' | 'mining' | 'chopping' | 'splitting' | 'settling';
   until: number;
 }
 export type InteractionError =
@@ -234,7 +235,7 @@ export type InteractionError =
   | 'input'
   | 'gold'
   | 'materials'
-  | 'pickaxe' | 'bagFull' | 'depleted'
+  | 'pickaxe' | 'bagFull' | 'depleted' | 'extinguished' | 'burning'
   | 'conflict';
 
 /** 野外陈设使用营地包中的真实模型。占地与画面来自同一批坐标，避开道路和交互落脚格。 */

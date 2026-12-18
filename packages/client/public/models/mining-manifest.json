@@ -1,7 +1,40 @@
 {
-  "recipeSha256": "a29c095d9b7d3c9ad5f810074680a8e53bf1507e2e377746ffb939fc66303f69",
-  "poseSha256": "876159f97bb2d9b17281a2b9a2289c88c8afcf6fb9abbe60b89af6970171811b",
+  "recipeSha256": "b9f004c351df471200275e21492bf4f7db428dc3eb10e446b2c16c6073d3e925",
+  "poseSha256": "55c360a062e757d2374138534dfae499f858645b7315c3a40a647d0c0c7bf8e2",
   "assets": [
+    {
+      "id": "wood_log",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Anvil_Log.obj",
+      "inputSha256": "b769d92ec2e96861ac529af448d9edfdba485d094e9ae70be8ff761b5f99419a",
+      "source": "道具/工具/Anvil_Log.glb",
+      "sourceSha256": "8769c599dcced0b73e72478cbef1ed6bb7ce4c0bc91f9452d4aea1f6684762a9",
+      "output": "item_wood_log.glb",
+      "bytes": 244704,
+      "sha256": "edb7f66327b180ceb15c6c455580f16fb866cee0d9faf668fae536af4cb3e6a4",
+      "icon": "e0cf0a0399bc1087d555545600235be7a933b109f48bb0a9d79ecb7b3cdf2680"
+    },
+    {
+      "id": "firewood",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Anvil_Log.obj",
+      "inputSha256": "b769d92ec2e96861ac529af448d9edfdba485d094e9ae70be8ff761b5f99419a",
+      "source": "道具/工具/Anvil_Log.glb",
+      "sourceSha256": "8769c599dcced0b73e72478cbef1ed6bb7ce4c0bc91f9452d4aea1f6684762a9",
+      "output": "item_firewood.glb",
+      "bytes": 251212,
+      "sha256": "963a996f2fc8f2d27dbc663f61d9c3b214fc9676a6d906f3512a33fbbf3345e0",
+      "icon": "7277f7778cb8082da41b989976ea633d742e75e1d323f50ec59018b38172aaff"
+    },
+    {
+      "id": "logging_axe",
+      "input": "Fantasy Props MegaKit[Pro]/Exports/OBJ/Axe_Bronze.obj",
+      "inputSha256": "dac674e72a43832a3aefe6afd6e7f9d10351c32f8b3019bcf1bbee4c764dc18a",
+      "source": "道具/工具/Axe_Bronze.glb",
+      "sourceSha256": "74b36fa2d1f8d0d94a3dee0a4915c2fdba77da0c269d0389655cde5a81f0f109",
+      "output": "logging_axe.glb",
+      "bytes": 126404,
+      "sha256": "4cf5921591ba8ca376adcdc70003456d96a38332ef3f286471809145c53bf133",
+      "icon": "e7a32e15ed908e89040034521c219725c8594b3d4e7ec84a82ed482d5fe951db"
+    },
     {
       "id": "iron_ore",
       "input": "Ultimate RPG Items Pack/OBJ/Mineral.obj",

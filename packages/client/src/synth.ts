@@ -25,6 +25,7 @@ export const SOUND_IDS = [
   'chestUnlock', 'chestOpen', 'forge', 'campfire',
   'gunshot', 'reloadStart', 'reloadEnd', 'spellCast', 'spellImpact', 'shieldBreak', 'bowString',
   'mineIron', 'mineRich', 'mineSilver', 'mineCore',
+  'chopWood', 'splitWood', 'treeFall',
 ] as const;
 
 export type SoundId = (typeof SOUND_IDS)[number];

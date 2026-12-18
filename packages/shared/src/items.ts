@@ -39,6 +39,7 @@ export const GEM_NAMES = { red: '红宝石', green: '绿宝石', blue: '蓝宝�
 export const GEM_STATS = { red: '力量', green: '敏捷', blue: '智慧' };
 export type RuneDrop = `rune_${AffixKind}_${1 | 2}`;
 export type ItemId =
+  | 'wood_log' | 'firewood'
   | 'iron_ore' | 'forge_ingot' | 'raw_gem' | GemId | RuneDrop
   | DragonLegendary
   | `${'bow' | 'knight_blade' | 'knight_hammer'}_${1 | 2 | 3 | 4 | 5 | 6 | 7}`
@@ -112,6 +113,7 @@ export interface ItemDef {
   readonly requiredLevel?: number;
   readonly stackSize: number;
   readonly mining?: true;
+  readonly forestry?: true;
   /** 只用于地面显示和分配，拾取直接进入符文袋。 */
   readonly runeDrop?: Affix;
   readonly maxCount: number;
@@ -173,6 +175,9 @@ function defineItems(): Record<ItemId, ItemDef> {
       ...extra,
     };
   };
+  const timber = { forestry:true, stackSize:99 } as const;
+  add('wood_log','原木',{ ...timber, description:'在林场砍伐获得。到野外营火旁可将 1 根原木劈成 2 份木柴。' });
+  add('firewood','木柴',{ ...timber, description:'在野外营火旁消耗 1 份木柴点火，双方玩家均可休息，火焰持续 10 分钟。' });
   const mineral = { mining: true, stackSize: 99 } as const;
   add('iron_ore', '铁矿石', { ...mineral, description: '野外采矿获得。每 3 个可在本村铁匠处冶炼为 1 个锻铁锭。' });
   add('forge_ingot', '锻铁锭', { ...mineral, quality: 'fine', description: '用于主手武器保成强化和升级矿镐。' });
@@ -550,11 +555,11 @@ export function weaponGem(item: ItemId | undefined, gem: unknown): GemId | undef
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 /** 装备不再进随机杂物池，改由 equipmentDrop 按怪物等级分档掉落。 */
 export const FIELD_LOOT = ITEM_IDS.filter(
-  (id) => !ITEMS[id].mining && !ITEMS[id].runeDrop && id !== 'gold' && id !== 'sword' && id !== 'potion' && id !== 'battle_sigil' &&
+  (id) => !ITEMS[id].mining && !ITEMS[id].forestry && !ITEMS[id].runeDrop && id !== 'gold' && id !== 'sword' && id !== 'potion' && id !== 'battle_sigil' &&
     !id.startsWith('pistol_') && !ITEMS[id].craftLevel && !ITEMS[id].slot &&
     !['rations', 'refined_iron', 'mana_potion'].includes(id) && ITEMS[id].quality === 'common',
 );
-export const TREASURE_LOOT = ITEM_IDS.filter((id) => !ITEMS[id].mining && !ITEMS[id].runeDrop && id !== 'battle_sigil' &&
+export const TREASURE_LOOT = ITEM_IDS.filter((id) => !ITEMS[id].mining && !ITEMS[id].forestry && !ITEMS[id].runeDrop && id !== 'battle_sigil' &&
   !ITEMS[id].craftLevel && !ITEMS[id].slot && !['mana_potion', 'greater_mana_potion', 'concentrated_potion', 'treasure_scroll', 'fire_resist_potion',
     'guard_bone', 'rift_crystal', 'dragon_ember', 'military_steel'].includes(id) && (ITEMS[id].quality === 'fine' || ITEMS[id].quality === 'rare'));
 

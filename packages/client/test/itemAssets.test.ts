@@ -214,7 +214,7 @@ describe('道具发布素材', () => {
       if (asset.id.startsWith('bow_')) expect(fs.statSync(path.join(publicDir, 'ui', asset.id+'.webp')).size).toBeGreaterThan(100);
     }
     const mining = JSON.parse(fs.readFileSync(path.join(modelDir, 'mining-manifest.json'), 'utf8'));
-    expect(mining.assets).toHaveLength(24);
+    expect(mining.assets).toHaveLength(27);
     for (const asset of mining.assets) {
       expect(createHash('sha256').update(fs.readFileSync(path.join(modelDir,asset.output))).digest('hex')).toBe(asset.sha256);
       expect(createHash('sha256').update(fs.readFileSync(path.join(publicDir,'ui',asset.id+'.webp'))).digest('hex')).toBe(asset.icon);

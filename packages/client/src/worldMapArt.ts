@@ -118,3 +118,18 @@ export function picks(ctx: Pen) {
     ctx.restore();
   }
 }
+
+export function woodlandMark(ctx:Pen,kind:'timber'|'hearth',active:boolean) {
+  circle(ctx,11,active ? kind==='hearth' ? '#ffe1a2' : '#244931' : '#655e54','#f1cd8e',1.45);
+  if (kind==='hearth') {
+    if (active) campfire(ctx);
+    else {
+      ink(ctx,'M-7 5L6 1M6 6L-6 1','','#efe0c1',2);
+      ink(ctx,'M-4 -2L0 -7 4 -2','','#cec6b9',1.5);
+    }
+  } else {
+    ink(ctx,'M-1 2H1V8H-1Z','#f3c38c');
+    if (active) ink(ctx,'M0 -9L6 -1H3L8 5H-8L-3 -1H-6Z','#9ed989','#132c18',.8);
+    else ink(ctx,'M-5 0H5L6 4H-6Z','#f2cf9a',brown,.9);
+  }
+}

@@ -1,4 +1,4 @@
-import { IRON_ISLE, MINES, type Point, type WorldObject } from '@mmo/shared';
+import { FOREST_SITES, IRON_ISLE, MINES, type Point, type WorldObject } from '@mmo/shared';
 
 export const isSilver = (node: WorldObject) => !!node.mine && MINES[node.mine].item === 'refined_iron';
 export const MINE_BADGE = { x: 10, z: 6, radius: 7.5 };
@@ -30,7 +30,21 @@ export function layoutMineMarkers(mines: WorldObject[], player: Point, center: P
   const groups: Pick<MineMarker, 'nodes' | 'anchor'>[] = [];
   const isle = scale < 1.45 && visible(project(IRON_ISLE)) ? mines.filter(isSilver) : [];
   if (isle.length > 1) groups.push({ anchor: IRON_ISLE, nodes: isle });
+  // 总览按林场聚合，防止把相邻两片林木合成一个跨区图标。放大后允许引线错开紧邻的树。
+  const forests = new Set<WorldObject>();
+  if (scale<1.45 && mines.some(o=>o.kind==='timber')) {
+    for (const [site] of FOREST_SITES) {
+      const nodes=mines.filter(o=>o.id.startsWith('timber_'+site+'_') && visible(project(o)));
+      if (nodes.length<2) continue;
+      for (const n of nodes) forests.add(n);
+      groups.push({ nodes, anchor:{
+        x:nodes.reduce((sum,n)=>sum+n.x,0)/nodes.length,
+        z:nodes.reduce((sum,n)=>sum+n.z,0)/nodes.length,
+      } });
+    }
+  }
   for (const node of mines) {
+    if (forests.has(node)) continue;
     if (isle.length > 1 && isSilver(node)) continue;
     if (visible(project(node))) groups.push({ anchor: node, nodes: [node] });
   }
@@ -59,9 +73,17 @@ export function layoutMineMarkers(mines: WorldObject[], player: Point, center: P
         // 小幅错开足够时优先保留单点，避免在小屏上把整条采矿路线合并。
         spots.push({ x, z }, { x: x - 8, z }, { x: x + 8, z }, { x, z: z - 8 }, { x, z: z + 8 });
       }
+      const forest = nodes[0].kind==='timber' || nodes[0].kind==='hearth';
+      if (forest) {
+        for (const radius of [14,26,38,52,68]) for (let i=0;i<12;i++) {
+          const angle=i*Math.PI/6;
+          spots.push({ x:x+radius*Math.cos(angle), z:z+radius*Math.sin(angle) });
+        }
+        spots.sort((a,b)=>distance(a,p)-distance(b,p));
+      }
       // 先排除画布外的位置。边角处至少保留最近的可见候选，平时不把图标挪到箭头远端。
       const candidates = spots.filter(at => at.x >= r && at.x <= side - r && at.z >= r && at.z <= side - r && !near(at));
-      const free = candidates.find((at, i) => (i === 0 || distance(at, p) <= r + 21) &&
+      const free = candidates.find((at, i) => (forest || i === 0 || distance(at, p) <= r + 21) &&
         placed.every(other => distance(at, other) >= r + radius(other.nodes)));
       if (free) {
         placed.push({ ...free, anchor, nodes });
