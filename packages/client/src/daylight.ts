@@ -51,6 +51,13 @@ export class WorldReflections {
   readonly surfaces: SurfaceDetails;
   private readonly items = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
   private readonly lit = new WeakSet<THREE.MeshStandardMaterial>();
+  private readonly reactive = new Set<THREE.MeshStandardMaterial>();
+  private intensity = .95;
+  private yaw = 0;
+  private readonly released = ({ target }: { target: THREE.MeshStandardMaterial }) => {
+    target.removeEventListener('dispose', this.released);
+    this.reactive.delete(target);
+  };
 
   constructor(extensions: Pick<THREE.WebGLRenderer['extensions'], 'has'>, anisotropy = 1,
     private readonly studio = false) {
@@ -67,7 +74,22 @@ export class WorldReflections {
       return;
     }
     material.envMap = this.texture;
-    material.envMapIntensity = 0.95;
+    material.envMapIntensity = this.intensity;
+    material.envMapRotation.y = this.yaw;
+    this.reactive.add(material);
+    material.addEventListener('dispose', this.released);
+  }
+
+  /** 保留同一张预过滤环境贴图。人物、掉落和新增装备都采用当前天光，试穿棚独立。 */
+  setSun(intensity: number, yaw: number) {
+    if (this.studio || !this.texture ||
+        Math.abs(this.yaw - yaw) < .0005 && Math.abs(this.intensity - intensity) < .001) return;
+    this.intensity = intensity;
+    this.yaw = yaw;
+    for (const material of this.reactive) {
+      material.envMapIntensity = intensity;
+      material.envMapRotation.y = yaw;
+    }
   }
 
   lightItem(object: THREE.Object3D): void {
@@ -94,6 +116,8 @@ export class WorldReflections {
     this.surfaces.dispose();
     for (const material of this.items.values()) material.dispose();
     this.items.clear();
+    for (const material of this.reactive) material.removeEventListener('dispose', this.released);
+    this.reactive.clear();
     this.texture?.dispose();
   }
 }

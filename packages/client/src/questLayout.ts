@@ -68,7 +68,7 @@ export class QuestTrackerLayout {
 
   constructor(private readonly hud: HTMLElement, private readonly tracker: HTMLElement) {
     this.obstacles = [...hud.querySelectorAll<HTMLElement>(
-      '.unit-frame, .minimap, .boss-status, .duel-status, .hud-dock, .hud-firearm, .chat-panel, .hud-status, .party-panel, .set-status',
+      '.unit-frame, .minimap, .minimap-period, .boss-status, .duel-status, .hud-dock, .hud-firearm, .chat-panel, .hud-status, .party-panel, .set-status',
     )];
     this.minimap = hud.querySelector<HTMLElement>('.minimap')!;
     this.units = hud.querySelector<HTMLElement>('.hud-units')!;
@@ -112,13 +112,16 @@ export class QuestTrackerLayout {
       bottom: Math.min(bottom.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - GAP),
     };
     const occupied: QuestRect[] = [];
+    let preferredTop = map.bottom + 13;
     for (const element of this.obstacles) {
       const rect = element.getBoundingClientRect();
       // 键盘会隐藏整个动作栏；仅检查换弹控件自身的 hidden 无法识别这种情况。
-      if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden') occupied.push(rect);
+      if (rect.width <= 0 || rect.height <= 0 || getComputedStyle(element).visibility === 'hidden') continue;
+      occupied.push(rect);
+      if (element.classList.contains('minimap-period')) preferredTop = Math.max(preferredTop, rect.bottom + GAP);
     }
     const layout = questPlacement(bounds, width, parseFloat(css.getPropertyValue('--quest-max-height')),
-      { left: bounds.right - width, top: map.bottom + 13 }, occupied);
+      { left: bounds.right - width, top: preferredTop }, occupied);
     if (!layout) return;
     const set = (property: 'left' | 'right' | 'top' | 'maxHeight', value: string): void => {
       if (this.tracker.style[property] !== value) this.tracker.style[property] = value;

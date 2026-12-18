@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WindowLights } from './valleyLight';
 import type { SurfaceDetails } from './surfaceDetails';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -35,6 +36,7 @@ interface HouseView {
 export class VillageBuildings {
   readonly group = new THREE.Group();
   private readonly houses: HouseView[];
+  private readonly windows = new WindowLights();
   private readonly exteriorModels = new Map<string, THREE.Object3D>();
   private readonly interiorModels = new Map<string, THREE.Object3D>();
   private readonly ownedMaterials = new Set<THREE.Material>();
@@ -139,8 +141,9 @@ export class VillageBuildings {
     }).catch(() => { /* 房屋仍可通行，保留简化室内。 */ });
   }
 
-  update(camera: THREE.Camera, frustum: THREE.Frustum, local: Point, dt: number): void {
+  update(camera: THREE.Camera, frustum: THREE.Frustum, local: Point, dt: number, lamps = 0): void {
     if (this.disposed) return;
+    this.windows.update(lamps);
     let created = 0;
     const occupied = this.houses.find(house => this.inside(house, local));
     const visit = (house: HouseView): void => {
@@ -198,6 +201,7 @@ export class VillageBuildings {
     wallExterior.updateWorldMatrix(true, true);
     this.batchStatic(wallExterior);
     house.wallExterior = wallExterior;
+    this.windows.bind(wallExterior);
     high.traverse(child => {
       if (child instanceof THREE.Mesh) { child.castShadow = child.name !== 'floor'; child.receiveShadow = true; }
     });
@@ -323,6 +327,7 @@ export class VillageBuildings {
 
   dispose(): void {
     this.disposed = true;
+    this.windows.dispose();
     this.group.removeFromParent(); this.group.clear();
     this.box.dispose();
     this.floorPlane.dispose();

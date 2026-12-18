@@ -55,7 +55,7 @@ import {
   isValidMoveTarget,
   isWalkable,
   ITEMS,
-  MAP_LAYOUT_VERSION,
+  MAP_LAYOUT_VERSION, valleyPhase,
   MAX_TOTAL_XP,
   MAX_DIRECT_MOVES_PER_TICK,
   MAX_PATHFINDS_PER_TICK,
@@ -959,7 +959,7 @@ export class World {
 
   private sendWelcome(p: Player, now: number): void {
     p.conn.send({ t: 'welcome', selfId: p.id, seed: this.map.seed, mapVersion: MAP_LAYOUT_VERSION,
-      protocolVersion: GAME_PROTOCOL_VERSION, serverTime: now,
+      protocolVersion: GAME_PROTOCOL_VERSION, serverTime: now, dayPhaseMs: valleyPhase(this.wallClock()),
       ...(p.conn.chatVersion ? { chatVersion: p.conn.chatVersion } : {}) });
     if (!this.checkWornSets(p, now)) this.sendInventory(p);
     this.sendFirearmState(p);

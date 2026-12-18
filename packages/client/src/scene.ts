@@ -1,14 +1,13 @@
 import * as THREE from 'three';
-import { merchantPosition, warehousePosition, SAFE_ZONE_RADIUS, villagePositions } from '@mmo/shared';
+import { merchantPosition, warehousePosition, SAFE_ZONE_RADIUS, villagePositions, valleySky, VALLEY_NOON_MS } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { Footprints } from './footprints';
 import { createLandscape } from './landscape';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
 import type { NatureAssets } from './natureAssets';
 import { WorldReflections } from './daylight';
-import { SUN_OFFSET } from './scenery';
+import { ValleyLight } from './valleyLight';
 
-const SKY_COLOR = 0xacbeb6;
 /** 雾从离镜头这么远的地方开始，到这么远时完全盖住。按宽屏下镜头的默认远近定的。 */
 const FOG_NEAR = 37;
 const FOG_FAR = 155;
@@ -23,20 +22,20 @@ export class WorldScene {
   readonly footprints: Footprints;
   private reduced = false;
   private high = true;
-  private readonly sun: THREE.DirectionalLight;
+  private readonly light = new ValleyLight();
+  private lastPhase = -Infinity;
   private readonly landscape: ReturnType<typeof createLandscape>;
-  private readonly fog = new THREE.Fog(SKY_COLOR, FOG_NEAR, FOG_FAR);
+  private readonly fog = new THREE.Fog(0, FOG_NEAR, FOG_FAR);
 
   constructor(map: GameMap, textures: LandscapeTextures, renderer: THREE.WebGLRenderer, nature: NatureAssets | null = null,
     prepared?: TerrainLayerData) {
     this.reflections = new WorldReflections(renderer.extensions, renderer.capabilities.getMaxAnisotropy());
     const scene = this.scene;
-    scene.background = new THREE.Color(SKY_COLOR);
+    scene.background = this.light.horizon;
     scene.fog = this.fog;
-
-    scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x626e5c, 1.20));
-
-    const sun = new THREE.DirectionalLight(0xffe7c1, 1.95);
+    scene.add(this.light.ambient);
+    this.setDayPhase(VALLEY_NOON_MS);
+    const sun = this.light.sun;
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -SHADOW_RANGE;
@@ -49,7 +48,6 @@ export class WorldScene {
     sun.shadow.normalBias = 0.03;
     sun.shadow.radius = 1.65;
     scene.add(sun, sun.target);
-    this.sun = sun;
 
     this.landscape = createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
     this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles);
@@ -61,11 +59,24 @@ export class WorldScene {
     this.followSun(map.size / 2, map.size / 2);
   }
 
-  update(camera: THREE.Camera, seconds: number, local: Point, dt: number): void {
-    this.landscape.update(camera, seconds, local, dt);
+  setDayPhase(phase: number) {
+    if (Math.abs(phase - this.lastPhase) < 100) return;
+    this.lastPhase = phase;
+    this.light.apply(valleySky(phase));
+    this.fog.color.copy(this.light.horizon);
+    this.reflections.setSun(this.light.reflection, this.light.yaw);
+  }
+
+  get lamps() { return this.light.lamps; }
+
+  update(camera: THREE.Camera, seconds: number, local: Point, dt: number,
+    sites?: ReadonlyMap<THREE.Object3D, THREE.Box3>): void {
+    this.followSun(local.x, local.z);
+    this.landscape.update(camera, seconds, local, dt, this.light, sites);
   }
 
   dispose(): void {
+    this.light.sun.shadow.dispose();
     this.footprints.dispose();
     this.landscape.dispose();
     this.reflections.dispose();
@@ -82,7 +93,7 @@ export class WorldScene {
     this.reduced = reduced;
     this.landscape.setReducedDetail(reduced, this.high);
     this.footprints.setQuality(reduced, this.high);
-    const shadow = this.sun.shadow;
+    const shadow = this.light.sun.shadow;
     const size = reduced ? 1024 : 2048;
     if (shadow.mapSize.x === size) return;
     shadow.map?.dispose();
@@ -101,9 +112,7 @@ export class WorldScene {
 
   /** 让平行光和它的阴影范围跟着玩家走。 */
   followSun(x: number, z: number): void {
-    this.sun.position.set(x + SUN_OFFSET.x, SUN_OFFSET.y, z + SUN_OFFSET.z);
-    this.sun.target.position.set(x, 0, z);
-    this.sun.target.updateMatrixWorld();
+    this.light.focus(x,z);
   }
 }
 
@@ -113,6 +122,8 @@ function createSurroundings(size: number): THREE.Mesh {
     new THREE.PlaneGeometry(size * 4, size * 4),
     new THREE.MeshStandardMaterial({ color: 0x33472b, roughness: 1, metalness: 0 }),
   );
+  // 外圈低于整张地图。放在水面和地表之后，依靠深度测试跳过屏内已经覆盖的像素。
+  outer.renderOrder = 3;
   outer.rotation.x = -Math.PI / 2;
   outer.position.set(size / 2, -0.05, size / 2);
   return outer;

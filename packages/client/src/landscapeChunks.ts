@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Point } from '@mmo/shared';
 import type { Scenery } from './scenery';
-import { SUN_OFFSET } from './scenery';
+import { DEFAULT_SUN, type LightSlope } from './scenery';
 
 export const OUTER_CHUNK_SIZE = 64;
 
@@ -9,6 +9,7 @@ interface Chunk {
   x: number;
   z: number;
   bounds: THREE.Box3;
+  projected: THREE.Box3;
   scenery?: Scenery;
 }
 
@@ -29,13 +30,12 @@ export class LandscapeChunks {
           for (let i = start; i <= start + endX - x; i++) peak = Math.max(peak, heights[i]);
         }
         bounds.max.y = Math.max(12, peak / 8);
-        bounds.union(bounds.clone().translate(SUN_OFFSET.clone().multiplyScalar(-bounds.max.y / SUN_OFFSET.y)));
       }
-      this.chunks.push({ x: x / side, z: z / side, bounds });
+      this.chunks.push({ x: x / side, z: z / side, bounds, projected: bounds.clone() });
     }
   }
 
-  update(frustum: THREE.Frustum, local: Point): void {
+  update(frustum: THREE.Frustum, local: Point, sun: LightSlope = DEFAULT_SUN): void {
     const x = local.x / OUTER_CHUNK_SIZE, z = local.z / OUTER_CHUNK_SIZE;
     let next: Chunk | undefined;
     let nextVisible = false;
@@ -43,12 +43,19 @@ export class LandscapeChunks {
     for (const chunk of this.chunks) {
       const dx = chunk.x + .5 - x, dz = chunk.z + .5 - z;
       const range = Math.max(Math.abs(dx), Math.abs(dz));
-      const visible = frustum.intersectsBox(chunk.bounds);
+      // 只扩大投影所在的一侧，避免全天加载所有方向的相邻区块。
+      const box = chunk.projected.copy(chunk.bounds);
+      const height = box.max.y - box.min.y;
+      box.min.x -= Math.max(0, sun.x) * height;
+      box.max.x -= Math.min(0, sun.x) * height;
+      box.min.z -= Math.max(0, sun.z) * height;
+      box.max.z -= Math.min(0, sun.z) * height;
+      const visible = frustum.intersectsBox(box);
       if (chunk.scenery) {
         if (!visible && range > 2.5) {
           chunk.scenery.dispose();
           chunk.scenery = undefined;
-        } else chunk.scenery.update(frustum);
+        } else chunk.scenery.update(frustum, sun);
         continue;
       }
       if (!visible && range > 1.5) continue;
@@ -62,7 +69,7 @@ export class LandscapeChunks {
     // 保留每帧最多构建一个新区块的预算。
     if (next) {
       next.scenery = this.load(next.x, next.z);
-      next.scenery.update(frustum);
+      next.scenery.update(frustum, sun);
     }
   }
 

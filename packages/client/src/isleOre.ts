@@ -16,9 +16,19 @@ export function silverOre(source: THREE.Object3D) {
 }
 
 export const veinStyle = {
+  normal: { scale: 1.9, label: 1.25, height: .56 },
+  rich: { scale: 2.4, label: 1.9, height: .56 },
   core: { scale: 4.35, label: 2.61, height: .55 },
   refined: { scale: 2.5, label: 1.65, height: .55 },
 };
+
+/** 富铁矿顶部的宝石保留自身材质，与可点击的矿簇一同隐藏。 */
+export function veinGem(source: THREE.Object3D) {
+  const gem = source.clone();
+  gem.scale.setScalar(.75);
+  gem.position.set(.1,.21,.08);
+  return gem;
+}
 
 export function assembleVein(source: THREE.Object3D, core: boolean) {
   const vein = new THREE.Group();
@@ -36,6 +46,20 @@ export function assembleVein(source: THREE.Object3D, core: boolean) {
 
 export type StrikePoint = { x: number; y: number; z: number };
 type WorkSite = { x: number; z: number; at: {x:number;z:number}; rockHeight?: number };
+
+/** 两岸沿用天然岩石做矿床，最近的站位离岩心仅一米。
+ * 将背景岩盘与顶部矿晶一起后收，给镐尖留出迎向操作点的矿面。矿面和阻挡不随它移动。 */
+export function veinBed(site: WorkSite & { mine?: string }) {
+  const height = site.rockHeight ?? 1;
+  if (site.mine !== 'normal' && site.mine !== 'rich') return { x: site.x, z: site.z, scale: 1, height };
+  const dx = site.x - site.at.x, dz = site.z - site.at.z;
+  const distance = Math.hypot(dx, dz);
+  const inset = .32 / (distance || 1);
+  return {
+    x: site.x + dx * inset, z: site.z + dz * inset,
+    scale: .71, height: Math.min(height, distance < 1.1 ? 1.45 : 2.3),
+  };
+}
 
 /** 矿晶沿岩盘近侧伸出。根据操作点而非岩盘中心选择近地矿层，高矿盘也能开采。 */
 export function seamPoint(site: WorkSite): StrikePoint {

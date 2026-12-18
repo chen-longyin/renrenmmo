@@ -1313,7 +1313,7 @@ export class Game {
           (respawnAt !== undefined ? Math.max(0, respawnAt - this.net.serverNow()) : PLAYER_RESPAWN_MS);
         if (this.soundtrack) {
           this.soundtrack.resetBattle();
-          this.sound.setScene(region(this.map, this.villages, { x, z }, this.interactions.burning));
+          this.sound.setScene(region(this.map, this.villages, { x, z }, this.interactions.burning, this.world.lamps >= .5));
         }
         this.sound.cancel?.('cast-' + this.selfId);
         if (sampleTime !== undefined) {
@@ -1501,20 +1501,24 @@ export class Game {
   }
 
   private applyWork(id:number, view:EntityView | null, pose?: import('@mmo/shared').WorkPose | null) {
-    if (!view) return;
-    if (!pose) {
+    if (!view || !pose) {
       this.strikeSounds.stop(id);
-      view.setWork(null);
+      view?.setWork(null);
       return;
     }
     const site = this.interactions.workSite(pose.objectId), now = this.net.serverNow();
     view.setWork(pose,now,site);
-    if (!site) return;
-    // 奇偶两组轮换，下一声排程时保留当前击打的余响。中断和离场同时清理两组。
-    const groups = ['strike-a-'+id,'strike-b-'+id];
-    this.strikeSounds.start(id, now-pose.startedAt, MINING_MS,
-      (delay,beat) => this.playAt(site.sound, site.point.x, site.point.z, id===this.selfId, groups[beat%2], delay),
-      () => { for (const group of groups) this.sound.cancel(group); });
+    if (!site) {
+      this.strikeSounds.stop(id);
+      return;
+    }
+    const own = id === this.selfId;
+    const groups: SoundGroup[] = [];
+    this.strikeSounds.start(id, now-pose.startedAt, MINING_MS, (delay,beat) => {
+      const group = own ? {workBeat:beat} : 'strike-'+id+'-'+beat;
+      groups.push(group);
+      this.playAt(site.sound, site.point.x, site.point.z, own, group, delay);
+    }, () => { for (const group of groups) this.sound.cancel(group); }, own);
   }
 
   private onHeal(id: number, amount: number, source?: 'potion' | 'lifesteal'): void {
@@ -2819,7 +2823,9 @@ export class Game {
       }
     }
     this.quest?.update(this.local.x, this.local.z, now, this.selfDead, dt, this.local.hasMovement || this.jumpInput === 'pending');
-    this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail,this.local.moving);
+    const phase = this.net.dayPhase();
+    this.world.setDayPhase(phase);
+    this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail,this.local.moving,this.world.lamps);
 
     this.marker.update(dt);
     this.ring.update(dt);
@@ -2836,14 +2842,13 @@ export class Game {
     this.combatFeedback?.update(this.rig.camera, now, this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
     this.skillEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId,
       now < this.attackerUntil ? this.attackerId : 0, this.quality.lowDetail);
-    this.world.followSun(display.x, display.z);
-    this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt);
+    this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt, this.interactions.sceneryBounds);
     this.world.footprints.update(now, this.rig.camera, this.selfName ? this.selfView : null, this.nearbyPlayers);
     const keyboardTravel = ordinaryRun && this.keyboardRunAt !== undefined
       ? Math.hypot(this.local.x - fromX, this.local.z - fromZ) : 0;
     this.updateSteps(dt, keyboardTravel);
     if (this.selfName && !this.selfDead) {
-      const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue),this.interactions.burning);
+      const scene = this.soundtrack.update(now,display,this.bossStatus,this.net.serverNow(),cue => this.sound.play(cue),this.interactions.burning,this.world.lamps >= .5);
       if (scene) this.sound.setScene(scene);
     }
 
@@ -2862,6 +2867,7 @@ export class Game {
       x: this.local.x,
       z: this.local.z,
       yaw: this.selfView?.root.rotation.y ?? 0,
+      dayPhase: phase,
       corrections: this.local.corrections,
       serverNow: this.net.serverNow(),
     });

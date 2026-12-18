@@ -1,3 +1,4 @@
+import type { ValleyLight } from './valleyLight';
 import { treeGrowth } from './ecology';
 import { mountainGeometry } from './relief';
 import * as THREE from 'three';
@@ -5,9 +6,10 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Biome, mineDebris, mulberry32, Terrain, VEGETATION, villagePositions } from '@mmo/shared';
 import type { Bridge, Discovery, GameMap, Obstacle, Point, Village } from '@mmo/shared';
 import { FACTION_CRESTS } from './ui';
-import { Scenery, SceneryResources } from './scenery';
+import { inView, Scenery, SceneryResources } from './scenery';
 import { LandscapeChunks, OUTER_CHUNK_SIZE as chunkSize } from './landscapeChunks';
 import { addGroundCover, reservedGround } from './groundCover';
+import { veinBed } from './isleOre';
 import { riverDetails, type RiverDetail } from './isleSurface';
 import { createTerrain } from './terrain';
 import { VillageBuildings } from './villageBuildings';
@@ -71,7 +73,12 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     entries.push(detail); chunkDetails.set(key, entries);
   };
   details.forEach(groupDetail);
+  // 岩心可能在整格或半格。以半格为单位索引，保留原场景的阻挡和随机序列。
+  const rockKey = (x: number, z: number) => 2 * x + 2 * z * (2 * map.size + 1);
+  const beds = new Map<number, ReturnType<typeof veinBed>>();
+  const bedAt = (rock: Obstacle) => beds.get(rockKey(rock.x + rock.w / 2, rock.z + rock.d / 2));
   for (const node of map.sites?.objects ?? []) {
+    if (node.mine) beds.set(rockKey(node.x, node.z), veinBed(node));
     if (node.mine !== 'core' && node.mine !== 'refined') continue;
     const rng = mulberry32(map.seed ^ Math.imul(node.x, 143) ^ Math.floor(node.z));
     for (const chip of mineDebris(node.x, node.z, node.mine === 'core', rng)) {
@@ -93,7 +100,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     }
     switch (obstacle.kind) {
       case 'tree': addTree(scenery, obstacle, random); break;
-      case 'rock': addRock(scenery, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, random); break;
+      case 'rock': addRock(scenery, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, random, bedAt(obstacle)); break;
       case 'wall': addWall(scenery, obstacle, random); break;
       case 'fence': addFence(scenery, obstacle); break;
       case 'stall': if (!map.sites) addStall(scenery, obstacle, random); break;
@@ -131,7 +138,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
         const i=obstacle.z*map.size+obstacle.x;
         addTree(chunk,obstacle,rand,expansion.biomes[i],map.seed,harvestable.has(i));
       }
-      else if (obstacle.kind === 'rock') addRock(chunk, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand);
+      else if (obstacle.kind === 'rock') addRock(chunk, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand, bedAt(obstacle));
       else if (obstacle.kind === 'wall') addWall(chunk, obstacle, rand);
       else if (obstacle.kind === 'fence') addFence(chunk, obstacle);
       else if (obstacle.kind === 'stall' && !map.sites) addStall(chunk, obstacle, rand);
@@ -165,16 +172,20 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
         standard.geometry.dispose();
       }
     },
-    update(camera: THREE.Camera, seconds: number, local: Point, dt: number) {
+    update(camera: THREE.Camera, seconds: number, local: Point, dt: number, light?: ValleyLight,
+      sites?: ReadonlyMap<THREE.Object3D, THREE.Box3>) {
       resources.windTime.value = seconds;
       resources.focus.set(local.x, 1.1, local.z);
       surface.time.value = seconds;
       // 此时跟随镜头已移动，渲染器尚未更新本帧的视图矩阵。
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      scenery.update(frustum);
-      buildings.update(camera, frustum, local, dt);
-      outer?.update(frustum, local);
+      light?.reflect(surface);
+      // 采集物件和地形共用这一帧的视锥，避免视野外的木料反复进入阴影通道。
+      if (sites) for (const [model,bounds] of sites) model.visible = inView(frustum, bounds, light?.slope);
+      scenery.update(frustum, light?.slope);
+      buildings.update(camera, frustum, local, dt, light?.lamps);
+      outer?.update(frustum, local, light?.slope);
     },
     setReducedDetail(reduced: boolean, high = !reduced) {
       surface.setDetail(reduced, high);
@@ -250,9 +261,11 @@ function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, bio
   }
 }
 
-function addRock(scenery: Scenery, { x, z, w, d, h }: Obstacle, ground: Terrain, random: () => number): void {
-  const cx = x + w * 0.5;
-  const cz = z + d * 0.5;
+function addRock(scenery: Scenery, rock: Obstacle, ground: Terrain, random: () => number, bed?: ReturnType<typeof veinBed>): void {
+  const cx = bed?.x ?? rock.x + rock.w * .5;
+  const cz = bed?.z ?? rock.z + rock.d * .5;
+  const scale = bed?.scale ?? 1;
+  const w = rock.w * scale, d = rock.d * scale, h = bed?.height ?? rock.h;
   const palette = ground === Terrain.Meadow ? [0x9e8e78, 0x958777, 0xa09885]
     : ground === Terrain.Forest ? [0x818779, 0x787e77, 0x868b80]
     : [0x93988e, 0x808a89, 0x9b998f];
@@ -584,7 +597,7 @@ function addSigns(scenery: Scenery, group: THREE.Group, map: GameMap): void {
     scenery.add('wood', [x, 1.67, z - 0.01], [width + 0.042, 0.082, 0.19], DARK_OAK);
     for (const nail of [-0.39, 0.39]) scenery.add('box', [x + nail * width, 1.50, z + 0.076], [0.062, 0.064, 0.021], 0x635d51, FINE);
     const element = document.createElement('div');
-    element.className = 'landmark-sign';
+    element.className = 'landmark-sign signpost-label';
     element.textContent = name;
     const label = new CSS2DObject(element);
     label.position.set(x, 1.98, z);

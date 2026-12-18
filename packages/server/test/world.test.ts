@@ -43,13 +43,14 @@ function runTicks(world: World, n: number, startTime = 0): number {
 
 describe('World', () => {
   it('加入时先收到 welcome，再收到背包和包含自己的 enter', () => {
-    const world = new World(emptyMap(256, 4242));
+    let wall = 4_050_000;
+    const world = new World(emptyMap(256, 4242), undefined, undefined, undefined, undefined, undefined, undefined, () => wall);
     const conn = new FakeConn();
     const id = world.join('  小明 ', conn, 1000, { x: 100, z: 100 });
 
     const [welcome, inv, firearm, progression, attributes, quests, skills, merit, enter, ...rest] = conn.take();
     expect(rest).toEqual([]);
-    expect(welcome).toEqual({ t: 'welcome', selfId: id, seed: 4242, mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION, serverTime: 1000 });
+    expect(welcome).toEqual({ t: 'welcome', selfId: id, seed: 4242, mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION, serverTime: 1000, dayPhaseMs: 450_000 });
     expect(firearm).toEqual({ t: 'firearmState', rounds: 0, reloadUntil: null, charge: 0, chargeUntil: null });
     expect(inv).toEqual({ t: 'inv', gold: 0, slots: [], equipment: {} });
     expect(progression).toEqual({ t: 'progression', level: 1, xp: 0 });
@@ -62,6 +63,10 @@ describe('World', () => {
       entities: [{ id, kind: 'player', classId: 'adventurer', name: '小明', x: 100, z: 100, state: 0, hp: 100, maxHp: 100, level: 1 }],
     });
     expect(world.playerCount).toBe(1);
+    wall += 3_150_100;
+    const after = new FakeConn();
+    world.reconnect(id, after, 3_151_100);
+    expect(after.take()[0]).toMatchObject({ t: 'welcome', serverTime: 3_151_100, dayPhaseMs: 100 });
   });
 
   it('不指定出生点时出生在可行走的位置', () => {

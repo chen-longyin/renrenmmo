@@ -13,6 +13,9 @@ describe('房屋资源与通行数据', () => {
         ...item, x: item.x - house.x, z: item.z - house.z,
       })));
     }
+    expect(villageManifest.sources.map(s => s.source)).toEqual(expect.arrayContaining([
+      '村庄/门窗/Window_Wide_Flat1.glb', '村庄/门窗/WindowShutters_Wide_Flat_Open.glb',
+    ]));
     expect(villageManifest.packs.map(pack => pack.name)).toEqual(['exteriors.glb', 'interiors.glb']);
     expect(villageManifest.packs.reduce((total, pack) => total + pack.bytes, 0)).toBeLessThan(4 * 1048576);
   });

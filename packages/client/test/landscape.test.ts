@@ -4,11 +4,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyMap, generateMap } from '@mmo/shared';
 import type { GameMap } from '@mmo/shared';
+import { timberTree } from '../src/forestScene';
+import { veinBed } from '../src/isleOre';
 import { createLandscape } from '../src/landscape';
 import { LandscapeChunks } from '../src/landscapeChunks';
 import { loadNatureAssets, NATURE_PLANTS, NATURE_ROCKS, NATURE_TREES } from '../src/natureAssets';
 import { Scenery, SceneryResources } from '../src/scenery';
 import { VillageBuildings } from '../src/villageBuildings';
+import { ValleyLight } from '../src/valleyLight';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -198,4 +201,169 @@ describe('地图精细模型', () => {
     expect(releaseGeometry).toHaveBeenCalledOnce();
     expect(releaseMaterial).toHaveBeenCalledOnce();
   });
+});
+
+it('手机横屏迎着晨光看河岸，桥头路牌在画外时仍保留右边缘的过滤阴影', () => {
+  const resources = new SceneryResources(new THREE.Texture(), new THREE.Texture());
+  const scenery = new Scenery();
+  for (const x of [331, 334, 335]) scenery.add('wood', [x, 1.48, 49.2], [1.78, .38, .14], 0xffffff);
+  scenery.build(resources);
+  const mesh = scenery.group.children[0] as THREE.InstancedMesh;
+  const camera = new THREE.PerspectiveCamera(35, 844 / 390, 1, 500);
+  const focus = new THREE.Vector3(314, 0, 79);
+  camera.position.setFromSphericalCoords(36, Math.PI / 4, Math.PI / 4).add(focus);
+  camera.lookAt(focus);
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  scenery.update(view, { x: 1.04, z: .02 });
+  expect(mesh.visible).toBe(true);
+  expect(mesh.count).toBe(1);
+  expect(mesh.instanceMatrix.array[12]).toBe(331);
+  scenery.update(view, { x: -1.04, z: .02 });
+  expect(mesh.visible).toBe(false);
+  scenery.dispose();
+  resources.dispose();
+});
+
+it('月影与日影在树林两边轮转，单株裁剪随光源改变，矩阵原件不变', () => {
+  const resources = new SceneryResources(new THREE.Texture(), new THREE.Texture());
+  const trees = new Scenery();
+  for (const x of [0,6,12]) trees.add('wood',[x,3,1],[.5,6,.5],0x992233);
+  trees.build(resources);
+  const mesh = trees.group.children[0] as THREE.InstancedMesh;
+  const camera = new THREE.OrthographicCamera(-.3,.3,.3,-.3,1,50);
+  camera.position.set(3,20,1);
+  camera.lookAt(3,0,1);
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  trees.update(view, {x:-1,z:0});
+  expect(mesh.visible).toBe(true);
+  expect(mesh.count).toBe(1);
+  expect(mesh.instanceMatrix.array[12]).toBe(0);
+  trees.update(view, {x:1,z:0});
+  expect(mesh.count).toBe(1);
+  expect(mesh.instanceMatrix.array[12]).toBe(6);
+  trees.update(view, {x:0,z:1});
+  expect(mesh.visible).toBe(false);
+  trees.update(view, {x:-1,z:0});
+  expect(mesh.instanceMatrix.array[12]).toBe(0);
+  trees.dispose(); resources.dispose();
+});
+
+it('夜里进出房屋时只点亮外窗，室内墙面仍然能淡出，天亮恢复玻璃', async () => {
+  const loads = useModelFiles();
+  const h = generateMap(20261127).obstacles.find(o => o.kind === 'house')!;
+  const buildings = new VillageBuildings([h]);
+  await loads.mock.results[0].value;
+  const camera = new THREE.PerspectiveCamera(35, 1, 1, 500);
+  const {x,z} = buildings.group.children[0].position;
+  const view = new THREE.Frustum();
+  vi.spyOn(view,'intersectsBox').mockReturnValue(true);
+  const out = {x,z:z+35};
+  camera.position.set(x,16,z+12);
+  buildings.update(camera,view,out,.1,1);
+  const house = buildings.group.getObjectByName(h.houseId)!;
+  const shell = house.getObjectByName('wall_exterior')!;
+  const panes = (group: THREE.Object3D) => {
+    const found = new Set<THREE.MeshStandardMaterial>();
+    group.traverse(o => {
+      if (o instanceof THREE.Mesh) for (const m of [o.material].flat())
+        if (m.name === 'MI_WindowGlass') found.add(m);
+    });
+    return [...found];
+  };
+  const glass = panes(shell);
+  expect(glass.length).toBeGreaterThan(0);
+  expect(glass.every(m => m.opacity > .8 && m.emissiveIntensity > 1)).toBe(true);
+  buildings.update(camera,view,{x,z},.1,1);
+  expect(shell.visible).toBe(false);
+  expect(panes(house).some(m => !glass.includes(m) && m.opacity < .1)).toBe(true);
+  buildings.update(camera,view,out,.1,0);
+  expect(shell.visible).toBe(true);
+  expect(glass.every(m => m.opacity < .1 && m.emissiveIntensity === 0)).toBe(true);
+  await loads.mock.results[1].value;
+  buildings.dispose();
+});
+
+it('视野外的采场木料没有投影时跳过绘制，太阳转向或转动镜头时立即恢复', () => {
+  vi.spyOn(THREE.TextureLoader.prototype,'load').mockReturnValue(new THREE.Texture());
+  const texture = new THREE.Texture();
+  const field = createLandscape(emptyMap(64, 42), {wood:texture,dirt:texture,stone:texture,grass:texture});
+  const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,40);
+  const light = new ValleyLight();
+  const pile = new THREE.Group();
+  const objects = new Map([[pile,new THREE.Box3(new THREE.Vector3(8,0,9.7),new THREE.Vector3(8.5,2,10.3))]]);
+  const look = (x:number,sunX:number) => {
+    camera.position.set(x,20,10);
+    camera.lookAt(x,0,10);
+    light.slope={x:sunX,z:0};
+    field.update(camera,1,{x,z:10},.016,light,objects);
+    return pile.visible;
+  };
+  expect(look(10,1)).toBe(false);
+  expect(look(10,-1)).toBe(true);
+  expect(look(10,1)).toBe(false);
+  expect(look(8,1)).toBe(true);
+  field.dispose();
+});
+
+it('伐木只调整本株的树皮，原树根贴地、斧刃触及树干，砍倒后露出树桩', async () => {
+  useModelFiles();
+  const trees = (await loadNatureAssets())!.trees;
+  for (const name of ['Birch_4','Pine_4']) {
+    const crown = new THREE.Group();
+    const original = trees.get(name)!.parts.map(p => new THREE.Mesh(p.geometry,p.material));
+    crown.add(...original);
+    const bark = original.findIndex(m => [m.material].flat().some(layer => /bark/i.test(layer.name)));
+    expect(bark).toBeGreaterThanOrEqual(0);
+    const positions = original[bark].geometry.getAttribute('position').array.slice();
+    for (const treeHeight of [3.6, 5, 8.2]) for (const [x,z] of [[1,0],[0,1],[-1,0],[0,-1]]) {
+      const site = { x:37, z:27, treeHeight, at:{ x:37+x*1.13, z:27+z*1.13 } };
+      const tree = timberTree(site,crown,new THREE.Group());
+      tree.root.position.set(site.x,0,site.z);
+      tree.update(0,false,true);
+      tree.root.updateMatrixWorld(true);
+      const [stump] = tree.root.children;
+      expect(stump.visible).toBe(false);
+      const fitted = tree.pivot.children[0].children as THREE.Mesh[];
+      for (const [i,mesh] of fitted.entries()) {
+        expect(mesh.geometry===original[i].geometry).toBe(i!==bark);
+        expect(mesh.material).toBe(original[i].material);
+      }
+      const box = new THREE.Box3().setFromObject(tree.root,true);
+      expect(box.min.y).toBeCloseTo(0,3);
+      expect(box.max.y).toBeCloseTo(treeHeight,2);
+      const ray = new THREE.Raycaster(new THREE.Vector3(site.at.x,tree.point.y,site.at.z),new THREE.Vector3(-x,0,-z));
+      const [hit] = ray.intersectObject(fitted[bark]);
+      expect(hit.point.distanceTo(new THREE.Vector3().copy(tree.point))).toBeLessThan(.02);
+      tree.update(1,true);
+      expect(stump.visible).toBe(true);
+      expect(tree.pivot.visible).toBe(false);
+      const dispose = vi.spyOn(fitted[bark].geometry,'dispose');
+      tree.dispose();
+      expect(dispose).toHaveBeenCalledOnce();
+    }
+    expect(original[bark].geometry.getAttribute('position').array).toEqual(positions);
+  }
+});
+
+it('两岸矿床从操作点后移，河岛岩盘与所有阻挡保持原坐标', () => {
+  const map = generateMap(20261127);
+  const mines = map.sites!.objects.filter(o=>o.mine);
+  expect(mines).toHaveLength(25);
+  for (const site of mines) {
+    const rock = map.obstacles.find(o => o.kind==='rock' && o.x+o.w/2===site.x && o.z+o.d/2===site.z);
+    expect(rock?.h).toBe(site.rockHeight);
+    const bed = veinBed(site);
+    if (site.mine==='rich' || site.mine==='normal') {
+      const offset = Math.hypot(site.x-site.at.x,site.z-site.at.z);
+      expect(Math.hypot(bed.x-site.at.x,bed.z-site.at.z)).toBeCloseTo(offset+.32);
+      expect(bed.height).toBeLessThanOrEqual(offset<1.1 ? 1.45 : 2.3);
+      expect(bed.scale).toBe(.71);
+    } else {
+      expect(bed).toEqual({x:site.x,z:site.z,scale:1,height:site.rockHeight});
+    }
+  }
 });

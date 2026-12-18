@@ -540,6 +540,8 @@ input, select { font-weight: 400; }
 
 /* 小地图作为全图入口，触摸和鼠标都可直接点按。 */
 .minimap {
+  /* 缩放人物界面时，日志在下一帧重新选位。这一帧仍让时段牌接收点击。 */
+  z-index: 1;
   appearance: none;
   position: absolute;
   top: var(--hud-top);
@@ -575,6 +577,53 @@ input, select { font-weight: 400; }
   inset: 9px;
   border-radius: 50%;
   box-shadow: inset 0 0 12px 4px #0f180cc7;
+}
+
+.minimap-period {
+  --sky: #282419;
+  --orb: #ffda77;
+  position: absolute;
+  z-index: 1;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 21px;
+  border: 1px solid #ad8b54;
+  border-radius: 9px 9px 4px 4px;
+  font: 500 12px/1 var(--font-hud);
+  color: #f9e7bd;
+  white-space: nowrap;
+  background: var(--sky);
+  box-shadow: 0 1px 3px #130e0b;
+  /* 下沿伸出圆形按钮，整个时段牌都要能打开大地图。 */
+  pointer-events: auto;
+}
+.minimap-period[hidden] { display: none; }
+.minimap-period::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 5px var(--orb);
+  background: var(--orb);
+}
+.minimap-period[data-period='黎明'] { --sky: #473345; --orb: #ffd2ad; }
+.minimap-period[data-period='黄昏'] { --sky: #532b24; --orb: #ff9852; }
+.minimap-period:is([data-period='黎明'], [data-period='黄昏'])::before {
+  height: 6px;
+  border-radius: 8px 8px 0 0;
+  margin-top: 2px;
+  border-bottom: 1px solid var(--sky);
+  box-shadow: 0 1px 0 var(--orb);
+}
+.minimap-period[data-period='夜晚'] { --sky: #162138; --orb: #c8e6ff; color: var(--orb); }
+.minimap-period[data-period='夜晚']::before {
+  background: var(--sky);
+  box-shadow: inset 3px -2px 0 var(--orb);
 }
 
 .minimap-north {
@@ -625,7 +674,7 @@ input, select { font-weight: 400; }
 .quest-tracker {
   --quest-max-height: 280px;
   position: absolute;
-  top: calc(var(--hud-top) + var(--map-size) * var(--hud-scale) + 13px);
+  top: calc(var(--hud-top) + (var(--map-size) + 10px) * var(--hud-scale) + 8px);
   right: var(--hud-right);
   width: min(var(--quest-width), calc(100vw - var(--hud-left) - var(--hud-right)));
   max-height: var(--quest-max-height);
@@ -2464,7 +2513,22 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .world-interaction button:disabled { opacity: .5; cursor: default; }
 .world-interaction progress { width: 100%; accent-color: #cfb263; }
 @media (pointer: coarse) { .world-interaction { --interaction-min: 210px; right: max(8px, env(safe-area-inset-right)); padding: 10px; width: min(310px, calc(100vw - 16px)); } }
-@media (pointer: coarse) and (orientation: landscape) { .world-interaction { --interaction-min: 92px; width: 280px; } }
+@media (pointer: coarse) and (orientation: landscape) {
+  .world-interaction { --interaction-min: 92px; width: 280px; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  /* 手机横屏的操作条在时段牌与动作栏之间。保留 44px 触摸按钮，长错误信息可滚动。 */
+  #hud:has(> .world-interaction:not([hidden])) .quest-tracker { visibility: hidden; }
+  .world-interaction {
+    --map-floor: calc(var(--hud-top) + (var(--map-size) + 10px) * var(--hud-scale) + 4px);
+    max-height: max(70px, calc(100dvh - var(--interaction-floor) - var(--map-floor)));
+    padding: 4px 8px;
+  }
+  .world-interaction h2 { float: left; margin: 0 6px 0 0; font-size: 15px; line-height: 16px; }
+  .world-interaction p { margin: 0; min-height: 16px; font-size: 12px; line-height: 16px; }
+  .world-interaction progress:not([hidden]) { display: block; height: 8px; margin-top: 3px; }
+  .world-interaction button { margin-block: 4px 0; vertical-align: top; }
+}
 
 .interaction-notice { position: absolute; z-index: 40; left: 50%; top: 24%; transform: translateX(-50%); max-width: min(440px, 85vw); padding: 14px 20px; color: #ffe4a1; background: #20291af2; border: 1px solid #b39458; border-radius: 6px; box-shadow: 0 5px 24px #0008; pointer-events: none; font-size: 14px; line-height: 1.6; }
 .interaction-notice .ui-icon { width: 32px; height: 32px; vertical-align: middle; margin-right: 10px; }
@@ -4158,6 +4222,8 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .world-map-header .map-filters { position:relative; width:100%; grid-row:2; }
   .world-map-header .map-filters button { flex:1; }
 }
+/* 留出挥镐、挥斧和点火的位置。只收起路牌文字，其他交互标签与点选照常工作。 */
+#app:has(+ #hud > .world-interaction.harvest:not([hidden])) .signpost-label { visibility: hidden; }
 .landmark-sign.forest-sign { color:#d8f3b5; background:#1b321fe6; border-color:#90a665; }
 .world-interaction button:not([hidden]) { white-space:nowrap; }
 @media (pointer: coarse) {

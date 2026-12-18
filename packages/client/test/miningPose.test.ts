@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { AnimationMixer, Group, Mesh, Texture, Vector3 } from 'three';
+import { AnimationMixer, Group, InstancedMesh, Matrix4, Mesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WORK_STANCE_RANGE } from '@mmo/shared';
 import { exposedSeam } from '../src/isleOre';
 import { HarvestFx } from '../src/harvestFx';
-import { splittingBlock, timberTree } from '../src/forestScene';
+import { isleSupplies, splittingBlock, timberTree } from '../src/forestScene';
 import { AXE_TIP, MiningSwing, STRIKE_TIME, PICK_TIP, strikeNumber } from '../src/miningPose';
 
 const load = (file:string) => {
@@ -135,10 +135,19 @@ it.each(['male','female'].flatMap(sex=>['','_regular','_teen'].map(size=>sex+siz
         root.position.set(at.x-delta*Math.sin(yaw),0,at.z-delta*Math.cos(yaw));
         root.rotation.y=yaw;
         let worst=0;
-        for (let i=0;i<4;i++) for (const phase of [0,.38,.54,.69,.79,STRIKE_TIME,.92]) {
+        for (let i=0;i<4;i++) for (const phase of [0,.38,.54,.69,.72,.75,.79,STRIKE_TIME,.92]) {
           mixer.setTime(i+phase);
           swing.apply(root,tool,i+phase,point,true);
-          if (phase===STRIKE_TIME) expect(tool.localToWorld(tip.clone()).distanceTo(top)).toBeLessThan(.001);
+          if (phase===STRIKE_TIME) {
+            expect(tool.localToWorld(tip.clone()).distanceTo(top)).toBeLessThan(.001);
+            const edge=new Vector3(1,0,0).applyQuaternion(tool.quaternion);
+            if (point===pine.point) {
+              expect(edge.x).toBeGreaterThan(.8);
+              expect(edge.z).toBeGreaterThan(.4);
+            } else {
+              expect(edge.y).toBeLessThan(-.95);
+            }
+          }
           for (const [index,joint] of ['Shield_L','Weapon_R'].entries()) {
             const wrist=scene.getObjectByName(joint)!.getWorldPosition(new Vector3());
             worst=Math.max(worst,tool.worldToLocal(wrist).distanceTo(new Vector3(0,index ? .005 : -.245,0)));
@@ -167,4 +176,40 @@ it('新进入林场直接显示树桩，确认砍倒时树向远离玩家的一�
   tree.update(603000,false,true);
   expect(tree.pivot.visible).toBe(true);
   expect(tree.pivot.quaternion.w).toBe(1);
+});
+
+it('铁心洲木料按三堆合批，保留全部原木的树皮、切面与投影', async () => {
+  const [log,bundle,pick] = await Promise.all(['item_wood_log','item_firewood','pickaxe_bronze'].map(load));
+  const parts: Mesh[] = [];
+  log.scene.traverse(o => { if (o instanceof Mesh) parts.push(o); });
+  expect(parts).toHaveLength(2);
+  const {quarry,camp} = isleSupplies(log.scene,bundle.scene,pick.scene);
+  const row = new Matrix4(), expected = log.scene.clone();
+  const pieces: Mesh[] = [];
+  expected.traverse(o => { if (o instanceof Mesh) pieces.push(o); });
+  for (const [site,count] of [[quarry,2],[camp,1]] as const) {
+    const batches: InstancedMesh[] = [];
+    site.traverse(o => { if (o instanceof InstancedMesh) batches.push(o); });
+    expect(batches).toHaveLength(parts.length*count);
+    for (const [i,batch] of batches.entries()) {
+      const part = i % parts.length;
+      expect(batch.geometry).toBe(parts[part].geometry);
+      expect(batch.material).toBe(parts[part].material);
+      expect(batch.count).toBe(6);
+      expect(batch.castShadow && batch.receiveShadow).toBe(true);
+      const length = site===camp ? 2.08 : i < parts.length ? 2.63 : 2.18;
+      let index = 0;
+      for (let tier=0;tier<=2;tier++) for (let j=0;j<3-tier;j++) {
+        expected.rotation.z = Math.PI/2;
+        expected.scale.set(.155/.105,(length+.07*Math.sin(tier+j))/.5,.155/.105);
+        expected.position.set(length/2,.155+tier*.265,(j-1+tier*.5)*.316);
+        expected.updateMatrixWorld(true);
+        batch.getMatrixAt(index++,row);
+        expect(row.elements).toEqual(pieces[part].matrixWorld.elements.map(Math.fround));
+      }
+      batch.dispose();
+    }
+  }
+  expect(log.scene.parent).toBeNull();
+  expect(log.scene.scale.toArray()).toEqual([1,1,1]);
 });

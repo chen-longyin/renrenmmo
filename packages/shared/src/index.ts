@@ -10,6 +10,7 @@ export * from './mining';
 export * from './forestry';
 export * from './appearance';
 export * from './constants';
+export * from './valleyClock';
 export * from './expedition';
 export * from './items';
 export * from './loot';

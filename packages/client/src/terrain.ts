@@ -205,7 +205,7 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
   const river = createRiver(map, layerMap, details, reflectionMap);
   river.mesh.renderOrder = 1;
   return {
-    ground, layers, cover, river: river.mesh, time: river.clock, detail: river.detail, setDetail,
+    ground, layers, cover, river: river.mesh, time: river.clock, detail: river.detail, sky: river.sky, orb: river.orb, setDetail,
     dispose() {
       ground.geometry.dispose(); groundMaterial.dispose(); layerMap.dispose(); tintMap.dispose(); coverMap.dispose(); reflectionMap.dispose();
       river.dispose();

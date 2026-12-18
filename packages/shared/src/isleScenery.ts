@@ -31,13 +31,17 @@ export const ISLE_CAMP = [
 /** 岩盘和侧脉的碎渣。零星的小石子贴地，不充当额外阻挡。 */
 export function mineDebris(x: number, z: number, core: boolean, random: () => number) {
   const pebbles = [];
+  const stanceZ = z + 1 + (core ? VEIN_BEDS.core : VEIN_BEDS.refined).d / 2;
   for (let i = 0; i < (core ? 164 : 27); i++) {
     const theta = random() * 2 * Math.PI;
     const lane = core ? 5.6 + Math.sin(3 * theta) * .8 : 1.7;
     const radius = lane * (.5 + random() * .78);
     const scale = .09 + random() ** 3 * (core ? .48 : .26);
-    pebbles.push({ x: x + Math.cos(theta) * radius * 1.18, z: z + Math.sin(theta) * radius * .83,
-      width: scale * 1.34, height: scale * .42, depth: scale, yaw: random() * Math.PI });
+    const px = x + Math.cos(theta) * radius * 1.18, pz = z + Math.sin(theta) * radius * .83;
+    const yaw = random() * Math.PI;
+    // 留足脚掌、站位误差和碎石的半对角线，跳过时仍消耗同一组随机数。
+    if (Math.hypot(px - x, pz - stanceZ) < .59 + scale * .84) continue;
+    pebbles.push({ x: px, z: pz, width: scale * 1.34, height: scale * .42, depth: scale, yaw });
   }
   return pebbles;
 }

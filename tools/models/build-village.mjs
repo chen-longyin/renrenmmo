@@ -1,4 +1,6 @@
 // 用 CC0 模块离线组合建筑。占地、门向与游戏地图共用 houseCatalog。
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, getBounds, join, mergeDocuments, prune, unpartition } from '@gltf-transform/functions';
@@ -8,10 +10,12 @@ import houses from '../../packages/shared/src/houseCatalog.json' with { type: 'j
 import { materialBatch, openMaterialStore } from './material-store.mjs';
 
 const store = openMaterialStore(process.argv[2]);
+const viewer = process.env.MATERIAL_VIEWER ?? path.dirname(store.root);
+const { windowParts } = await import(pathToFileURL(path.join(viewer, 'scripts/village.mjs')));
 const village = 'Medieval Village MegaKit[Source]';
 const props = 'Fantasy Props MegaKit[Pro]';
 const sourceDirs = { village: village + '/glTF', props: props + '/Exports/glTF' };
-const batch = materialBatch(store.root);
+const batch = materialBatch(store.root, [viewer]);
 const out = batch.output(process.argv[3] ?? new URL('../../packages/client/public/models/village', import.meta.url));
 const licenses = [village + '/License_Source.txt', props + '/License_Pro.txt']
   .map(file => store.read(file).data.toString('utf8'));
@@ -36,6 +40,8 @@ function createPack(packName) {
     if (templates.has(key)) return templates.get(key);
     const sourceInput = `${sourceDirs[pack]}/${name}.gltf`;
     const { data: bytes, origin } = store.read(sourceInput);
+    const panel = windowParts.find(part => part.name === name);
+    if (panel && origin.source !== panel.source) throw Error('窗户来源不符 ' + name);
     const imported = await io.readBinary(bytes);
     const original = imported.getRoot().getDefaultScene() ?? imported.getRoot().listScenes()[0];
     const bounds = getBounds(original);
@@ -153,8 +159,8 @@ for (const [index, house] of houses.entries()) {
         const window = width === 2 && (segment + index) % 2 === 0;
         await exterior.part(wall, 'village', `${style.wall}_${window ? 'Window_Wide_Flat' : 'Straight'}`,
           px, 0, pz, side.yaw, [width / 2, WALL_HEIGHT / 3.12, 1]);
-        if (window) await exterior.part(wall, 'village', 'WindowShutters_Wide_Flat_Closed',
-          px, 0, pz, side.yaw, [width / 2, WALL_HEIGHT / 3.12, 1]);
+        if (window) for (const part of windowParts)
+          await exterior.part(wall, 'village', part.name, px, 0, pz, side.yaw, [width / 2, WALL_HEIGHT / 3.12, 1]);
       }
       at += width;
     }

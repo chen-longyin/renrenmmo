@@ -32,6 +32,18 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
 }
 
 describe('场景操作对话框的生命周期', () => {
+  it.each(['hearth', 'timber', 'mine'] as const)('与 %s 交互时让路牌文字避开角色，关闭和换选恢复', kind => {
+    const { view, prompt, object } = setup(kind);
+    if (kind === 'mine') object.mine = 'normal';
+    view.select(-100, false);
+    expect(prompt).toMatchObject({ hidden: false, className: 'world-interaction harvest' });
+    view.close();
+    expect(prompt.hidden).toBe(true);
+    view.targets[1].object.kind = 'chest';
+    view.select(-101, false);
+    expect(prompt).toMatchObject({ hidden: false, className: 'world-interaction' });
+  });
+
   it.each(['iron_ore', 'raw_gem'])('%s 下载失败时其他场景包正常加载，重试只补缺少的组件', async failed => {
     const { view } = setup();
     const retry = { hidden: true };
@@ -292,5 +304,78 @@ it('四声落镐由时钟排程，进入视野从下一击开始，取消和离�
     vi.advanceTimersByTime(3000);
     expect(cue).toHaveBeenCalledTimes(2);
     expect(cancel).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('本人四声在同一帧预排，长帧不会漏拍，迟到的姿势不追补过去的两击', () => {
+  vi.useFakeTimers();
+  try {
+    const track = new StrikeSounds(), cue = vi.fn(), cancel = vi.fn();
+    track.start(15,0,4000,cue,cancel,true);
+    expect(cue.mock.calls.map(([d])=>Math.round(d*1000))).toEqual([820,1820,2820,3820]);
+    vi.advanceTimersByTime(2800);
+    expect(cue).toHaveBeenCalledTimes(4);
+    cue.mockClear();
+    track.start(15,2500,4000,cue,cancel,true);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(cue.mock.calls.map(([d,i])=>[Math.round(d*1000),i])).toEqual([[320,2],[1320,3]]);
+    track.clear();
+    vi.advanceTimersByTime(3000);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(cue).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('进场直接恢复树桩和已燃营火，首次同步、重复广播和后台均不补播倒树', () => {
+  const { view,object,cue } = setup('timber');
+  const [tree,hearth] = view.targets;
+  const fell = vi.fn(), hit = vi.fn();
+  object.treeHeight=5;
+  Object.assign(hearth.object,{kind:'hearth'});
+  Object.assign(tree,{tree:{fell},marker:{visible:true}});
+  Object.assign(hearth,{marker:{visible:true}});
+  Object.assign(view,{states:new Map(),fragments:{hit}});
+  const changed = (generation:number) => [tree,hearth].map(t => ({
+    id:t.object.id,phase:'cooldown' as const,generation,until:600_000,
+  }));
+  const visible={hidden:false};
+  vi.stubGlobal('document',visible);
+  try {
+    view.forest(changed(1));
+    expect(view.burning.has(hearth.object.id)).toBe(true);
+    expect(cue).not.toHaveBeenCalled();
+    expect(fell).not.toHaveBeenCalled();
+    view.forest(changed(1).map(s => ({...s,phase:'ready',until:0})));
+    expect(view.burning.has(hearth.object.id)).toBe(false);
+    view.forest(changed(2));
+    view.forest(changed(2));
+    visible.hidden=true;
+    view.forest(changed(3));
+    visible.hidden=false;
+    view.forest(changed(3));
+    expect(fell).toHaveBeenCalledOnce();
+    expect(hit).toHaveBeenCalledOnce();
+    expect(cue.mock.calls.map(([id]) => id)).toEqual(['treeFall','campfire']);
+    expect(view.burning.has(hearth.object.id)).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('劳动中断后即使模型已经离场，也会撤销本人预排的全部击打声', () => {
+  vi.useFakeTimers();
+  try {
+    const game:Game=Object.create(Game.prototype);
+    const playAt=vi.fn(), cancel=vi.fn(), view={setWork:vi.fn()};
+    Object.assign(game,{
+      selfId:11,playAt,sound:{cancel},net:{serverNow:()=>100},strikeSounds:new StrikeSounds(),
+      interactions:{workSite:()=>({point:{x:1,z:3},sound:'chopWood'})},
+    });
+    Reflect.apply(game['applyWork'],game,[11,view,{objectId:'timber_pine_a',startedAt:100,tool:'axe'}]);
+    expect(playAt).toHaveBeenCalledTimes(4);
+    const groups=playAt.mock.calls.map(call=>call[4]);
+    game['applyWork'](11,null,null);
+    vi.advanceTimersByTime(4100);
+    expect(cancel.mock.calls.map(([group])=>group)).toEqual(groups);
+    expect(new Set(groups).size).toBe(4);
+    expect(playAt).toHaveBeenCalledTimes(4);
   } finally { vi.useRealTimers(); }
 });

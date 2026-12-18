@@ -26,7 +26,7 @@
     },
     {
       "file": "packages/client/src/daylight.ts",
-      "sha256": "e1f5ace1507cb92fa31d03c4d6d5ad44fb5103faf59459135912dd2f2b1d1e79"
+      "sha256": "ce54ecaf7d855a86e2715da769825096263124110d685bb96cec89735ee8008c"
     },
     {
       "file": "packages/client/src/creatureLooks.ts",

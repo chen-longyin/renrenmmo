@@ -10,8 +10,28 @@ import { barkTrunk, broadleafCrown, pineBough } from './treeMeshes';
 import type { NatureAssets, NatureVariant } from './natureAssets';
 
 const CHUNK_SIZE = 16;
-/** 地图平行光与静态景物的投影裁剪共用此偏移。 */
-export const SUN_OFFSET = new THREE.Vector3(-35, 60, 25);
+const WIND_MARGIN = .16;
+// 低角度光线下，边缘实例的过滤阴影也可能落进画面。整批和单个实例取同一余量。
+function clipMargin(mesh: THREE.InstancedMesh) {
+  return WIND_MARGIN + (mesh.castShadow ? .5 : 0);
+}
+/** 无昼夜参数的旧场景按原来的投影方向裁剪。 */
+export const DEFAULT_SUN = { x: -35 / 60, z: 25 / 60 };
+export type LightSlope = Readonly<typeof DEFAULT_SUN>;
+
+/** 对每个视锥面同时检查物件和它沿光线落到地面的影子。光源会转动，不能烘焙一个固定方向的包围盒。 */
+export function inView(frustum: THREE.Frustum, bounds: THREE.Box3, sun?: LightSlope) {
+  if (!sun) return frustum.intersectsBox(bounds);
+  const { min, max } = bounds;
+  const floor = Math.min(-.05, min.y);
+  const height = max.y - floor;
+  for (const plane of frustum.planes) {
+    const { x, y, z } = plane.normal;
+    const atFloor = x * (x > 0 ? max.x : min.x) + z * (z > 0 ? max.z : min.z) + floor * y + plane.constant;
+    if (atFloor + height * Math.max(0, y, -x * sun.x - z * sun.z) < 0) return false;
+  }
+  return true;
+}
 
 type Vec3 = [number, number, number];
 type Shape = 'box' | 'wood' | 'stone' | 'plaster' | 'gable' | 'roof' | 'awning' | 'valance' | 'glass'
@@ -219,28 +239,20 @@ export class Scenery {
   private addBatch(mesh: THREE.InstancedMesh): void {
     mesh.computeBoundingSphere();
     mesh.computeBoundingBox();
-    const bounds = mesh.boundingBox!.clone();
-    if (mesh.castShadow) {
-      // 树冠在屏幕外时，树影仍可能落在画面内。把包围盒沿日光方向延伸到地面，
-      // 留出阴影过滤余量；渲染器仍分别按原始包围球裁剪相机和阴影通道。
-      const floor = Math.min(-.05, bounds.min.y);
-      const offset = SUN_OFFSET.clone().multiplyScalar((floor - bounds.max.y) / SUN_OFFSET.y);
-      bounds.union(bounds.clone().translate(offset));
-      bounds.min.y = floor;
-      bounds.expandByScalar(.25);
-    }
-    // 保持完整实例清单。边缘批次只提交确实影响画面的实例。
-    bounds.expandByScalar(.16);
-    mesh.boundingSphere!.radius += .16;
+    const bounds = mesh.boundingBox!.clone().expandByScalar(clipMargin(mesh));
+    // 渲染器仍按主相机和阴影通道分别检查包围球，只需留出随风摇动的距离。
+    mesh.boundingSphere!.radius += WIND_MARGIN;
     const clip = mesh.count >= 3 ? new InstanceClip(mesh) : undefined;
     this.batches.push({ mesh, bounds, clip });
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
   }
 
-  update(frustum: THREE.Frustum): void {
-    for (const { mesh, bounds, clip } of this.batches)
-      mesh.visible = frustum.intersectsBox(bounds) && (!clip || clip.select(frustum, mesh));
+  update(frustum: THREE.Frustum, sun: LightSlope = DEFAULT_SUN): void {
+    for (const { mesh, bounds, clip } of this.batches) {
+      const slope = mesh.castShadow ? sun : undefined;
+      mesh.visible = inView(frustum, bounds, slope) && (!clip || clip.select(frustum, mesh, slope));
+    }
   }
 
   private natureVariant(layer: NatureLayer, name: string): NatureVariant | undefined {
@@ -274,18 +286,14 @@ class InstanceClip {
       this.visible[i]=i;
       mesh.getMatrixAt(i, transform);
       const box = mesh.geometry.boundingBox!.clone().applyMatrix4(transform);
-      if (mesh.castShadow) {
-        const shift = SUN_OFFSET.clone().multiplyScalar((Math.min(-.05,box.min.y) - box.max.y)/SUN_OFFSET.y);
-        box.union(box.clone().translate(shift)).expandByScalar(.25);
-      }
-      this.bounds.push(box.expandByScalar(.16));
+      this.bounds.push(box.expandByScalar(clipMargin(mesh)));
     }
   }
 
-  select(frustum: THREE.Frustum, mesh: THREE.InstancedMesh) {
+  select(frustum: THREE.Frustum, mesh: THREE.InstancedMesh, sun?: LightSlope) {
     let count=0, changed=false;
     for (let i=0;i<this.bounds.length;i++) {
-      if (!frustum.intersectsBox(this.bounds[i])) continue;
+      if (!inView(frustum, this.bounds[i], sun)) continue;
       if (this.visible[count] !== i) {
         this.visible[count] = i;
         mesh.instanceMatrix.array.set(this.transforms.subarray(16*i,16*i+16),16*count);

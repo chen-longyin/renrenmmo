@@ -17,7 +17,7 @@
   "packs": [
     {
       "name": "exteriors.glb",
-      "bytes": 1533512
+      "bytes": 1552264
     },
     {
       "name": "interiors.glb",
@@ -35,11 +35,19 @@
     },
     {
       "pack": "village",
-      "name": "WindowShutters_Wide_Flat_Closed",
-      "input": "Medieval Village MegaKit[Source]/glTF/WindowShutters_Wide_Flat_Closed.gltf",
-      "inputSha256": "5b9b105aad29aa567d40788a09f2f824856ba4c4eaf07f28d66bacab56d804a1",
-      "source": "村庄/门窗/WindowShutters_Wide_Flat_Closed.glb",
-      "sourceSha256": "9dfd7d778daa4e4f47a489babedd25295aae75b6f81354aebe03e88d1c1ded7f"
+      "name": "WindowShutters_Wide_Flat_Open",
+      "input": "Medieval Village MegaKit[Source]/glTF/WindowShutters_Wide_Flat_Open.gltf",
+      "inputSha256": "af66b3955894e35a88f63743984d82cf692ba4c0c00166f790ae337f50a1e240",
+      "source": "村庄/门窗/WindowShutters_Wide_Flat_Open.glb",
+      "sourceSha256": "2bec59e4b01d4436e1344cb164ffac76e28e67aaae6e74050005f6caf88de6ed"
+    },
+    {
+      "pack": "village",
+      "name": "Window_Wide_Flat1",
+      "input": "Medieval Village MegaKit[Source]/glTF/Window_Wide_Flat1.gltf",
+      "inputSha256": "28b91e0693bac3763248c72497f234085fccb646f1adee505dc87c62b5ad8403",
+      "source": "村庄/门窗/Window_Wide_Flat1.glb",
+      "sourceSha256": "d6c74475757ad36f58ac13db4ac1cf345600151281f51d665b5802307c6346a6"
     },
     {
       "pack": "village",

@@ -1,6 +1,6 @@
 import { loadMapFont, mapFont } from './mapFonts';
 import { paintAtlas } from './atlas';
-import { IRON_ISLE, bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
+import { dayPeriod, IRON_ISLE, bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { uiText } from './ui';
 
@@ -8,6 +8,7 @@ const RADIUS = 32;
 const SIDE = 256;
 const TERRAIN_SCALE = 1;
 const UPDATE_MS = 100;
+const DESCRIPTION = '查看世界地图。小地图中的青色圆环是安全区，金色方块是商人，青绿色标记是仓库，亮色三角是任务目标';
 
 export interface QuestMarker extends Point {
   home?: boolean;
@@ -22,6 +23,8 @@ export function minimapMarker(x: number, z: number, point: Point): Point | null 
 /** 正北朝上的局部地形图，底图只在进入世界时生成一次。 */
 export class Minimap {
   readonly element = document.createElement('button');
+  private readonly period = uiText('minimap-period', '');
+  private lastMinute = -1;
   private readonly canvas = document.createElement('canvas');
   private readonly ctx = this.canvas.getContext('2d');
   private terrain: HTMLCanvasElement | ImageBitmap | null = null;
@@ -41,11 +44,12 @@ export class Minimap {
     this.element.type = 'button';
     this.element.className = 'minimap';
     this.element.title = '点击查看世界地图（M 键）';
-    this.element.setAttribute('aria-label', '查看世界地图。小地图中的青色圆环是安全区，金色方块是商人，青绿色标记是仓库，亮色三角是任务目标');
+    this.element.setAttribute('aria-label', DESCRIPTION);
+    this.period.hidden = true;
     this.canvas.width = SIDE;
     this.canvas.height = SIDE;
     this.canvas.setAttribute('aria-hidden', 'true');
-    this.element.append(this.canvas, uiText('minimap-north', '北'));
+    this.element.append(this.canvas, uiText('minimap-north', '北'), this.period);
   }
 
   setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
@@ -69,7 +73,17 @@ export class Minimap {
     this.lastX = -Infinity;
   }
 
-  update(now: number, x: number, z: number, yaw: number): void {
+  update(now: number, x: number, z: number, yaw: number, phase?: number): void {
+    // 人物站定时也要换时段。只改边框外的时段牌，避免重画地图和遮盖标记。
+    if (phase !== undefined && Math.floor(phase / 60000) !== this.lastMinute) {
+      this.lastMinute = Math.floor(phase / 60000);
+      const { name, end } = dayPeriod(phase);
+      this.period.hidden = false;
+      this.period.textContent = this.period.dataset.period = name;
+      const time = name + '还剩约 ' + (end - this.lastMinute) + ' 分钟';
+      this.element.title = time + '。点击查看世界地图（M 键）';
+      this.element.setAttribute('aria-label', time + '。' + DESCRIPTION);
+    }
     const { ctx, terrain } = this;
     if (!ctx || !terrain || now - this.lastPaint < UPDATE_MS) return;
     if (x === this.lastX && z === this.lastZ && yaw === this.lastYaw &&

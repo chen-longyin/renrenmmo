@@ -9,7 +9,7 @@ const rot = (joint:Object3D) => joint.getWorldQuaternion(new Quaternion());
 export const PICK_TIP = new Vector3(.403,.484,0);
 export const AXE_TIP = new Vector3(.294,.522,0);
 export const STRIKE_TIME = .82;
-export type Contact = { x:number; y:number; z:number };
+export type Contact = { x:number; y:number; z:number; chop?:boolean };
 
 /** 跳帧时只响最近的一击。重连或重进视野以当前节拍为初值。 */
 export function strikeNumber(seconds:number) {
@@ -59,17 +59,20 @@ export class MiningSwing {
       : t < STRIKE_TIME ? 1-smooth((t-.54)/(STRIKE_TIME-.54))
       : .08*smooth((t-STRIKE_TIME)/(1-STRIKE_TIME));
     const bounce = .126*Math.sin(Math.PI*smooth((t-STRIKE_TIME)/(1-STRIKE_TIME)));
-    const tilt = (axe ? 1.46-1.74*lift : 1.305-1.585*lift) - bounce;
-    this.spine.rotateX(.55-.68*lift);
-    this.spine.rotateY(-.13+.26*lift);
+    // 对准树干时由右肩斜劈，斧刃朝内。砧上劈柴与采矿仍自上而下。
+    const chop = axe && contact?.chop;
+    const tilt = (chop ? 1.06-1.28*lift : axe ? 1.46-1.74*lift : 1.305-1.585*lift) - bounce;
+    this.spine.rotateX(chop ? .26-.32*lift : .55-.68*lift);
+    this.spine.rotateY(chop ? .36-.52*lift : -.13+.26*lift);
     const facing = rot(root);
     const [upper, lower, hand] = this.arms[0];
     const shoulder = pos(upper), elbow = pos(lower);
     const length = shoulder.distanceTo(elbow) + elbow.distanceTo(pos(hand));
     const center = shoulder.lerp(pos(this.arms[1][0]),.5)
       .add(v(-.06*lift,-.37+.91*lift,.44+.11*lift).multiplyScalar(length).applyQuaternion(facing));
-    const shaft = v(-.03,Math.cos(tilt),Math.sin(tilt)).normalize().applyQuaternion(facing);
-    const edge = v(0,-Math.sin(tilt),Math.cos(tilt)).applyQuaternion(facing);
+    const plane = chop ? facing.clone().multiply(new Quaternion().setFromAxisAngle(v(0,0,1),1.35-1.05*lift)) : facing;
+    const shaft = v(-.03,Math.cos(tilt),Math.sin(tilt)).normalize().applyQuaternion(plane);
+    const edge = v(0,-Math.sin(tilt),Math.cos(tilt)).applyQuaternion(plane);
     const normal = edge.clone().cross(shaft).normalize();
     // 斧刃比矿镐短，握姿保留两腕的弯曲余量，避免最远站位时肘关节伸直离柄。
     const scale = Math.max(1.02,length / .51) * (axe ? 1.04 : 1);

@@ -93,7 +93,7 @@ export function inventorySound(
 
 /** 限制同时响的声音数量，以及同一种声音重复的频率。 */
 export class SoundThrottle {
-  private readonly last = new Map<Cue, { at: number; volume: number }>();
+  private readonly last = new Map<string, { at: number; volume: number }>();
   private active = 0;
 
   full(important: boolean): boolean {
@@ -105,15 +105,17 @@ export class SoundThrottle {
    * 刚响过同一种声音时，只有比刚才那一下更响的才放行：
    * 远处别人的一拳不能把紧跟着的自己的一拳挡掉，反过来则没关系。
    */
-  tryStart(id: Cue, now: number, volume = 1, own = true, replacing = false): boolean {
+  tryStart(id: Cue, now: number, volume = 1, own = true, replacing = false, workBeat?: number): boolean {
     if (!replacing && this.full(own)) return false;
-    const last = this.last.get(id);
+    // 同一轮伐木或采矿的各击在同一帧提交、实际播放相隔一秒。每一击仍占一个短音名额。
+    const key = workBeat === undefined ? id : id + ':' + workBeat;
+    const last = this.last.get(key);
     if (last && now - last.at < MIN_REPEAT_MS) {
       if (volume <= last.volume) return false;
       // 时间不更新：这段时间里放行过的最响的那一下说了算，间隔还是从第一下算起。
       last.volume = volume;
     } else {
-      this.last.set(id, { at: now, volume });
+      this.last.set(key, { at: now, volume });
     }
     this.active++;
     return true;
@@ -160,7 +162,7 @@ export function variant(count: number, previous: number | undefined, random = Ma
 
 type Settings = Pick<GameSettings, 'sfxEnabled' | 'musicEnabled' | VolumeKey>;
 /** 字符串标识互斥的连续音效。飞行中的法术可同时命中，按双方实体撤销。 */
-export type SoundGroup = string | { from: number; to: number };
+export type SoundGroup = string | { from: number; to: number } | { workBeat: number };
 interface Voice {
   channel: Channel;
   group?: SoundGroup;
@@ -243,7 +245,7 @@ export class SoundPlayer {
   cancelImpactsFor(id: number): void {
     if (!this.ctx) return;
     for (const [source, { group, when }] of this.playing) {
-      if (typeof group === 'object' && (group.from === id || group.to === id) && when > this.ctx.currentTime)
+      if (typeof group === 'object' && 'from' in group && (group.from === id || group.to === id) && when > this.ctx.currentTime)
         this.stopSource(source);
     }
   }
@@ -253,7 +255,7 @@ export class SoundPlayer {
     if (!this.ctx) return 0;
     let latest = 0;
     for (const { group, when } of this.playing.values())
-      if (typeof group === 'object' && group.to === target) latest = Math.max(latest, when);
+      if (typeof group === 'object' && 'to' in group && group.to === target) latest = Math.max(latest, when);
     return Math.max(0, latest - this.ctx.currentTime);
   }
 
@@ -298,7 +300,8 @@ export class SoundPlayer {
       }
     }
     // 替换沿用原名额，仍先做重复声检查。未获准的声音不能打断正在播放的声音。
-    if (!this.throttle.tryStart(id, performance.now(), volume, important, !!replace)) return;
+    const beat = own && typeof group === 'object' && 'workBeat' in group ? group.workBeat : undefined;
+    if (!this.throttle.tryStart(id, performance.now(), volume, important, !!replace, beat)) return;
     if (replace) this.stopSource(replace);
     const source = ctx.createBufferSource();
     source.buffer = buffer;

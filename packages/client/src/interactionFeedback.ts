@@ -8,13 +8,23 @@ export function chestOpened(before: ChestState | undefined, after: ChestState): 
 
 interface Track { timer?:ReturnType<typeof setTimeout>; cancel:()=>void }
 
-/** 每个角色只排下一击。浏览器掉帧仍由 Web Audio 对时，后台恢复时跳过已经过去的节拍。 */
+/** 本人站定后由 Web Audio 一次排好余下的节拍，避免主线程长帧吞掉落点。
+ * 旁人的声音只提前排一击，以便跟随观察者移动更新声像，并控制并发量。 */
 export class StrikeSounds {
   private readonly active = new Map<number,Track>();
-  start(id:number, ageMs:number, durationMs:number, schedule:(seconds:number, beat:number)=>void, cancel:()=>void) {
+  start(id:number, ageMs:number, durationMs:number, schedule:(seconds:number, beat:number)=>void, cancel:()=>void, own=false) {
     this.stop(id);
     const start = performance.now()-Math.max(0,ageMs);
     const track:Track = {cancel};
+    if (own) {
+      const elapsed = Math.max(0, ageMs) / 1000;
+      if (elapsed * 1000 >= durationMs) return;
+      this.active.set(id,track);
+      for (let beat = strikeNumber(elapsed); (beat + STRIKE_TIME) * 1000 < durationMs; beat++)
+        schedule(beat + STRIKE_TIME - elapsed,beat);
+      track.timer = setTimeout(() => this.active.delete(id),durationMs - elapsed * 1000);
+      return;
+    }
     const next = () => {
       const elapsed = (performance.now()-start)/1000;
       const beat = strikeNumber(elapsed), due = beat+STRIKE_TIME;

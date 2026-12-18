@@ -21,6 +21,39 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
     return view;
   }
 
+  it.each([[1366,768,false],[390,844,true],[844,390,true]] as const)(
+    '缩放时日志不能盖住时段牌，%i×%i 的牌面与下沿都能点中', async (width,height,mobile) => {
+      const { page, handle } = await open(mobile);
+      await page.setViewportSize({ width, height });
+      await handle.evaluate((hud: Hud) => {
+        const map = Reflect.get(hud,'minimap') as import('../src/minimap').Minimap;
+        map.update(1,0,0,0,52*60000);
+        const journal = document.querySelector<HTMLElement>('.quest-tracker')!;
+        journal.textContent = '冒险日志 北二桥物资争夺';
+        journal.hidden = false;
+      });
+      for (const hudScale of [85,100,115,85,115] as const) {
+        const result = await handle.evaluate(async (hud: Hud, settings: GameSettings) => {
+          hud.setSettings(settings);
+          const button = document.querySelector('.minimap')!;
+          const badge = button.querySelector<HTMLElement>('.minimap-period')!;
+          let clear = true;
+          for (let i=0;i<2;i++) {
+            await new Promise(requestAnimationFrame);
+            const b = badge.getBoundingClientRect();
+            for (const y of [b.top+2,b.top+b.height/2,b.bottom-2])
+              clear &&= button.contains(document.elementFromPoint(b.left+b.width/2,y));
+          }
+          const b = badge.getBoundingClientRect();
+          const box = document.querySelector('.quest-tracker')!.getBoundingClientRect();
+          return { clear, name:badge.textContent, gap:box.top-b.bottom, overflow:badge.scrollWidth-badge.clientWidth };
+        }, { ...DEFAULT_SETTINGS, hudScale });
+        expect(result).toMatchObject({clear:true,name:'夜晚',overflow:0});
+        expect(result.gap).toBeGreaterThanOrEqual(7.95);
+      }
+      await page.close();
+    }, 20_000);
+
   it('触屏横竖屏每行五格，四字技能完整，十格与四个功能按钮都能点中', async () => {
     const { page, handle } = await open(true);
     for (const [width, height] of [[320, 568], [360, 800], [375, 812], [390, 844], [844, 390]]) {

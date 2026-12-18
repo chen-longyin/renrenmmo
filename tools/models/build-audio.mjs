@@ -23,7 +23,7 @@ for (const id of ['wolf', 'slime', 'mushroom', 'bull', 'ghost', 'skullGhost', 'd
     throw Error('倒地音效缺少变体 ' + id);
 }
 const expected = new Set(['cues.json', 'sfx.mp3', 'events.mp3', 'pursuit-0.mp3', 'fury-0.mp3',
-  'wind.mp3', 'birds.mp3', 'river.mp3', 'fire.mp3', 'waste.mp3', 'rift.mp3', 'forest.mp3']);
+  'wind.mp3', 'birds.mp3', 'river.mp3', 'fire.mp3', 'waste.mp3', 'rift.mp3', 'forest.mp3', 'night.mp3']);
 for (const [track, count] of Object.entries(timeline.songs)) {
   if (!/^[a-z]+$/.test(track) || !Number.isSafeInteger(count) || count < 1) throw Error('无效的音轨 ' + track);
   for (let i = 0; i < count; i++) expected.add(track + '-' + i + '.mp3');

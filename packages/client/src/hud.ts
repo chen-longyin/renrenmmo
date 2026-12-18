@@ -47,6 +47,7 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  dayPhase?: number;
   /** 本地预测被服务端纠正的次数。 */
   corrections: number;
   /** 与快照同一个时钟的服务器时间，用来显示套装持续时间。 */
@@ -968,7 +969,7 @@ export class Hud {
     this.setStatus.update(now, data.serverNow ?? now);
     this.party.update(data.serverNow ?? now);
     this.updateCooldown(now);
-    this.minimap.update(now, data.x, data.z, data.yaw);
+    this.minimap.update(now, data.x, data.z, data.yaw, data.dayPhase);
     this.worldMap.setPlayer(data.x, data.z, data.yaw);
     this.frames++;
     const elapsed = now - this.lastUpdate;

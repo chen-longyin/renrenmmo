@@ -49,3 +49,27 @@ it('不支持浮点颜色缓冲的上下文直接用场景灯光，保留背光�
   source.material.dispose();
   source.geometry.dispose();
 });
+
+it('昼夜只调整地图反射，装备替换与释放后不再保留旧材质，摄影棚不受影响', () => {
+  const world = new WorldReflections({has: () => true});
+  const studio = new WorldReflections({has: () => true}, 1, true);
+  const metal = new THREE.MeshStandardMaterial({metalness: 1});
+  const preview = metal.clone();
+  world.light(metal);
+  studio.light(preview);
+  const source = world.texture;
+  world.setSun(.45, -2.2);
+  studio.setSun(.45, -2.2);
+  const late = new THREE.MeshStandardMaterial();
+  world.light(late);
+  expect(late.envMapIntensity).toBe(.45);
+  expect(metal.envMapRotation.y).toBe(-2.2);
+  expect(preview.envMap).toBeNull();
+  expect(preview.envMapRotation.y).toBe(0);
+  metal.dispose();
+  world.setSun(.95, 1.5);
+  expect(metal.envMapIntensity).toBe(.45);
+  expect(late.envMapIntensity).toBe(.95);
+  expect(late.envMap).toBe(source);
+  world.dispose(); studio.dispose(); preview.dispose(); late.dispose();
+});

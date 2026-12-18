@@ -209,6 +209,8 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
   const clock = { value: 0 };
   const detail = { value: 1 };
   const sky = { value: new THREE.Color(0xa3cceb) };
+  // 水面到光源的水平斜率、月光权重和晨昏权重。
+  const orb = { value: new THREE.Vector4(0,.53,0,0) };
   const current = paintCurrent(rand);
   const wake = wakeTexture(details, size);
   const [west, east] = axes;
@@ -230,7 +232,7 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
   material.customProgramCacheKey = () => 'valley-shallows-and-reflections';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uSky: sky, uReflections: { value: reflections ?? null }, uShore: { value: shores }, uPath: { value: path }, uCurrent: { value: current },
+      uSky: sky, uOrb: orb, uReflections: { value: reflections ?? null }, uShore: { value: shores }, uPath: { value: path }, uCurrent: { value: current },
       uWake: { value: wake }, uPathDomain: { value: domain }, uWaterSize: { value: size }, uClock: clock, uDetail: detail,
     });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRiver; varying vec3 vWaterPoint;\nattribute float runningWater; varying float vCurrent;')
@@ -240,6 +242,7 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
       varying vec3 vWaterPoint;
       varying float vCurrent;
       uniform vec3 uSky;
+      uniform vec4 uOrb;
       uniform sampler2D uShore, uPath, uCurrent, uWake, uReflections;
       uniform vec2 uPathDomain;
       uniform float uWaterSize, uClock, uDetail;
@@ -282,6 +285,7 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
       float thickness = mix(depth, smoothstep(.52, .99, submerged), .37);
       vec3 glass = uSky * vec3(.54,.67,.74);
       float pier = texture2D(uReflections, vRiver/uWaterSize).a;
+      float horizon = 1.;
       if (uDetail > .5) {
         // 高度图近似镜像。从水面反向追向岸边，每个高度带只取一个样本。
         vec2 axis = -eye.xz / max(.34, eye.y);
@@ -295,6 +299,26 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
         glass = mix(glass,vec3(.055,.131,.066),leaf);
         glass = mix(glass,vec3(.096,.124,.130),stone);
         glass = mix(glass,vec3(.064,.038,.029),wood);
+        horizon -= max(max(leaf,stone),wood);
+        // 俯视镜头下通过水面看星月。倒影随观察方向移动，靠岸时被树冠和桥梁遮住。
+        if (uOrb.z + uOrb.w > .001) {
+          vec2 bearing = -eye.xz / max(.22,eye.y) - slopes*.35;
+          float span = length(bearing - uOrb.xy);
+          float disc = 1. - smoothstep(.042,.059,span);
+          float gleam = 1. - smoothstep(.02,.31,span);
+          vec3 glow = mix(vec3(1.,.48,.12),vec3(.57,.77,1.),uOrb.z);
+          vec3 reflection = glow*(disc*.87+gleam*gleam*.19)*(uOrb.z+uOrb.w);
+          if (uDetail > 1.5 && uOrb.z > .01) {
+            vec2 stars = (-eye.xz/max(.22,eye.y) - slopes*.06)*23.;
+            vec2 tile = floor(stars);
+            vec3 hash = fract(tile.xyx * vec3(.1031,.1030,.0973));
+            hash += dot(hash,hash.yzx+33.33);
+            hash = fract((hash.xxy+hash.yzz)*hash.zyx);
+            float star = 1. - smoothstep(.006,.057,length(fract(stars)-(.17+.66*hash.xy)));
+            reflection += vec3(.55,.77,1.)*star*smoothstep(.86,1.,hash.z)*uOrb.z;
+          }
+          totalEmissiveRadiance += reflection*horizon*thickness;
+        }
       }
       vec3 deep = mix(vec3(.020,.123,.122),vec3(.012,.088,.116),vCurrent);
       vec2 wakeUV = vec2(0.5 + (vRiver.x - 0.5 * uWaterSize) / min(160.0, uWaterSize), vRiver.y / uWaterSize);
@@ -324,7 +348,7 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   return {
-    mesh, clock, detail, sky,
+    mesh, clock, detail, sky, orb,
     dispose() { geometry.dispose(); wake.dispose(); material.dispose(); path.dispose(); current.dispose(); },
   };
 }

@@ -20,6 +20,21 @@ const field = { x: 63, z: 31 };
 const dragon = { x: 63, z: 99 };
 
 describe('七桥之声', () => {
+  it('入夜仅更换自然底声，保留村庄、流水、营火和战斗音轨', () => {
+    const map = emptyMap(128), play = vi.fn();
+    const music = new ValleyAudio(map, homes, dragon);
+    expect(music.update(0, homes[1], null, 0, play, undefined, true))
+      .toMatchObject({ theme:'tidebound', backdrop:'night', nearby:'river' });
+    expect(music.update(300, homes[1], null, 300, play, undefined, false))
+      .toMatchObject({ theme:'tidebound', backdrop:'birds', nearby:'river' });
+    expect(region(map,homes,field,undefined,true)).toMatchObject({theme:'valley',backdrop:'night'});
+    const camp: typeof map = { ...map, sites: { objects:[{id:'hearth_dew',kind:'hearth',model:'FirePit',name:'野外营火',...field,at:field}],props:[] } };
+    expect(region(camp,homes,field,new Set(['hearth_dew']),true))
+      .toEqual({ theme:'valley', backdrop:'night', nearby:'fire' });
+    expect(region(camp,homes,field,new Set(),true).nearby).toBeUndefined();
+    expect(music.update(600, dragon, {phase:'alive',enrageAt:550} as BossStatus, 600, play, undefined, true))
+      .toMatchObject({ theme:'dragon', backdrop:'night', rhythm:'fury' });
+  });
   it('每次过境要停留满两秒才换曲，河岸和村庄的环境层可以先改变', () => {
     const map = emptyMap(128), play = vi.fn();
     const music = new ValleyAudio(map, homes, dragon);
@@ -202,7 +217,7 @@ describe('七桥之声', () => {
     }
     for (const [name, n] of Object.entries({ ...SONGS, pursuit: 1, fury: 1 }))
       for (let i = 0; i < n; i++) expect(files[name + '-' + i + '.mp3']).toBeDefined();
-    for (const name of ['wind','forest','birds','river','fire','waste','rift','sfx','events'])
+    for (const name of ['wind','forest','birds','river','fire','waste','rift','night','sfx','events'])
       expect(files[name + '.mp3']).toBeDefined();
     expect(Object.values(files).reduce((sum,file) => sum + file.bytes, 0)).toBeLessThan(20_000_000);
     expect(files['title-0.mp3'].bytes + files['sfx.mp3'].bytes + files['events.mp3'].bytes).toBeLessThan(2_000_000);
@@ -221,4 +236,16 @@ describe('七桥之声', () => {
     const pcm = 4 * (6 * 10.06 * 32000 * 2 + (4 * 10 + bankSeconds) * 24000) + fallback;
     expect(pcm).toBeLessThan(32_000_000);
   });
+});
+
+it('同一帧预排的四击独立防重，仍受十四个短声的并发限制', () => {
+  const throttle = new SoundThrottle();
+  for (let i=0; i<10; i++) expect(throttle.tryStart('claw',i*50,.45,false)).toBe(true);
+  for (let i=0; i<4; i++) {
+    expect(throttle.tryStart('chopWood',500,1,true,false,i)).toBe(true);
+    expect(throttle.tryStart('chopWood',500,1,true,false,i)).toBe(false);
+  }
+  expect(throttle.tryStart('coin',501)).toBe(false);
+  throttle.finish();
+  expect(throttle.tryStart('coin',501)).toBe(true);
 });

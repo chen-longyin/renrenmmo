@@ -1,4 +1,5 @@
-import { CHAT_VERSION, CLOSE_MAP_MISMATCH, decodeServerPacket, decodeSnapshot, encode, GAME_PROTOCOL_VERSION, MAP_LAYOUT_VERSION, WS_PATH } from '@mmo/shared';
+import { DayClock } from './dayClock';
+import { VALLEY_DAY_MS, CHAT_VERSION, CLOSE_MAP_MISMATCH, decodeServerPacket, decodeSnapshot, encode, GAME_PROTOCOL_VERSION, MAP_LAYOUT_VERSION, WS_PATH } from '@mmo/shared';
 import type { ClientMsg, ServerMsg } from '@mmo/shared';
 
 interface ClockSample {
@@ -26,6 +27,7 @@ export class Net {
 
   private ws: WebSocket | null = null;
   private offset = 0;
+  private readonly sky = new DayClock();
   private samples: ClockSample[] = [];
   private pingTimer: ReturnType<typeof setTimeout> | undefined;
   private pingsSent = 0;
@@ -38,12 +40,17 @@ export class Net {
     let lastFrame = 0;
     let awaitingKeyframe = false;
     this.ws = ws;
+    this.samples = [];
+    this.pingsSent = 0;
+    clearTimeout(this.pingTimer);
 
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.send({ t: 'join', token, mapVersion: MAP_LAYOUT_VERSION, chatVersion: CHAT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION });
       this.ping();
     };
     ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
       if (ev.data instanceof ArrayBuffer) {
         const frame = decodeSnapshot(new Uint8Array(ev.data));
         if (!frame || (frame.base !== 0 && frame.base !== lastFrame)) {
@@ -61,18 +68,22 @@ export class Net {
       for (const msg of decodeServerPacket(ev.data)) {
         if (msg.t === 'pong') { this.onPong(msg.c, msg.s); continue; }
         if (msg.t === 'welcome') {
-          if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION) {
+          if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION ||
+              !Number.isFinite(msg.serverTime) || !Number.isFinite(msg.dayPhaseMs) ||
+              msg.dayPhaseMs < 0 || msg.dayPhaseMs >= VALLEY_DAY_MS) {
             ws.close(CLOSE_MAP_MISMATCH, '游戏版本不一致，请刷新');
             return;
           }
           if (this.samples.length === 0) this.offset = msg.serverTime - performance.now();
+          this.sky.align(msg.dayPhaseMs, msg.serverTime);
         }
         this.onMessage(msg);
       }
     };
     ws.onclose = (ev) => {
+      if (this.ws !== ws) return;
       clearTimeout(this.pingTimer);
-      if (this.ws === ws) this.ws = null;
+      this.ws = null;
       this.onClose(ev.code);
     };
   }
@@ -92,6 +103,11 @@ export class Net {
     return performance.now() + this.offset;
   }
 
+  dayPhase(): number {
+    const now = performance.now();
+    return this.sky.sample(now, now + this.offset);
+  }
+
   private ping(): void {
     this.send({ t: 'ping', c: performance.now() });
     this.pingsSent++;
@@ -101,7 +117,7 @@ export class Net {
   private onPong(clientSentAt: number, serverTime: number): void {
     const now = performance.now();
     const rtt = now - clientSentAt;
-    if (!(rtt >= 0)) return;
+    if (!(rtt >= 0) || !Number.isFinite(rtt) || !Number.isFinite(serverTime)) return;
     this.rtt = rtt;
     // 假设去程和回程一样长，服务器收到 ping 的时刻对应本地的 (发送时刻 + rtt / 2)。
     this.samples.push({ rtt, offset: serverTime + rtt / 2 - now });

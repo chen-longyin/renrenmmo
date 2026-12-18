@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { BAG_SIZE, HEARTH_BURN_MS, MINING_MS, TIMBER_REGROW_MS, defaultAppearance, emptyMap, forestWorldKey } from '@mmo/shared';
+import { BAG_SIZE, HEARTH_BURN_MS, MINING_MS, TIMBER_REGROW_MS, bagTotals, defaultAppearance, emptyMap, forestWorldKey } from '@mmo/shared';
 import type { CampAction, Faction, Inventory, ServerMsg, WorldObject } from '@mmo/shared';
 import { World } from '../src/world';
 import type { WorldPersistence } from '../src/world';
@@ -121,4 +121,37 @@ it('保存确认以前不发布树桩、火焰和背包，恢复沿用原世界�
   const c=join(other);
   expect(other.interact(c.id,tree,11000)).toBe(false);
   expect(other.interact(c.id,fire,11100)).toBe(true);
+});
+
+it.each(['chop', 'split', 'light'] as const)('林场 %s 结算中断线重连，确认后只向新连接发一次背包', job => {
+  const writes: Parameters<WorldPersistence['transfer']>[] = [];
+  const w = setup({ save() {}, transfer(...args) { writes.push(args); } });
+  const a = join(w, { wood_log: 1, firewood: 2 });
+  const objectId = job === 'chop' ? tree : fire;
+  const act = (now: number) => job === 'chop' ? w.interact(a.id, tree, now) : a.camp(job, 1, now);
+  a.messages.length = 0;
+  expect(act(0)).toBe(true);
+  w.tick(MINING_MS);
+  expect(writes).toHaveLength(1);
+  w.disconnect(a.id, MINING_MS + 10);
+  expect(w.canLeave(a.id, MINING_MS + 20)).toBe(false);
+
+  const fresh: ServerMsg[] = [];
+  w.reconnect(a.id, { send: message => fresh.push(message) }, MINING_MS + 30);
+  expect(fresh).toContainEqual({ t: 'interaction', state: { objectId, phase: 'settling', until: 0 } });
+  expect(fresh.some(m => m.t === 'inv')).toBe(false);
+  // 新连接从 1 重新编号，不能靠旧连接的序号去重。
+  expect(act(MINING_MS + 40)).toBe(false);
+  expect(fresh).toContainEqual({ t: 'interactionError', reason: 'busy' });
+  expect(writes).toHaveLength(1);
+  writes[0][3]('settled', MINING_MS + 50);
+
+  expect(a.messages.some(m => m.t === 'inv')).toBe(false);
+  expect(fresh).toContainEqual({ t: 'interaction', state: null });
+  const bags = fresh.filter(m => m.t === 'inv');
+  expect(bags).toHaveLength(1);
+  expect(bagTotals(bags[0])).toEqual(job === 'split' ? { firewood: 4 }
+    : job === 'light' ? { wood_log: 1, firewood: 1 } : { wood_log: 2, firewood: 2 });
+  expect(w.interactions.forest.get(objectId)).toMatchObject(job === 'split'
+    ? { phase: 'ready', generation: 0 } : { phase: 'cooldown', generation: 1 });
 });

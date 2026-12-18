@@ -12,7 +12,7 @@ import type { Decoration } from './propBatches';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { HarvestFx } from './harvestFx';
-import { assembleVein, exposedSeam, seamPoint, silverOre, veinStyle } from './isleOre';
+import { assembleVein, exposedSeam, seamPoint, silverOre, veinBed, veinGem, veinStyle } from './isleOre';
 import { bagTotals, CLIENT_WORK_STANCE_RANGE, MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
 import type {
   CampAction, Pickaxe, SmithAction,
@@ -70,10 +70,11 @@ interface Target {
   block?: ReturnType<typeof splittingBlock>;
 }
 
-/** 场景交互层只显示权威状态；客户端走到操作点之后仍需要显式确认。 */
+/** 直接点采集对象可排队到点后操作。地图导航、劈柴、点火仍要本人确认，结果以服务器为准。 */
 export class InteractionView {
   readonly targets: Target[] = [];
   readonly burning = new Set<string>();
+  readonly sceneryBounds = new Map<THREE.Object3D, THREE.Box3>();
   readonly mineLabels = new Map<number, {labelElement: HTMLElement}>();
   private standingAt?: {x: number; z: number};
   private readonly forgePanel: EnhancePanel;
@@ -142,7 +143,7 @@ export class InteractionView {
     private nature: NatureAssets | null = null,
   ) {
     this.fragments = new HarvestFx(scene);
-    this.effects = new CampEffects(scene, map.sites?.objects ?? []);
+    this.effects = new CampEffects(scene, map.sites?.objects ?? [], undefined, map.obstacles.filter(o => o.kind === 'house'));
     this.forgePanel = new EnhancePanel(hud.itemTooltip);
     this.forgePanel.onClose = () => this.close();
     this.forgePanel.onEnhance = (index, item, target, mode) => this.enhance(index, item, target, mode);
@@ -233,23 +234,21 @@ export class InteractionView {
     if (this.disposed) { this.releaseResources(); return; }
     if (refined) silverOre(scene);
     for (const t of targets) {
+      const kind = t.object.mine;
+      if (!kind) continue;
       if (!t.ore) {
-        const rich = t.object.mine === 'rich';
-        const style = t.object.mine === 'core' || t.object.mine === 'refined' ? veinStyle[t.object.mine] : null;
+        const style = veinStyle[kind];
         t.ore = new THREE.Group();
-        t.ore.scale.setScalar(style?.scale ?? (rich ? 2.4 : 1.9));
-        t.ore.position.y = (t.object.rockHeight ?? 1) * (style?.height ?? .56);
+        t.ore.scale.setScalar(style.scale);
+        const bed = veinBed(t.object);
+        t.ore.position.set(bed.x - t.object.x, bed.height * style.height, bed.z - t.object.z);
         t.ore.visible = this.states.get(t.object.id)?.phase !== 'cooldown';
         if (refined) t.marker.element.classList.add(t.object.mine === 'core' ? 'core-vein' : 'silver-vein');
-        if (rich) t.marker.element.classList.add('rich-vein');
-        t.marker.position.y = Math.max(1.7, t.ore.position.y + (style?.label ?? (rich ? 1.9 : 1.25)));
+        if (kind === 'rich') t.marker.element.classList.add('rich-vein');
+        t.marker.position.y = Math.max(1.7, t.ore.position.y + style.label);
         t.root.add(t.ore);
       }
-      const part = refined ? assembleVein(scene, t.object.mine === 'core') : scene.clone();
-      if (crystal) {
-        part.scale.setScalar(.75);
-        part.position.set(.1, .21, .08);
-      }
+      const part = refined ? assembleVein(scene, kind === 'core') : crystal ? veinGem(scene) : scene.clone();
       t.ore.add(part);
       if (!crystal) {
         t.seam = exposedSeam(scene,t.object);
@@ -259,6 +258,17 @@ export class InteractionView {
       }
     }
     this.loaded.add(name);
+  }
+
+  private trackScenery(model: THREE.Object3D, falls = false) {
+    model.updateWorldMatrix(true,true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    // 给树干打击、木段摇动和日影留边。倒树期间整棵树可能横躺在地上。
+    if (falls) {
+      const height = bounds.max.y - bounds.min.y;
+      bounds.expandByVector(new THREE.Vector3(height, .15, height));
+    }
+    this.sceneryBounds.set(model,bounds.expandByScalar(.3));
   }
 
   private async loadForest():Promise<void> {
@@ -280,6 +290,7 @@ export class InteractionView {
         if (t.block) continue;
         t.block=splittingBlock(o,log,bundle);
         t.root.add(t.block.root);
+        this.trackScenery(t.block.root);
       } else if (!t.tree) {
         const model=nature?.trees.get(o.model);
         if (!model) throw Error('缺少林场树木 '+o.model);
@@ -291,8 +302,9 @@ export class InteractionView {
           crown.add(mesh);
         }
         t.tree=timberTree(o,crown,log);
-        t.tree.update(performance.now(),this.states.get(o.id)?.phase==='cooldown');
         t.root.add(t.tree.root);
+        this.trackScenery(t.tree.root,true);
+        t.tree.update(performance.now(),this.states.get(o.id)?.phase==='cooldown');
         t.marker.position.y=2.2;
       }
     }
@@ -303,11 +315,16 @@ export class InteractionView {
       this.supplies=isleSupplies(log,bundle,tool);
       for (const part of Object.values(this.supplies)) {
         part.position.x=central.object.x;
-        part.visible=false;
         this.scene.add(part);
+        this.trackScenery(part);
       }
     }
     this.loaded.add('forest');
+  }
+
+  private smithStall(point: { x: number; z: number }) {
+    const distance = (v: { x: number; z: number }) => Math.hypot(v.x - point.x, v.z - point.z);
+    return this.map.obstacles.filter(o => o.kind === 'stall').sort((a,b) => distance(a) - distance(b))[0];
   }
 
   private async loadProps(): Promise<void> {
@@ -357,6 +374,11 @@ export class InteractionView {
         if (pack === 'camp') this.crateFactory = () => create('Crate_Wooden', .85, 1.15, 1.15);
         if (pack === 'market') {
           this.bagFactory = () => create('Bag_2', .44, .46, .34);
+          for (const {object} of this.targets) if (object.kind === 'forge') {
+            const stall = this.smithStall(object);
+            if (stall) this.effects.addLantern({ ...object, x:stall.x+stall.w/2, z:stall.z+stall.d/2 },
+              create('Lantern_Wall',.46));
+          }
           this.onRelicBagReady?.();
         }
         if (pack === 'core')
@@ -449,14 +471,7 @@ export class InteractionView {
         if (pack === 'smith')
           for (const t of this.targets.filter((t) => t.object.kind === 'forge')) {
             // 铁匠点位仅占一格；附属布置位于村庄已有摊位，避免显示无碰撞的大型建筑。
-            const stalls = this.map.obstacles
-              .filter((o) => o.kind === 'stall')
-              .sort(
-                (a, b) =>
-                  Math.hypot(a.x - t.object.x, a.z - t.object.z) -
-                  Math.hypot(b.x - t.object.x, b.z - t.object.z),
-              );
-            const stall = stalls[0];
+            const stall = this.smithStall(t.object);
             if (!stall) continue;
             const x = stall.x + stall.w / 2,
               z = stall.z + stall.d / 2;
@@ -540,6 +555,7 @@ export class InteractionView {
     this.lastUi = 0;
     this.action.hidden = this.ignite.hidden = this.split.hidden = this.progress.hidden = true;
     const gather=!!target.object.mine || target.object.kind==='timber';
+    this.prompt.className = gather || target.object.kind === 'hearth' ? 'world-interaction harvest' : 'world-interaction';
     this.whenArrived = move && gather ? 'interact' : null;
     const at = target.object.at;
     // 已站在落脚格时不再发送原地移动，避免同一模拟步内的采集被未结算移动挡住。
@@ -825,7 +841,7 @@ export class InteractionView {
     dt: number,
     dead: boolean,
     faction: Faction | undefined,
-    reduced: boolean, moving = false,
+    reduced: boolean, moving = false, lamps = 0,
   ): void {
     const island = this.map?.expansion?.riverSpans && riverBank(this.map, x, z) === 'island';
     if (island && !this.onIsle) this.notify('铁心洲 · 阵营争夺区域');
@@ -834,12 +850,7 @@ export class InteractionView {
     const frame = performance.now();
     this.reduced = reduced;
     this.fragments.update(frame,reduced);
-    this.effects.update(x,z,dt,reduced,this.burning);
-    if (this.supplies) {
-      const {quarry,camp}=this.supplies;
-      quarry.visible=Math.hypot(x-quarry.position.x,z-78)<64;
-      camp.visible=Math.hypot(x-camp.position.x,z-105)<64;
-    }
+    this.effects.update(x,z,dt,reduced,this.burning,lamps);
     if (performance.now() >= this.noticeUntil) this.notice.hidden = true;
     for (const t of this.targets) {
       const distance = Math.hypot(t.object.x - x, t.object.z - z);
@@ -854,7 +865,6 @@ export class InteractionView {
         const cut=t.object.kind==='timber', active=s?.phase==='cooldown' && s.until>now;
         t.tree?.update(frame,active,reduced);
         t.block?.update(frame,active);
-        t.root.visible=distance<64;
         if (near) {
           const label=cut ? active ? '树桩 · '+mineTime(s.until-now) : s?.phase==='ready' ? t.object.name : '伐木中'
             : active ? '营火 · '+mineTime(s.until-now) : '营火 · 可劈柴';
@@ -964,7 +974,7 @@ export class InteractionView {
       this.split.disabled=busy || !wood_log;
       this.ignite.hidden=active;
       this.ignite.disabled=busy || !firewood || node?.phase!=='ready';
-      text = active ? '剩余 '+mineTime(node.until-now)+' · 双方可休息，每秒额外回复 2% 生命'
+      text = active ? '剩余 '+mineTime(node.until-now)+' · 双方可休息，每秒额外回复 2% 生命。'
         : '原木 ×1 可劈成木柴 ×2，点火持续 10 分钟。';
       text += ' 持有原木 '+wood_log+'，木柴 '+firewood+'。';
     } else {
@@ -1011,8 +1021,11 @@ export class InteractionView {
     this.disposed = true;
     this.close();
     this.effects.dispose();
-    this.supplies?.quarry.removeFromParent();
-    this.supplies?.camp.removeFromParent();
+    if (this.supplies) for (const pile of Object.values(this.supplies)) {
+      pile.removeFromParent();
+      pile.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
+    }
+    this.sceneryBounds.clear();
     this.fragments.dispose();
     for (const timer of this.bulletinTimers) window.clearTimeout(timer);
     this.bulletin.remove();
@@ -1020,6 +1033,7 @@ export class InteractionView {
     this.prompt.remove();
     this.panel.remove();
     for (const t of this.targets) {
+      t.tree?.dispose();
       t.mixer?.stopAllAction();
       const skeletons = new Set<THREE.Skeleton>();
       t.root.traverse((o) => {

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { generateMap } from '@mmo/shared';
 import { WorldReflections } from '../src/daylight';
+import { CampEffects } from '../src/campEffects';
 import { InteractionView } from '../src/interactionView';
 import type { Decoration } from '../src/propBatches';
 
@@ -40,18 +41,22 @@ function setup(failOnce?: string) {
     return (url.includes('models/props/') ? loader : parts).parseAsync(Uint8Array.from(readFileSync(file)).buffer, '');
   });
   const map = generateMap(20261127);
+  const scene = new THREE.Scene();
+  vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(() => new THREE.Texture());
+  const effects = new CampEffects(scene,map.sites!.objects);
+  const lantern = vi.spyOn(effects,'addLantern');
   const view: InteractionView = Object.create(InteractionView.prototype);
   const retry = { hidden: true }, decorations: Decoration[] = [], batches: THREE.Mesh[] = [];
   // 核心交互物有独立骨架和 512 像素贴图，不参与三个静态包的合批。
   Object.assign(view, {
-    map, scene: new THREE.Scene(), states: new Map(),
+    map, scene, effects, sceneryBounds: new Map(), states: new Map(),
     targets: map.sites!.objects.map(object => ({ object, root: new THREE.Group(),
       marker: { position: new THREE.Vector3(), element: { classList: { add: vi.fn() } } } })),
     loaded: new Set(['core']), resources: [], retry, reflections: new WorldReflections({ has: () => true }), decorations, batches,
   });
   const load = () => Reflect.apply(Reflect.get(view, 'load'), view, []);
   const clear = () => Reflect.apply(Reflect.get(view, 'clearBatches'), view, []);
-  return { load, clear, images, retry, decorations, batches, targets: view.targets };
+  return { load, clear, images, retry, decorations, batches, targets: view.targets, lantern, bounds: view.sceneryBounds };
 }
 
 function indices(root: THREE.Object3D): number {
@@ -65,9 +70,14 @@ function indices(root: THREE.Object3D): number {
 
 describe('真实场景道具合批', () => {
   it('同名贴图内容一致，合批保留三角形、原始顶点色和所有营地的小摆件', async () => {
-    const { load, clear, images, decorations, batches, retry, targets } = setup();
+    const { load, clear, images, decorations, batches, retry, targets, lantern, bounds } = setup();
     await load();
     expect(retry.hidden).toBe(true);
+    expect(lantern).toHaveBeenCalledTimes(2);
+    for (const [,model] of lantern.mock.calls) expect(model.getObjectByName('Lantern_Wall')).toBeDefined();
+    // 16 棵树、4 个木墩和两处矿区物资各有独立的裁剪范围。
+    expect(bounds.size).toBe(22);
+    for (const box of bounds.values()) expect(box.isEmpty()).toBe(false);
     const veins = targets.filter(t => t.object.mine);
     expect(veins).toHaveLength(25);
     for (const t of veins) expect(t.ore?.children).toHaveLength(t.object.mine === 'rich' ? 2 : 1);
@@ -108,7 +118,7 @@ describe('真实场景道具合批', () => {
 
   it('营地包加载失败保留村庄合批，重试成功只显示新批次', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { load, clear, batches, retry } = setup('camp.glb');
+    const { load, clear, batches, retry, lantern, bounds } = setup('camp.glb');
     await load();
     expect(retry.hidden).toBe(false);
     expect(batches).toHaveLength(5);
@@ -117,6 +127,8 @@ describe('真实场景道具合批', () => {
     expect(retry.hidden).toBe(true);
     expect(old.every(b => !b.parent)).toBe(true);
     expect(batches).toHaveLength(35);
+    expect(lantern).toHaveBeenCalledTimes(2);
+    expect(bounds.size).toBe(22);
     clear();
   });
 });
