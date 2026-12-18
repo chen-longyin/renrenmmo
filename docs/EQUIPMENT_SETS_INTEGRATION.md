@@ -30,11 +30,7 @@
 
 使用无头 Chromium、SwiftShader，在桌面 1440×900、手机竖屏 390×844、手机横屏 844×390 上登录集成分支并打开队伍面板；三种尺寸都能进入游戏，未出现页面脚本错误或横向溢出。横屏复核发现原队伍面板被动作栏遮住，已将它放到左侧并重新检查，面板全部在视口内且不与动作栏相交。
 
-| 尺寸 | 截图 |
-| --- | --- |
-| 桌面 | [队伍面板](acceptance/pr-4-5-6/party-desktop.png) |
-| 手机竖屏 | [队伍面板](acceptance/pr-4-5-6/party-mobile-portrait.png) |
-| 手机横屏 | [队伍面板](acceptance/pr-4-5-6/party-mobile-landscape.png) |
+桌面、手机竖屏和横屏的[队伍面板截图](https://github.com/renrencodex/renrenmmo/tree/729a3bd1e9d828413fdd2de0b8690ec4967e7e18/docs/acceptance/pr-4-5-6)可在当时的集成提交中查看。
 
 本次画面检查使用普通装备的测试角色；阶级套装完整穿戴时的颜色和粒子没有在集成分支逐套截图。原 PR #6 的[套装截图](EQUIPMENT_SETS_ACCEPTANCE.md)来自合入前分支。
 
