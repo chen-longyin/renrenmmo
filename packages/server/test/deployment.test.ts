@@ -89,6 +89,7 @@ printenv TEST_STATS || echo '{"players":0}'
 `);
   command('pnpm', `echo "pnpm $1" >> "$DEPLOY_TEST_STATE/events"
 test -z "\${DATABASE_URL:-}"; test -z "\${REDIS_URL:-}"
+test -z "\${RENRENMMO_ALLOW_SAME_VERSION:-}"
 if [ "$1" = build ]; then
   test "\${FAIL_BUILD:-0}" != 1
   mkdir -p packages/client/dist/assets
@@ -101,7 +102,7 @@ fi
   git('init', '-q'); git('add', '.'); git('commit', '-qm', '部署测试夹具');
   const run = (extra: Record<string, string> = {}, ref = 'HEAD') => spawnSync('bash', [join(repo, 'deploy/deploy.sh'), ref], {
     cwd: repo, encoding: 'utf8', timeout: 10_000,
-    env: { ...process.env, PATH: bin + ':' + process.env.PATH, DEPLOY_TEST_STATE: state, ...extra },
+    env: { ...process.env, PATH: bin + ':' + process.env.PATH, DEPLOY_TEST_STATE: state, RENRENMMO_ALLOW_SAME_VERSION: '', ...extra },
   });
   const active = (service: string) => existsSync(join(state, 'active-' + service));
   const enabled = (service: string) => existsSync(join(state, 'enabled-' + service));

@@ -298,7 +298,7 @@ say "安装依赖、检查、构建…"
 (
   cd "$release"
   # 检查和构建不需要数据库，也不该读到线上的配置。
-  unset DATABASE_URL REDIS_URL
+  unset DATABASE_URL REDIS_URL RENRENMMO_ALLOW_SAME_VERSION
   # Git 只保存动作清单。新版本按提交中的摘要逐一校验本机动作，旧版本不受影响。
   if [ -f packages/client/combat-manifest.json ]; then
     if [ -z "${RENRENMMO_COMBAT_DIR:-}" ] && [ -d "$REPO_DIR/local-assets/combat" ]; then
