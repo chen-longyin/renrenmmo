@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { AnimationMixer, Group, Texture, Vector3 } from 'three';
+import { AnimationMixer, Group, Mesh, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MiningSwing } from '../src/miningPose';
+import { WORK_STANCE_RANGE } from '@mmo/shared';
+import { exposedSeam } from '../src/isleOre';
+import { HarvestFx } from '../src/harvestFx';
+import { MiningSwing, STRIKE_TIME, PICK_TIP, strikeNumber } from '../src/miningPose';
 
 const load = (file:string) => {
   const loader = new GLTFLoader().register(parser => {
@@ -41,3 +44,71 @@ it.each(['male','female'].flatMap(sex=>['','_regular','_teen'].map(size=>sex+siz
     expect(error).toBeLessThan(.005);
     expect(Math.max(...height)-Math.min(...height)).toBeGreaterThan(.65);
   });
+
+function extreme(root:Group, axis:'x'|'y') {
+  const best = new Vector3(-Infinity,-Infinity,-Infinity), v = new Vector3();
+  root.updateMatrixWorld(true);
+  root.traverse(obj => {
+    if (!(obj instanceof Mesh)) return;
+    const vertices = obj.geometry.getAttribute('position');
+    for (let i=0;i<vertices.count;i++) {
+      v.fromBufferAttribute(vertices,i).applyMatrix4(obj.matrixWorld);
+      if (v[axis]>best[axis]) best.copy(v);
+    }
+  });
+  return best;
+}
+
+it.each(['male','female'].flatMap(sex=>['','_regular','_teen'].map(size=>sex+size)))(
+  '%s 在服务器准许的站位边缘也能双手握牢，两把镐的实际刃尖均对准矿晶顶点', async name => {
+    const {scene,animations} = await load('characters-v2/human_'+name);
+    const mixer = new AnimationMixer(scene);
+    mixer.clipAction(animations.find(a=>a.name==='Idle_Loop')!).play();
+    const swing = new MiningSwing(scene);
+    for (const [grade,ore,rockHeight] of [['steel','refined_iron',2.46],['bronze','iron_ore',1]] as const) {
+      const {scene:tool} = await load('pickaxe_'+grade);
+      const tip = extreme(tool,'x');
+      expect(tip.distanceTo(PICK_TIP)).toBeLessThan(.001);
+      const root = new Group().add(scene,tool);
+      const site = {x:362,z:79.5,at:{x:362,z:82},rockHeight};
+      const seam = exposedSeam((await load('item_'+ore)).scene,site);
+      const vein = new Group().add(seam.root);
+      vein.position.set(site.x,0,site.z);
+      const top = extreme(vein,'y');
+      expect(top.distanceTo(new Vector3().copy(seam.point))).toBeLessThan(.0001);
+      for (const delta of [-WORK_STANCE_RANGE,0,WORK_STANCE_RANGE]) {
+        root.position.set(site.at.x,0,site.at.z+delta);
+        root.rotation.y = Math.PI;
+        let worst = 0;
+        for (let i=0;i<4;i++) for (const frame of [.12,.54,.72,STRIKE_TIME,.92]) {
+          mixer.setTime(i+frame);
+          swing.apply(root,tool,i+frame,seam.point);
+          if (frame===STRIKE_TIME) expect(tool.localToWorld(tip.clone()).distanceTo(top)).toBeLessThan(.001);
+          for (const [index,joint] of ['Shield_L','Weapon_R'].entries()) {
+            const hand = scene.getObjectByName(joint)!.getWorldPosition(new Vector3());
+            worst=Math.max(worst,tool.worldToLocal(hand).distanceTo(new Vector3(0,index ? .005 : -.245,0)));
+          }
+          swing.restore();
+        }
+        expect(worst).toBeLessThan(.005);
+      }
+      seam.update(0,true);
+      expect(extreme(vein,'y').y).toBeLessThan(top.y*.6);
+      seam.update(1,false);
+      expect(extreme(vein,'y').distanceTo(top)).toBeLessThan(.0001);
+    }
+  });
+
+it('击打节拍按同一个起点采样，掉帧与重进视野不补旧声，碎屑有总量上限', () => {
+  expect([0,.81,.82,1.04,1.82,2.42,2.82,3.82,4].map(strikeNumber)).toEqual([0,0,1,1,2,2,3,4,4]);
+  const scene=new Group(), fx=new HarvestFx(scene);
+  for (let i=0;i<100;i++) fx.hit({x:0,y:.8,z:0},'core',1,false);
+  fx.update(50);
+  expect(fx.points.geometry.drawRange.count).toBe(144);
+  fx.update(100,true);
+  expect(fx.points.geometry.drawRange.count).toBe(36);
+  fx.update(890);
+  expect(fx.points.visible).toBe(false);
+  fx.dispose();
+  expect(scene.children).toHaveLength(0);
+});

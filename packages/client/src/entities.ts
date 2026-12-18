@@ -1,5 +1,5 @@
 import { loadPickaxe } from './drops';
-import { MiningSwing } from './miningPose';
+import { MiningSwing, STRIKE_TIME, strikeNumber, type Contact } from './miningPose';
 import { rankLabel } from './militaryBadge';
 import type { MilitaryBadge } from '@mmo/shared';
 import type { MageCast, MageSpell } from '@mmo/shared';
@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import {
-  MONSTERS, MOVE_SPEED, appearanceSeed, sameAppearance, skinToneFor, SKIN_TONES, PISTOL_RELOAD_MS,
+  MONSTERS, MINING_MS, MOVE_SPEED, appearanceSeed, sameAppearance, skinToneFor, SKIN_TONES, PISTOL_RELOAD_MS,
   JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, JUMP_REPLY_GRACE_MS, SKILLS,
   AVATAR_BODY_SCALES, AVATAR_HAIR_ANCHORS, bodyAvailable, defaultAppearance, EQUIP_SLOTS, FACTION_NAMES, ITEMS,
 } from '@mmo/shared';
@@ -416,6 +416,8 @@ export class EntityView {
   private miningSwing?: MiningSwing;
   private mining?: import('@mmo/shared').MiningPose;
   private miningSince = 0;
+  private lastStrike = 0;
+  private workSite?: {point: Contact; strike(beat:number):void};
   private pickaxe?: THREE.Object3D;
   private professionPose?: ProfessionPose;
   bowDraw?: BowDraw;
@@ -1056,7 +1058,10 @@ export class EntityView {
     const travelling = moving && !correcting;
     if (this.monsterKind || (this.player && travelling)) this.motionDistance += Math.hypot(dx, dz);
     const jumping = this.combatPose?.skill === 'jump';
-    if (this.mining && !moving) this.targetYaw = Math.atan2(this.mining.x-x, this.mining.z-z);
+    if (this.mining && !moving) {
+      const point = this.workSite?.point ?? this.mining;
+      this.targetYaw = Math.atan2(point.x-x,point.z-z);
+    }
     else if (combatFacing !== undefined && !jumping) this.targetYaw = combatFacing;
     else if (facing !== undefined) this.targetYaw = facing;
     // 停步后的快照对齐只修正坐标。几毫米的反向补差也会算出 180° 的转身。
@@ -1621,18 +1626,22 @@ export class EntityView {
     this.refreshAction();
   }
 
-  /** 服务器确认的营火状态驱动坐姿；移动和战斗可以立即抢占，不等待起身动画。 */
-  setMining(pose?: import('@mmo/shared').MiningPose | null): void {
+  /** 收到动作或中途进入视野时对齐服务器的起点，跳过已经过去的敲击。 */
+  setMining(pose?: import('@mmo/shared').MiningPose | null, serverNow = 0, site?: EntityView['workSite']): void {
     if (!this.player || (!pose && !this.mining)) return;
     this.miningSwing?.restore();
     this.pickaxe?.removeFromParent();
     this.pickaxe = undefined;
     this.mining = pose ?? undefined;
+    this.workSite = site;
     this.updateHeldItems();
     if (!pose) return;
-    this.turnTo(pose.x, pose.z);
+    const point = site?.point ?? pose;
+    this.turnTo(point.x, point.z);
     this.interruptBow();
-    this.miningSince = performance.now();
+    const age = Math.max(0,serverNow-pose.startedAt);
+    this.miningSince = performance.now()-age;
+    this.lastStrike = strikeNumber(age/1000);
     if (!this.miningSwing && this.model) this.miningSwing = new MiningSwing(this.model);
     void loadPickaxe(pose.pickaxe).then(tool => {
       if (this.disposed || this.mining !== pose) return;
@@ -1644,6 +1653,7 @@ export class EntityView {
     }).catch(() => { /* 下载失败时仍显示读条，下一次采矿再加载。 */ });
   }
 
+  /** 服务器确认的营火状态驱动坐姿；移动和战斗可以立即抢占，不等待起身动画。 */
   setResting(resting: boolean, interrupted = false): void {
     if (resting && (this.dead || this.moving || this.punching)) return;
     if (this.resting === resting) return;
@@ -2129,7 +2139,14 @@ export class EntityView {
     if (this.pickaxe && this.miningSwing) {
       this.updateHeldItems();
       if (this.pickaxe.visible) {
-        this.miningSwing.apply(this.root, this.pickaxe, (frameTime - this.miningSince) / 1000);
+        const elapsed = Math.max(0,frameTime-this.miningSince)/1000;
+        const seconds = Math.min(MINING_MS/1000,elapsed);
+        this.miningSwing.apply(this.root,this.pickaxe,seconds,this.workSite?.point);
+        const beat = strikeNumber(seconds);
+        if (beat > this.lastStrike) {
+          this.lastStrike = beat;
+          if (elapsed-(beat-1+STRIKE_TIME) < .18) this.workSite?.strike(beat);
+        }
         return;
       }
     }

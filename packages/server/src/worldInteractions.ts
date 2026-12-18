@@ -1,5 +1,5 @@
 import {
-  CORE_VEIN_ID, MINING_MS, MINES, miningReward, mineWorldKey,
+  CORE_VEIN_ID, MINING_MS, WORK_STANCE_RANGE, MINES, miningReward, mineWorldKey,
   CAMP_HEAL_FRACTION,
   CHESTS,
   CHEST_OPEN_MS,
@@ -32,7 +32,7 @@ const CORE_WARNING_MS = 60_000;
 export interface InteractionHost {
   worldKey: string;
   seed?: number;
-  mining?(p: Player, object: WorldObject | null): void;
+  mining?(p: Player, object: WorldObject | null, startedAt?: number): void;
   blocked?(p: Player): boolean;
   objects: readonly WorldObject[];
   reachable(p: Player, object: WorldObject): boolean;
@@ -109,7 +109,7 @@ export class WorldInteractions {
     state.until = now + MINING_MS;
     map.set(object.id, state);
     this.publishMine(p, state);
-    this.host.mining?.(p, object);
+    this.host.mining?.(p, object, now);
     const progress: InteractionState = { objectId: object.id, phase: 'mining', until: state.until };
     this.actions.set(p.id, { p, object, state: progress, nextHeal: 0 });
     p.conn.send({ t: 'interaction', state: { ...progress } });
@@ -178,7 +178,7 @@ export class WorldInteractions {
     if (p.dead || p.disconnectedUntil !== null) return 'dead';
     if (p.lootWrites || p.moving || p.path || p.pendingTarget || p.targetId) return 'busy';
     if (
-      Math.hypot(p.x - object.at.x, p.z - object.at.z) > INTERACTION_RANGE ||
+      Math.hypot(p.x - object.at.x, p.z - object.at.z) > (object.mine ? WORK_STANCE_RANGE : INTERACTION_RANGE) ||
       !this.host.reachable(p, object)
     )
       return 'distance';

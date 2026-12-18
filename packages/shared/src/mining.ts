@@ -18,7 +18,11 @@ export const MINES = {
 } as const;
 export type MineKind = keyof typeof MINES;
 export type Pickaxe = 'bronze' | 'steel';
-export interface MiningPose { x: number; z: number; pickaxe: Pickaxe }
+/** 服务器单调时钟。进入视野时接上同一轮挥镐，不重放已过去的击打。 */
+export interface MiningPose { objectId: string; startedAt: number; x: number; z: number; pickaxe: Pickaxe }
+/** 手腕到镐尖的有效行程。在操作点附近停下，给最后一次位置校正留出余量。 */
+export const WORK_STANCE_RANGE = .1;
+export const CLIENT_WORK_STANCE_RANGE = .08;
 /** 借用宝箱轮次表，但世界键独立，个人按永久角色编号隔离。 */
 export function mineWorldKey(seed: number, characterId = 0) { return 'mine:1:' + seed + ':' + characterId; }
 

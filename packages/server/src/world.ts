@@ -558,8 +558,8 @@ export class World {
     this.interactions = new WorldInteractions({
       seed: map.seed,
       blocked: p => !!this.duels.opponentId(p.id) || this.keyboardSteps.has(p) || this.relics.channeling(p),
-      mining: (p, object) => {
-        p.mining = object ? { x: object.x, z: object.z, pickaxe: p.publishedPickaxe } : undefined;
+      mining: (p, object, startedAt = this.clock) => {
+        p.mining = object ? { objectId: object.id, startedAt, x: object.x, z: object.z, pickaxe: p.publishedPickaxe } : undefined;
         this.broadcastNear(p.id, { t: 'miningPose', id: p.id, pose: p.mining ?? null });
       },
       worldKey: chestWorldKey(map.seed), objects: map.sites?.objects ?? [],

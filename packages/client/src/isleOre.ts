@@ -33,3 +33,64 @@ export function assembleVein(source: THREE.Object3D, core: boolean) {
   }
   return vein;
 }
+
+export type StrikePoint = { x: number; y: number; z: number };
+type WorkSite = { x: number; z: number; at: {x:number;z:number}; rockHeight?: number };
+
+/** 矿晶沿岩盘近侧伸出。根据操作点而非岩盘中心选择近地矿层，高矿盘也能开采。 */
+export function seamPoint(site: WorkSite): StrikePoint {
+  const dx=site.x-site.at.x, dz=site.z-site.at.z;
+  const distance=Math.hypot(dx,dz) || 1;
+  const reach=.875;
+  return {x:site.at.x+dx/distance*reach, z:site.at.z+dz/distance*reach,
+    y: .82 + Math.min(.014, .006*(site.rockHeight??1))};
+}
+
+/** 用实物矿石的最高顶点标定刃尖，材质不污染掉落和主矿晶。 */
+export function exposedSeam(source: THREE.Object3D, site: WorkSite) {
+  const point=seamPoint(site);
+  const root=new THREE.Group(), crystal=source.clone();
+  const layers: { material:THREE.MeshStandardMaterial; base:THREE.Color; glow:THREE.Color }[] = [];
+  const scale = 1.28;
+  crystal.scale.multiplyScalar(scale);
+  crystal.rotation.y=Math.atan2(site.x-site.at.x,site.z-site.at.z);
+  crystal.updateMatrixWorld(true);
+  const top = new THREE.Vector3(0,-Infinity,0), vertex = new THREE.Vector3();
+  crystal.traverse(obj=>{
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.material instanceof THREE.MeshStandardMaterial) {
+      const material = obj.material = obj.material.clone();
+      layers.push({material,base:material.color.clone(),glow:material.emissive.clone()});
+    }
+    const position = obj.geometry.getAttribute('position');
+    for (let i=0;i<position.count;i++) {
+      vertex.fromBufferAttribute(position,i).applyMatrix4(obj.matrixWorld);
+      if (vertex.y>top.y) top.copy(vertex);
+    }
+  });
+  if (Number.isFinite(top.y)) crystal.position.sub(top);
+  root.position.set(point.x-site.x,point.y,point.z-site.z);
+  root.add(crystal);
+  const foot=crystal.clone();
+  foot.position.y-=.4;
+  root.add(foot);
+  let lastBeat = -Infinity, strikes = 0, dim = false, pulse = 0;
+  // 只有服务端确认采空才塌落。凿痕随击打加深，打断后一段时间内自行消退。
+  function update(now:number, depleted:boolean) {
+    const age = Math.max(0, now-lastBeat);
+    const flash = Math.max(0,1-age/180);
+    const mark = Math.min(4,strikes)*.072 * Math.max(0,Math.min(1,(1300-age)/380));
+    if (!pulse && !flash && !mark && depleted === dim) return;
+    pulse = flash + mark;
+    dim = depleted;
+    root.scale.y = depleted ? .56 : 1;
+    root.position.y = point.y*root.scale.y;
+    for (const {material,base,glow} of layers) {
+      material.color.copy(base).multiplyScalar(depleted ? .27 : 1-mark);
+      material.emissive.copy(glow).multiplyScalar(depleted ? 0 : 1-mark);
+      if (!depleted && flash) material.emissive.lerp(flashTint,flash);
+    }
+  }
+  const flashTint = new THREE.Color(0xffdc87);
+  return {root,point,update,hit(now:number, beat:number) { lastBeat=now; strikes=beat; }};
+}

@@ -26,7 +26,12 @@ describe('采矿事务和武器打造', () => {
     const w = setup(), a=join(w), b=join(w);
     b.messages.length=0;
     expect(w.interact(a.id,'mine_normal',0)).toBe(true);
-    expect(b.messages.some(m=>m.t==='miningPose' && m.id===a.id && m.pose?.pickaxe==='bronze')).toBe(true);
+    expect(b.messages).toContainEqual({t:'miningPose', id:a.id,
+      pose:{objectId:'mine_normal', startedAt:0, x:site.x, z:site.z, pickaxe:'bronze'}});
+    const c = join(w);
+    expect(c.messages).toContainEqual({t:'enter', entities:expect.arrayContaining([
+      expect.objectContaining({id:a.id, mining:expect.objectContaining({objectId:'mine_normal',startedAt:0})}),
+    ])});
     expect(b.messages.some(m=>m.t==='mines')).toBe(false);
     expect(w.interact(b.id,'mine_normal',0)).toBe(true);
     w.tick(MINING_MS-1);

@@ -4,6 +4,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { CLIENT_INTERACTION_RANGE, INTERACTION_RANGE } from '@mmo/shared';
 import type { ChestKind, WorldObject } from '@mmo/shared';
 import { Game } from '../src/game';
+import { StrikeSounds } from '../src/interactionFeedback';
 import { InteractionView } from '../src/interactionView';
 
 function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply') {
@@ -21,7 +22,7 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
     selected: null, arrived: false, pending: false, state: null, attempt: null, forgePhase: 'idle',
     forgePanel: panel, forgeEligible: false, returningFromBag: false, hud, prompt, action, progress,
     title: {}, hint: {}, lastUi: 0, notice: {}, noticeUntil: 0,
-    effects: { update: vi.fn() }, decorations: [], batches: [], send, move, cue, notify: vi.fn(),
+    fragments:{ update: vi.fn() }, effects: { update: vi.fn() }, decorations: [], batches: [], send, move, cue, notify: vi.fn(),
     states: new Map([object, other].map(o => [o.id, { id: o.id, phase: 'ready', generation: 0, until: 0 }])),
     targets: [object, other].map((o, i) => ({ object: o, pickId: -100 - i, root: { visible: true }, marker: { element: {} } })),
   });
@@ -59,7 +60,7 @@ describe('场景操作对话框的生命周期', () => {
       expect(retry.hidden).toBe(true);
       expect(view.targets[0].ore?.children).toHaveLength(1);
       expect(view.targets[1].ore?.children).toHaveLength(2);
-      expect(targets[1].root.children).toHaveLength(1);
+      expect(targets[1].root.children).toEqual([view.targets[1].ore,view.targets[1].seam?.root]);
     } finally {
       loader.mockRestore();
       warn.mockRestore();
@@ -251,4 +252,44 @@ describe('手动操作取消旧场景对话框', () => {
     expect(relicSelect).toHaveBeenCalledWith(-302);
     expect(s.selectTarget).not.toHaveBeenCalled();
   });
+});
+
+it('走到落脚点前不发起采集，地图导航后的确认按钮会先走到位，手动取消后不续发', () => {
+  const {view,object,update,activate,move,send} = setup('mine');
+  object.mine='normal';
+  Object.assign(view.targets[0].marker.element,{style:{}});
+  update(1.2);
+  view.select(-100,false);
+  activate();
+  expect(move).toHaveBeenCalledWith(object.at.x,object.at.z);
+  update(.3);
+  expect(send).not.toHaveBeenCalled();
+  view.close();
+  update(.01);
+  expect(send).not.toHaveBeenCalled();
+  view.select(-100,true);
+  update(.01);
+  update(0);
+  expect(send).toHaveBeenCalledExactlyOnceWith({t:'interact',id:object.id});
+});
+
+it('四声落镐由时钟排程，进入视野从下一击开始，取消和离场撤销待播声', () => {
+  vi.useFakeTimers();
+  try {
+    const track = new StrikeSounds(), cue = vi.fn(), cancel = vi.fn();
+    track.start(11,0,4000,cue,cancel);
+    expect(cue.mock.calls[0][0]).toBeCloseTo(.82);
+    vi.advanceTimersByTime(5000);
+    expect(cue).toHaveBeenCalledTimes(4);
+    cue.mockClear();
+    track.start(12,2500,4000,cue,cancel);
+    expect(cue.mock.calls[0][0]).toBeCloseTo(.32);
+    track.stop(12);
+    expect(cancel).toHaveBeenCalledOnce();
+    track.start(13,2500,4000,cue,cancel);
+    track.clear();
+    vi.advanceTimersByTime(3000);
+    expect(cue).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
 });

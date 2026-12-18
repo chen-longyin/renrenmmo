@@ -5,6 +5,7 @@ import { materialBatch, materialRoot } from './material-store.mjs';
 const viewer = path.resolve(process.env.MATERIAL_VIEWER || path.dirname(materialRoot()));
 const batch = materialBatch(materialRoot(), [viewer]);
 for (const [file, destination] of [
+  ['harvestFx.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['ecology.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['isleSurface.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['isleOre.ts', new URL('../../packages/client/src/', import.meta.url)],

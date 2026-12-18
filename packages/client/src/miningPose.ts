@@ -5,6 +5,16 @@ const smooth = (x:number) => MathUtils.smoothstep(x,0,1);
 const pos = (joint:Object3D) => joint.getWorldPosition(v());
 const rot = (joint:Object3D) => joint.getWorldQuaternion(new Quaternion());
 
+// 两把镐的刃尖都在正 X 的极点。坐标来自成品 GLB，在游戏测试中与真实顶点比对。
+export const PICK_TIP = new Vector3(.403,.484,0);
+export const STRIKE_TIME = .82;
+export type Contact = { x:number; y:number; z:number };
+
+/** 跳帧时只响最近的一击。重连或重进视野以当前节拍为初值。 */
+export function strikeNumber(seconds:number) {
+  return Math.max(0,Math.floor(seconds+1-STRIKE_TIME+1e-6));
+}
+
 /** 每秒一次提镐、落镐、触地回弹。按肩宽和臂长适配六种身体，双腕对准同一根镐柄。 */
 export class MiningSwing {
   private readonly spine: Object3D;
@@ -39,27 +49,37 @@ export class MiningSwing {
     this.aim(lower,pos(hand).sub(pivot),axis.multiplyScalar(d).add(shoulder).sub(pivot));
     hand.quaternion.copy(rot(lower).invert().multiply(palm));
   }
-  apply(root:Object3D, tool:Object3D, seconds:number) {
+  apply(root:Object3D, tool:Object3D, seconds:number, contact?: Contact) {
     if (this.joints.length !== 7) return;
     for (const {bone,q} of this.joints) q.copy(bone.quaternion);
     this.applied = true;
-    const t = seconds % 1;
-    const lift = smooth(t/.56) * (1-smooth((t-.56)/.30));
-    const bounce = .055*Math.sin(Math.PI*smooth((t-.86)/.14));
-    const tilt = 2.01 - 2.28*lift - bounce;
-    this.spine.rotateX(.32-.45*lift);
+    const t = Math.max(0, seconds) % 1;
+    const lift = t < .54 ? .08+.92*smooth(t/.54)
+      : t < STRIKE_TIME ? 1-smooth((t-.54)/(STRIKE_TIME-.54))
+      : .08*smooth((t-STRIKE_TIME)/(1-STRIKE_TIME));
+    const bounce = .126*Math.sin(Math.PI*smooth((t-STRIKE_TIME)/(1-STRIKE_TIME)));
+    const tilt = 1.305 - 1.585*lift - bounce;
+    this.spine.rotateX(.55-.68*lift);
     this.spine.rotateY(-.13+.26*lift);
     const facing = rot(root);
     const [upper, lower, hand] = this.arms[0];
     const shoulder = pos(upper), elbow = pos(lower);
     const length = shoulder.distanceTo(elbow) + elbow.distanceTo(pos(hand));
     const center = shoulder.lerp(pos(this.arms[1][0]),.5)
-      .add(v(-.06*lift,-.37+.64*lift,.44+.11*lift).multiplyScalar(length).applyQuaternion(facing));
-    const shaft = v(-.24,Math.cos(tilt),Math.sin(tilt)).normalize().applyQuaternion(facing);
+      .add(v(-.06*lift,-.37+.91*lift,.44+.11*lift).multiplyScalar(length).applyQuaternion(facing));
+    const shaft = v(-.03,Math.cos(tilt),Math.sin(tilt)).normalize().applyQuaternion(facing);
     const edge = v(0,-Math.sin(tilt),Math.cos(tilt)).applyQuaternion(facing);
     const normal = edge.clone().cross(shaft).normalize();
-    const scale = length / .51;
+    const scale = Math.max(1.02,length / .51);
     const orientation = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(edge,shaft,normal));
+    // 两腕与刃尖共用一根柄的刚体变换。接近接触帧时才修正落点，保留举镐弧线。
+    if (contact) {
+      const tip = PICK_TIP.clone().applyQuaternion(orientation).multiplyScalar(scale)
+        .addScaledVector(shaft,.12*scale);
+      const correction = v(contact.x,contact.y,contact.z).sub(tip).sub(center);
+      const weight = smooth((t-.57)/(STRIKE_TIME-.57)) * (1-smooth((t-STRIKE_TIME)/(1-STRIKE_TIME)));
+      center.addScaledVector(correction,weight);
+    }
     tool.position.copy(root.worldToLocal(center.clone().addScaledVector(shaft,.12*scale)));
     tool.quaternion.copy(facing.clone().invert().multiply(orientation));
     tool.scale.setScalar(scale / root.getWorldScale(v()).y);

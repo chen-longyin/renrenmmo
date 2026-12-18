@@ -9,8 +9,9 @@ import { buildPropBatches, disposePropBatch } from './propBatches';
 import type { Decoration } from './propBatches';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { assembleVein, silverOre, veinStyle } from './isleOre';
-import { MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
+import { HarvestFx } from './harvestFx';
+import { assembleVein, exposedSeam, seamPoint, silverOre, veinStyle } from './isleOre';
+import { CLIENT_WORK_STANCE_RANGE, MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
 import type {
   Pickaxe, SmithAction,
   Affix,
@@ -60,6 +61,7 @@ interface Target {
   action?: THREE.AnimationAction;
   phase?: string;
   ore?: THREE.Object3D;
+  seam?: ReturnType<typeof exposedSeam>;
 }
 
 /** 场景交互层只显示权威状态；客户端走到操作点之后仍需要显式确认。 */
@@ -100,6 +102,8 @@ export class InteractionView {
   private loaded = new Set<string>();
   private lastUi = 0;
   private readonly effects: CampEffects;
+  private readonly fragments: HarvestFx;
+  private reduced = false;
   private readonly notice = document.createElement('aside');
   private noticeUntil = 0;
   private readonly bulletin = document.createElement('aside');
@@ -126,6 +130,7 @@ export class InteractionView {
     private readonly move: (x: number, z: number) => void,
     private readonly cue: (sound: Cue, object: WorldObject) => void = () => {},
   ) {
+    this.fragments = new HarvestFx(scene);
     this.effects = new CampEffects(scene, map.sites?.objects ?? []);
     this.forgePanel = new EnhancePanel(hud.itemTooltip);
     this.forgePanel.onClose = () => this.close();
@@ -228,6 +233,12 @@ export class InteractionView {
         part.position.set(.1, .21, .08);
       }
       t.ore.add(part);
+      if (!crystal) {
+        t.seam = exposedSeam(scene,t.object);
+        t.seam.update(performance.now(), this.states.get(t.object.id)?.phase === 'cooldown');
+        this.resources.push(t.seam.root);
+        t.root.add(t.seam.root);
+      }
     }
     this.loaded.add(name);
   }
@@ -422,6 +433,19 @@ export class InteractionView {
     for (const root of batches) this.scene.add(root);
     this.batches.push(...batches);
   }
+  workSite(id:string) {
+    const t = this.targets.find(t => t.object.id === id);
+    const kind = t?.object.mine;
+    if (!t || !kind) return;
+    const point = t.seam?.point ?? seamPoint(t.object);
+    const sound = { normal:'mineIron', rich:'mineRich', refined:'mineSilver', core:'mineCore' } as const;
+    return { point, sound:sound[kind], strike: (beat:number) => {
+      if (this.disposed || document.hidden) return;
+      const time = performance.now();
+      t.seam?.hit(time,beat);
+      this.fragments.hit(point,kind,time,this.reduced);
+    }};
+  }
   selectMine(id: string): void {
     const t = this.targets.find(t => t.object.mine && t.object.id === id);
     if (t) this.select(t.pickId, false);
@@ -438,7 +462,7 @@ export class InteractionView {
     const at = target.object.at;
     // 已站在落脚格时不再发送原地移动，避免同一模拟步内的采集被未结算移动挡住。
     if (move && !(target.object.mine && this.standingAt &&
-        Math.hypot(at.x - this.standingAt.x, at.z - this.standingAt.z) < .25)) this.move(at.x, at.z);
+        Math.hypot(at.x - this.standingAt.x, at.z - this.standingAt.z) <= CLIENT_WORK_STANCE_RANGE)) this.move(at.x, at.z);
     return true;
   }
   private activate(): void {
@@ -448,6 +472,12 @@ export class InteractionView {
       return;
     }
     if (this.pending) return;
+    const {at,mine} = this.selected;
+    if (mine && (!this.standingAt || Math.hypot(at.x-this.standingAt.x,at.z-this.standingAt.z)>CLIENT_WORK_STANCE_RANGE)) {
+      this.mineWhenArrived = true;
+      this.move(at.x,at.z);
+      return;
+    }
     this.pending = true;
     this.pendingAt = performance.now();
     this.send({ t: 'interact', id: this.selected.id });
@@ -640,7 +670,14 @@ export class InteractionView {
   }
   mines(states: ChestState[], pickaxe?: Pickaxe): void {
     if (pickaxe) this.forgePanel.smith.pickaxe = this.pickaxe = pickaxe;
-    for (const state of states) this.states.set(state.id, state);
+    for (const state of states) {
+      if (chestOpened(this.states.get(state.id),state)) {
+        const t = this.targets.find(t => t.object.id === state.id);
+        if (t?.seam && t.object.mine && t.marker.visible)
+          this.fragments.hit(t.seam.point,t.object.mine,performance.now(),this.reduced,true);
+      }
+      this.states.set(state.id, state);
+    }
   }
   chests(states: ChestState[]): void {
     for (const s of states) {
@@ -691,6 +728,9 @@ export class InteractionView {
     if (island && !this.onIsle) this.notify('铁心洲 · 阵营争夺区域');
     this.onIsle = !!island;
     this.standingAt = dead || moving ? undefined : { x, z };
+    const frame = performance.now();
+    this.reduced = reduced;
+    this.fragments.update(frame,reduced);
     this.effects.update(x, z, dt, reduced);
     if (performance.now() >= this.noticeUntil) this.notice.hidden = true;
     for (const t of this.targets) {
@@ -702,6 +742,7 @@ export class InteractionView {
       const s = this.states.get(t.object.id);
       if (t.object.mine && s?.phase === 'cooldown' && s.until <= now) s.phase = 'ready';
       if (t.ore) t.ore.visible = s?.phase !== 'cooldown';
+      t.seam?.update(frame,s?.phase === 'cooldown');
       if (!near) continue;
       const label = t.object.name +
         (s?.phase === 'cooldown' ? ' · ' + (t.object.mine ? mineTime(s.until - now) : Math.max(0, Math.ceil((s.until - now) / 1000)) + ' 秒') : '');
@@ -743,7 +784,7 @@ export class InteractionView {
     this.prompt.hidden = this.forgePanel.open || (this.returningFromBag && this.hud.panelOpen);
     const chest = this.states.get(o.id),
       working = this.state?.objectId === o.id;
-    if (o.mine && this.mineWhenArrived && near && !moving) {
+    if (o.mine && this.mineWhenArrived && distance <= CLIENT_WORK_STANCE_RANGE && !moving) {
       this.mineWhenArrived = false;
       if ((!chest || chest.phase === 'ready') && (!MINES[o.mine].steel || this.pickaxe === 'steel')) this.activate();
     }
@@ -805,6 +846,7 @@ export class InteractionView {
     this.disposed = true;
     this.close();
     this.effects.dispose();
+    this.fragments.dispose();
     for (const timer of this.bulletinTimers) window.clearTimeout(timer);
     this.bulletin.remove();
     this.notice.remove();

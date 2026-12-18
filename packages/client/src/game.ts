@@ -13,11 +13,12 @@ import { CombatFeedback } from './combatFeedback';
 import { DuelSession } from './duelSession';
 import { DUEL_ERRORS, duelInvitationProblem } from '@mmo/shared';
 import type { PartyErrorReason } from '@mmo/shared';
+import { StrikeSounds } from './interactionFeedback';
 import { InteractionView } from './interactionView';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
-  ANCIENT_DRAGON, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
+  ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
   CLIENT_SHOP_RANGE, CLIENT_WAREHOUSE_RANGE, dragonLegendaryPercent,
   generateMap,
   INTERP_DELAY_MS,
@@ -213,6 +214,7 @@ export class Game {
   private readonly labels: CSS2DRenderer;
   private readonly world: WorldScene;
   private readonly soundtrack: ValleyAudio;
+  private readonly strikeSounds = new StrikeSounds();
   private skillAudio?: Partial<Record<SkillId, number>>;
   private runeCount?: number;
   private lastRunes?: RunePouch;
@@ -587,7 +589,7 @@ export class Game {
       case 'partyError': this.hud.setPartyError(); this.hud.setBanner(PARTY_ERRORS[msg.reason]); break;
       case 'partyRecruit': this.hud.setPartyRecruit(msg.posts); break;
       case 'partyApplications': this.hud.setPartyApplications(msg.postId, msg.applicants); break;
-      case 'miningPose': this.viewOf(msg.id)?.setMining(msg.pose); break;
+      case 'miningPose': this.applyMining(msg.id,this.viewOf(msg.id),msg.pose); break;
       case 'restPose': {
         const view = this.viewOf(msg.id);
         if (msg.id === this.selfId) this.selfRestAt = msg.at;
@@ -677,6 +679,7 @@ export class Game {
           this.sound?.cancel?.('warning-' + id);
           this.sound?.cancel?.('fall-' + id);
           this.sound?.cancelImpactsFor?.(id);
+          this.strikeSounds?.stop(id);
           if (id === this.selfId) { this.mageCast = null; this.hud.setCast(null); this.frostUntil = 0; this.castRequestedUntil = 0; this.selfView?.setMageCast(null, this.net.serverNow()); }
           if (id === this.selectedId) {
             if (this.mageCast) {
@@ -1015,6 +1018,7 @@ export class Game {
   }
 
   stop(): void {
+    this.strikeSounds.clear();
     this.sound.leaveWorld();
     this.cancelKeyboard();
     this.autoAttack.reset();
@@ -1112,7 +1116,7 @@ export class Game {
       this.clearTarget(false);
       if (!this.selfView) {
         this.selfView = new EntityView(info, true, this.assets, this.itemAssets, this.world.reflections);
-        this.selfView.setMining(info.mining);
+        this.applyMining(info.id,this.selfView,info.mining);
         this.selfView.setReducedDetail(this.quality.lowDetail);
         this.world.scene.add(this.selfView.root);
         this.hud.enterPlayer(info, this.selfView.portrait);
@@ -1179,7 +1183,7 @@ export class Game {
     if (info.kind === 'player') remote.view.setMilitary(info.military);
     remote.combatTargetId = info.combatTargetId;
     this.showCarrier(info.id, info.relicUntil ?? 0);
-    remote.view.setMining(info.mining);
+    this.applyMining(info.id,remote.view,info.mining);
     remote.restAt = info.restAt;
     remote.x = info.x;
     remote.z = info.z;
@@ -1489,6 +1493,22 @@ export class Game {
     if (volume <= 0) return;
     const onScreen = this.projected.set(x, 0, z).project(this.rig.camera);
     this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH, own, group, delaySeconds);
+  }
+
+  private applyMining(id:number, view:EntityView | null, pose?: import('@mmo/shared').MiningPose | null) {
+    if (!view) return;
+    if (!pose) {
+      this.strikeSounds.stop(id);
+      view.setMining(null);
+      return;
+    }
+    const site = this.interactions.workSite(pose.objectId), now = this.net.serverNow();
+    view.setMining(pose,now,site);
+    if (!site) return;
+    const group = 'strike-' + id;
+    this.strikeSounds.start(id, now-pose.startedAt, MINING_MS,
+      delay => this.playAt(site.sound,site.point.x,site.point.z,id===this.selfId,group,delay),
+      () => this.sound.cancel(group));
   }
 
   private onHeal(id: number, amount: number, source?: 'potion' | 'lifesteal'): void {
