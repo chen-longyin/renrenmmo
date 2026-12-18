@@ -21,6 +21,107 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
     return view;
   }
 
+  it.each([false, true])('触屏营火按钮保留完整点击区，装手枪时避让头像、小地图和弹匣，已选目标 %s', async selected => {
+    const { page, handle } = await open(true);
+    const errors: string[] = [];
+    page.on('pageerror', (error: Error) => errors.push(error.message));
+    try {
+      await handle.evaluate((hud: Hud, selected: boolean) => {
+        hud.enterPlayer({ name: '星辰守护者', classId: 'archer', level: 30 }, 'male');
+        hud.setHp(98, 100);
+        hud.setMana(100, 100);
+        hud.setRank(0);
+        hud.setInventory({ gold: 0, slots: [] }, { mainHand: 'pistol_1' });
+        hud.setFirearm({ rounds: 2, reloadUntil: null }, 0, false);
+        if (selected) {
+          hud.showTarget('石溪村游侠', 80, 120, { kind: 'player', id: 3, portrait: 'male', faction: 'stonewatch', hostile: false });
+          hud.setTargetHonor('未授衔');
+          for (let id = 1; id <= 20; id++) hud.chat.receive({
+            t: 'chatMessage', channel: 'nearby', id, time: id, from: '石溪村游侠', faction: 'stonewatch', text: '快来白桦营地',
+          });
+        }
+        const map = Reflect.get(hud, 'minimap') as import('../src/minimap').Minimap;
+        map.update(1, 0, 0, 0, 52 * 60000);
+        const prompt = hud.interactionPrompt;
+        prompt.innerHTML = '<h2>野外营火</h2><p>原木 ×1 可劈成木柴 ×2，点火持续 10 分钟。 持有原木 0，木柴 1。</p>' +
+          '<progress hidden></progress><button>点火<span class="interaction-detail">（木柴 ×1）</span></button>' +
+          '<button disabled>劈柴<span class="interaction-detail">（4 秒）</span></button><button>取消</button>';
+        prompt.hidden = false;
+      }, selected);
+      for (const [width, height] of [[390, 844], [844, 390], [568, 320], [600, 320], [768, 1024]]) {
+        await page.setViewportSize({ width, height });
+        for (const hudScale of [85, 100, 115, 85, 115] as const) {
+          const result = await handle.evaluate(async (hud: Hud, settings: GameSettings) => {
+            await document.fonts.ready;
+            hud.setSettings(settings);
+            const map = document.querySelector('.minimap')!;
+            const badge = map.querySelector('.minimap-period')!;
+            let clickable = true;
+            for (let i = 0; i < 3; i++) {
+              await new Promise(requestAnimationFrame);
+              const b = badge.getBoundingClientRect();
+              for (const y of [b.top + 2, b.top + b.height / 2, b.bottom - 2])
+                clickable &&= map.contains(document.elementFromPoint(b.left + b.width / 2, y));
+            }
+            const prompt = hud.interactionPrompt, box = prompt.getBoundingClientRect();
+            const obstacles = document.querySelectorAll('.minimap, .minimap-period, .unit-frame, .hud-firearm, .hud-dock, .party-panel, .chat-open');
+            const covered = [...obstacles].filter(el => {
+              const r = el.getBoundingClientRect();
+              return r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+            }).map(el => el.className);
+            const buttons = [...prompt.querySelectorAll('button')];
+            const tappable = buttons.every(button => {
+              const r = button.getBoundingClientRect(), frame = getComputedStyle(button, '::before');
+              return r.width >= 36 && r.height >= 32 && r.height - parseFloat(frame.top) - parseFloat(frame.bottom) === 28 &&
+                r.top === buttons[0].getBoundingClientRect().top &&
+                [r.top + 1, r.bottom - 1].every(y => button.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+            });
+            return { covered, tappable, clickable, width: box.width, height: box.height, size: getComputedStyle(buttons[0]).fontSize,
+              fits: prompt.scrollWidth === prompt.clientWidth && prompt.scrollHeight === prompt.clientHeight };
+          }, { ...DEFAULT_SETTINGS, hudScale });
+          expect(result, width + '×' + height + ' ' + hudScale + '%').toMatchObject({ covered: [], tappable: true, clickable: true, fits: true });
+          if (height !== 320) expect(result).toMatchObject({ width: width > height ? 248 : 260, height: 70, size: '11px' });
+        }
+        if (selected && height === 320) {
+          const avatar = page.locator('.target-avatar-action');
+          await avatar.tap({ timeout: 2000 });
+          expect(await avatar.getAttribute('aria-expanded')).toBe('true');
+          await page.keyboard.press('Escape');
+          const restored = await handle.evaluate(async (hud: Hud) => {
+            const history = document.querySelector('.chat-log')!;
+            const original = history.getBoundingClientRect();
+            const gap = original.top - hud.interactionPrompt.getBoundingClientRect().bottom;
+            hud.interactionPrompt.hidden = true;
+            for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+            const expanded = history.getBoundingClientRect().height;
+            hud.interactionPrompt.hidden = false;
+            return gap >= 7.9 && expanded > original.height;
+          });
+          expect(restored).toBe(true);
+          const shield = await handle.evaluate(async (hud: Hud) => {
+            // 额外显示护盾时，头像和聊天入口之间不足以放下完整说明。
+            const prompt = hud.interactionPrompt;
+            hud.setSetState({ shield: 245, effects: [] }, 0);
+            for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+            const box = prompt.getBoundingClientRect();
+            const clear = box.top >= document.querySelector('.set-status')!.getBoundingClientRect().bottom &&
+              box.bottom <= document.querySelector('.chat-open')!.getBoundingClientRect().top;
+            const tappable = [...prompt.querySelectorAll('button')].every(button => {
+              const r = button.getBoundingClientRect();
+              return r.top >= box.top && r.bottom <= box.bottom &&
+                button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+            });
+            hud.setSetState({ shield: 0, effects: [] }, 0);
+            for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+            return { clear, tappable, restored: prompt.scrollHeight === prompt.clientHeight };
+          });
+          expect(shield).toEqual({ clear: true, tappable: true, restored: true });
+        }
+      }
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 20_000);
+
   it.each([[1024,600,false],[1280,640,false],[1280,720,false],[390,844,true],[844,390,true],[768,540,true]] as const)(
     '营火操作条让日志缩短或收起，关闭后恢复，%i×%i', async (width, height, mobile) => {
       const { page, handle } = await open(mobile);

@@ -15,6 +15,7 @@ export function questPlacement(
   maxHeight: number,
   preferred: { left: number; top: number },
   occupied: readonly QuestRect[],
+  minHeight = MIN_HEIGHT,
 ): QuestRect | null {
   if (width <= 0 || maxHeight <= 0 || bounds.right - bounds.left < width) return null;
   const obstacles = occupied.filter(r => r.right > r.left && r.bottom > r.top).map(r => ({
@@ -35,7 +36,7 @@ export function questPlacement(
   const preferredLeft = clampX(preferred.left);
   const primary = at(preferredLeft, preferred.top);
   const height = (r: QuestRect): number => r.bottom - r.top;
-  if (primary && height(primary) >= MIN_HEIGHT) return primary;
+  if (primary && height(primary) >= minHeight) return primary;
 
   const xs = new Set([bounds.left, bounds.right - width, preferredLeft]);
   const ys = new Set([bounds.top, preferred.top]);
@@ -51,7 +52,7 @@ export function questPlacement(
     const candidate = at(left, top);
     if (!candidate) continue;
     if (!fallback || height(candidate) > height(fallback)) fallback = candidate;
-    if (height(candidate) < MIN_HEIGHT) continue;
+    if (height(candidate) < minHeight) continue;
     if (!best || distance(candidate) < distance(best) ||
         distance(candidate) === distance(best) && height(candidate) > height(best)) best = candidate;
   }
@@ -61,10 +62,12 @@ export function questPlacement(
 /** 与 HUD 同属页面生命周期，只在布局或可视视口变化后集中测量一次。 */
 export class QuestTrackerLayout {
   private frame = 0;
+  private promptResize = 0;
   private readonly obstacles: HTMLElement[];
   private readonly minimap: HTMLElement;
   private readonly units: HTMLElement;
   private readonly bottom: HTMLElement;
+  private readonly chatLog: HTMLElement;
 
   constructor(private readonly hud: HTMLElement, private readonly tracker: HTMLElement, private readonly prompt: HTMLElement) {
     this.obstacles = [...hud.querySelectorAll<HTMLElement>(
@@ -73,6 +76,7 @@ export class QuestTrackerLayout {
     this.minimap = hud.querySelector<HTMLElement>('.minimap')!;
     this.units = hud.querySelector<HTMLElement>('.hud-units')!;
     this.bottom = hud.querySelector<HTMLElement>('.hud-bottom')!;
+    this.chatLog = hud.querySelector<HTMLElement>('.chat-log')!;
     const sizes = new ResizeObserver(entries => {
       // 按钮换行、提示变长和进度条出现都会改变上沿，在这次绘制前就让出空间。
       if (entries.some(entry => entry.target === prompt)) {
@@ -103,9 +107,46 @@ export class QuestTrackerLayout {
     if (!this.frame) this.frame = requestAnimationFrame(this.update);
   };
 
+  private placePrompt(bounds: QuestRect, map: QuestRect, preferredTop: number, occupied: QuestRect[], chat?: QuestRect): void {
+    const panel = this.prompt;
+    let shift = '', chatLimit = '', heightLimit = '';
+    // 以固定下沿还原未平移、未限高时的位置，避免下一帧因面板变矮又撤销避让。
+    const height = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
+    const top = panel.offsetTop + panel.offsetHeight - height;
+    const narrowPortrait = matchMedia('(pointer: coarse) and (orientation: portrait) and (max-width: 359px)').matches;
+    if (!panel.hidden && height && (narrowPortrait ||
+        (top < preferredTop && matchMedia('(pointer: coarse) and (orientation: landscape)').matches))) {
+      const { width } = panel.getBoundingClientRect();
+      const preferred = { left: narrowPortrait ? panel.offsetLeft : map.left - GAP - width, top };
+      // 聊天入口和编辑栏始终保留，只有可滚动的记录能临时让出空间。
+      const controls = chat && {
+        left: chat.left, right: chat.right, bottom: chat.bottom,
+        top: chat.top + this.chatLog.getBoundingClientRect().height,
+      };
+      const obstacles = controls ? occupied.map(r => r === chat ? controls : r) : occupied;
+      const slot = questPlacement(bounds, width, height, preferred, obstacles, height);
+      if (slot) {
+        shift = `${slot.left - panel.offsetLeft}px ${slot.top - panel.offsetTop}px`;
+        const room = Math.floor(slot.bottom - slot.top);
+        if (room < height) heightLimit = `${room}px`;
+        if (controls && slot.left < controls.right && slot.right > controls.left && slot.bottom <= controls.top)
+          chatLimit = `${Math.max(0, controls.top - GAP - slot.bottom)}px`;
+      }
+    }
+    // 只有没有完整空位时才滚动。下一帧再改被观察元素的高度，避免 ResizeObserver 循环。
+    cancelAnimationFrame(this.promptResize);
+    if (panel.style.maxHeight !== heightLimit) this.promptResize = requestAnimationFrame(() => {
+      panel.style.maxHeight = heightLimit;
+      panel.scrollTop = heightLimit ? panel.scrollHeight : 0;
+    });
+    if (panel.style.translate !== shift) panel.style.translate = shift;
+    if (this.chatLog.style.getPropertyValue('--prompt-chat-limit') !== chatLimit)
+      this.chatLog.style.setProperty('--prompt-chat-limit', chatLimit);
+  }
+
   private readonly update = (): void => {
     this.frame = 0;
-    if (this.hud.hidden || this.tracker.hidden || this.hud.classList.contains('panel-open')) return;
+    if (this.hud.hidden || this.hud.classList.contains('panel-open')) return;
     const css = getComputedStyle(this.tracker);
     const width = this.tracker.getBoundingClientRect().width;
     const map = this.minimap.getBoundingClientRect();
@@ -119,18 +160,22 @@ export class QuestTrackerLayout {
       bottom: Math.min(bottom.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - GAP),
     };
     const occupied: QuestRect[] = [];
+    let chat: QuestRect | undefined;
     let preferredTop = map.bottom + 13;
     for (const element of this.obstacles) {
       const rect = element.getBoundingClientRect();
       // 键盘会隐藏整个动作栏；仅检查换弹控件自身的 hidden 无法识别这种情况。
       if (rect.width <= 0 || rect.height <= 0 || getComputedStyle(element).visibility === 'hidden') continue;
       occupied.push(rect);
+      if (element.classList.contains('chat-panel')) chat = rect;
       if (element.classList.contains('minimap-period')) preferredTop = Math.max(preferredTop, rect.bottom + GAP);
     }
+    this.placePrompt(bounds, map, preferredTop, occupied, chat);
+    if (this.tracker.hidden) return;
+    const prompt = this.prompt.getBoundingClientRect();
     const layout = questPlacement(bounds, width, parseFloat(css.getPropertyValue('--quest-max-height')),
       { left: bounds.right - width, top: preferredTop }, occupied);
     // 临时操作条只压缩日志，不把日志挪到角色身上。至少留完整一行，否则等操作结束再恢复。
-    const prompt = this.prompt.getBoundingClientRect();
     if (layout && prompt.height > 0 && prompt.left < layout.right + GAP && prompt.right > layout.left - GAP &&
         prompt.bottom > layout.top - GAP) {
       layout.bottom = Math.min(layout.bottom, prompt.top - GAP);

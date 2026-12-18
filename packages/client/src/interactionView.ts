@@ -36,7 +36,7 @@ import type { Hud } from './hud';
 import type { LocalPlayer } from './localPlayer';
 import type { RuneOffer } from './enhancePanel';
 import type { WorldReflections } from './daylight';
-import { itemIcon } from './ui';
+import { itemIcon, uiText } from './ui';
 
 const ERRORS: Record<InteractionError, string> = {
   invalid: '这个操作不可用',
@@ -182,8 +182,8 @@ export class InteractionView {
     this.action.type = this.cancel.type = this.retry.type = 'button';
     this.action.onclick = () => this.activate();
     this.split.type = this.ignite.type = 'button';
-    this.split.textContent='劈柴（4 秒）';
-    this.ignite.textContent='点火（木柴 ×1）';
+    this.split.append('劈柴', uiText('interaction-detail', '（4 秒）'));
+    this.ignite.append('点火', uiText('interaction-detail', '（木柴 ×1）'));
     this.split.hidden=this.ignite.hidden=true;
     this.split.onclick=()=>this.activate('split');
     this.ignite.onclick=()=>this.activate('light');

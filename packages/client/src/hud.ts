@@ -322,6 +322,7 @@ export class Hud {
     new ResizeObserver(() => {
       // 交互窗避让整个动作栏，含五列换行、功能键换行、边框和触屏安全区。
       el.style.setProperty('--dock-height', `${dock.offsetHeight}px`);
+      el.style.setProperty('--dock-width', `${dock.offsetWidth}px`);
     }).observe(dock);
     const weapon = document.createElement('div');
     weapon.className = 'hud-weapon';

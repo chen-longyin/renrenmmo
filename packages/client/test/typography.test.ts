@@ -35,35 +35,66 @@ it('Canvas 和 CSS 共用字体，慢网下等待两包都结束再刷新，部�
 });
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
-it.skipIf(!chromiumPath)('冒险日志各栏目与北二桥物资争夺共用黑体和字号', async () => {
+it.skipIf(!chromiumPath)('冒险日志正文与北二桥物资争夺同字号，触屏按钮缩小并排显示', async () => {
   const { chromium } = createRequire(new URL('../../../tools/models/package.json', import.meta.url))('playwright-core');
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
   try {
     const css = clientStyles();
-    for (const [width, height, mobile, size] of [[1366, 768, false, '12px'], [390, 844, true, '11px'], [844, 390, true, '11px']] as const) {
+    for (const [width, height, mobile, size, buttonSize, buttonHeight] of [
+      [1366, 768, false, '12px', '12px', 0], [390, 844, true, '11px', '10px', 24],
+      [844, 390, true, '11px', '10px', 24], [768, 1024, true, '12px', '11px', 26],
+    ] as const) {
       const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile });
       await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1">
         <div id="hud"><section class="quest-tracker">
           <button class="quest-toggle"><strong>冒险日志</strong><span>收起</span></button>
+          <div class="quest-content">
           <div class="quest-story"><span class="quest-title">浑浊之水</span><span class="quest-progress">0/10</span></div>
+          <div class="quest-story-actions"><button class="quest-story-action">与导师交谈</button><button hidden>前往调查</button><button>剧情回顾</button></div>
           <details open class="quest-clue"><summary>已发现线索</summary><p>河谷</p></details>
+          <div class="quest-row active"><span>灰脊狼</span><button>交付</button><button>放弃</button></div>
           <div class="quest-weekly-head"><strong>本周悬赏</strong><span>已交付</span></div>
           <div class="quest-row weekly"><span class="quest-weekly-title">猎首</span>
-            <span class="quest-weekly-detail">巨龙</span><span class="quest-weekly-reward">奖励</span></div>
-          <button class="quest-weekly-refresh">刷新</button><p class="quest-weekly-bonus">功勋</p>
-          <details class="relic-journal"><summary>北二桥物资争夺</summary></details>
+            <span class="quest-weekly-detail">巨龙</span><span class="quest-weekly-reward">奖励</span>
+            <div class="quest-weekly-actions"><button>接取</button></div></div>
+          <button class="quest-weekly-refresh">刷新未接悬赏（240 金币）</button><p class="quest-weekly-bonus">功勋</p>
+          <details open class="relic-journal"><summary>北二桥物资争夺</summary>
+            <div class="quest-story-actions"><button>回村交付</button><button>放下物资</button><button>功勋兑换</button></div></details>
+          </div>
         </section></div>`);
       await page.addStyleTag({ content: css });
-      const result = await page.evaluate(async () => {
+      const result = await page.evaluate(async (buttonSize: string) => {
         await document.fonts.ready;
         const ref = getComputedStyle(document.querySelector('.relic-journal summary')!);
         const mismatches = [...document.querySelectorAll('.quest-tracker *')].filter(el => {
           const style = getComputedStyle(el);
-          return style.fontFamily !== ref.fontFamily || style.fontSize !== ref.fontSize;
+          const action = el.matches('button:not(.quest-toggle), .quest-toggle > span');
+          return style.fontFamily !== ref.fontFamily || style.fontSize !== (action ? buttonSize : ref.fontSize);
         }).map(el => el.className || el.tagName);
         return { family: ref.fontFamily, size: ref.fontSize, mismatches };
-      });
+      }, buttonSize);
       expect(result, width + '×' + height).toEqual({ family: expect.stringContaining('Renren Sans'), size, mismatches: [] });
+      if (mobile) {
+        const rows = await page.evaluate(() => {
+          const log = document.querySelector<HTMLElement>('.quest-tracker')!;
+          const buttons = [...log.querySelectorAll<HTMLButtonElement>('.quest-content > .quest-story-actions button')];
+          const measure = () => buttons.filter(b => !b.hidden).map(b => {
+            const range = document.createRange();
+            range.selectNodeContents(b);
+            return [b.offsetTop - buttons[0].offsetTop, b.offsetHeight, range.getClientRects().length];
+          });
+          const normal = measure();
+          buttons[0].textContent = '回导师处交付';
+          const ready = measure();
+          buttons[0].textContent = '与导师交谈';
+          buttons[1].hidden = false;
+          return { normal, ready, three: measure(), overflow: log.scrollWidth - log.clientWidth };
+        });
+        const line = [0, buttonHeight, 1];
+        const wrapped = [0, buttonHeight, expect.any(Number)];
+        expect(rows).toEqual({ normal: [line, line], ready: [line, line], three: [wrapped, wrapped, wrapped], overflow: 0 });
+        for (const row of rows.three) expect(row[2]).toBeLessThanOrEqual(2);
+      }
       await page.close();
     }
   } finally {

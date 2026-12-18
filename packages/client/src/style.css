@@ -683,7 +683,7 @@ input, select { font-weight: 400; }
   border-radius: 4px;
   background: linear-gradient(136deg, #2a281eea, #13201af0);
   box-shadow: var(--hud-shadow), var(--inset);
-  /* 日志内各栏目与「北二桥物资争夺」共用字体和字号。 */
+  /* 日志正文与「北二桥物资争夺」共用字号，触屏操作按钮单独缩小。 */
   font-family: var(--font-ui);
   font-size: 12px;
   line-height: 1.35;
@@ -1667,7 +1667,7 @@ button.bag-cell { cursor: pointer; }
   .shop-row, .weapon-slot { min-height: 49px; }
   .auth-actions button, #controls-guide summary { min-height: 44px; }
   .avatar-fields .game-select, .avatar-rotate { min-height: 44px; min-width: 44px; }
-  .quest-row button, .quest-story-action, .quest-toggle { min-height: 27px; }
+  .quest-toggle { min-height: 27px; }
   .quest-tracker summary { min-height: 27px; line-height: 27px; }
 }
 
@@ -1676,9 +1676,9 @@ button.bag-cell { cursor: pointer; }
 }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  #hud { --hud-gap: 11px; --map-size: 101px; --quest-width: 145px; --panel-top: 62px; --panel-bottom: 72px; }
+  #hud { --hud-gap: 11px; --map-size: 101px; --player-width: min(186px, 33vw); --quest-width: 145px; --panel-top: 62px; --panel-bottom: 72px; }
   .hud-units { flex-direction: row; gap: 8px; width: auto; }
-  .unit-frame { width: min(186px, 33vw); min-height: 50px; gap: 5px; padding: 3px 6px 3px 3px; border-width: 5px; border-image-width: 6px; }
+  .unit-frame { width: var(--player-width); min-height: 50px; gap: 5px; padding: 3px 6px 3px 3px; border-width: 5px; border-image-width: 6px; }
   .unit-target { width: min(164px, 28vw); margin: 0; }
   .unit-details { row-gap: 4px; }
   .unit-name { font-size: 13px; }
@@ -2273,7 +2273,7 @@ button.bag-cell { cursor: pointer; }
     --reload-height: calc(44px / var(--hud-scale));
   }
   .hud-potion-count { font-size: calc(11px / var(--hud-scale)); line-height: calc(13px / var(--hud-scale)); }
-  .game-menu .menu-action, .world-interaction button, .story-dialog button, .discard-dialog button,
+  .game-menu .menu-action, .story-dialog button, .discard-dialog button,
   .forge-panel :is(.forge-submit, .forge-secondary, .forge-back, .forge-candidate) { min-width: 44px; }
   .target-avatar-action {
     inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -2429,6 +2429,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .chat-keyboard .chat-address[hidden] + .chat-compose { grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
+  #hud { --chat-compact-width: 130px; }
   .chat-panel {
     --chat-width: 260px;
     --chat-line: max(16px, calc(16px / var(--hud-scale)));
@@ -2437,7 +2438,11 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
     gap: 1px;
     font-size: var(--chat-label-size);
   }
-  .chat-log { max-height: min(calc(var(--chat-history-height) + 2px), var(--chat-viewport-limit), var(--party-chat-limit, 100dvh)); padding: 1px 4px; }
+  .chat-log {
+    max-height: min(calc(var(--chat-history-height) + 2px), var(--chat-viewport-limit),
+      var(--party-chat-limit, 100dvh), var(--prompt-chat-limit, 100dvh) / var(--hud-scale));
+    padding: 1px 4px;
+  }
   .chat-editor { gap: 1px; }
   .chat-compose, .chat-address { padding: 0; }
   .chat-open { gap: 3px; padding-inline: 6px; }
@@ -2454,7 +2459,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 
   /* 仅在收起时使用紧凑记录。打开编辑器后恢复完整字号和频道选择空间。 */
   .chat-panel:has(.chat-editor[hidden]) {
-    --chat-width: 130px;
+    --chat-width: var(--chat-compact-width);
     --chat-line: max(13px, calc(13px / var(--hud-scale)));
     --chat-label-size: max(9px, calc(9px / var(--hud-scale)));
     grid-template-columns: var(--chat-control-size) minmax(0, 1fr);
@@ -2500,34 +2505,87 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .name-label.crowd-background .name-text, .name-label.crowd-background .hp-bar { display: none; }
 
 /* 营地操作条不遮住左下聊天，铁匠面板接入 HUD 的输入拦截。 */
-#hud:has(.hud-firearm:not([hidden])) .world-interaction {
-  --interaction-ammo: calc(var(--firearm-row-height) + 2 * var(--firearm-padding) + 2px + var(--firearm-offset));
+#hud {
+  --above-dock: calc(var(--hud-bottom) + (var(--dock-height, 103px) + var(--ammo-height, 0px)) * var(--hud-scale) + 8px);
+}
+#hud:has(.hud-firearm:not([hidden])) {
+  --ammo-height: calc(var(--firearm-row-height) + 2 * var(--firearm-padding) + 2px + var(--firearm-offset));
 }
 .world-interaction {
-  --interaction-floor: max(var(--interaction-min, 110px), calc(var(--hud-bottom) + (var(--dock-height, 103px) + var(--interaction-ammo, 0px)) * var(--hud-scale) + 8px));
+  --interaction-floor: max(var(--interaction-min, 110px), var(--above-dock));
   bottom: var(--interaction-floor); max-height: calc(100dvh - var(--interaction-floor) - var(--hud-top)); overflow-y: auto;
   position: absolute; z-index: 5; right: max(18px, env(safe-area-inset-right)); width: min(350px, calc(100vw - 32px)); padding: 14px; pointer-events: auto; color: #ead9b4; background: linear-gradient(135deg,#242920f5,#141a18f5); border: 2px solid #84704b; border-radius: 6px; box-shadow: 0 6px 24px #0009; }
 .world-interaction h2 { font-size: 17px; margin: 0 0 8px; color: #efd49b; }
 .world-interaction p { font-size: 13px; line-height: 1.5; }
 .world-interaction button { min-height: var(--control-height); padding: var(--control-padding-block) var(--control-padding-inline); margin: 3px; color: #efdcac; background: #30382c; border: 1px solid #8f784c; border-radius: 4px; cursor: pointer; font-size: var(--control-font-size); }
 .world-interaction button:disabled { opacity: .5; cursor: default; }
+.world-interaction button:not([hidden]) { white-space: nowrap; }
 .world-interaction progress { width: 100%; accent-color: #cfb263; }
-@media (pointer: coarse) { .world-interaction { --interaction-min: 210px; right: max(8px, env(safe-area-inset-right)); padding: 10px; width: min(310px, calc(100vw - 16px)); } }
+@media (pointer: coarse) {
+  .world-interaction {
+    --interaction-min: 210px;
+    --interaction-width: 260px;
+    container: interaction / inline-size;
+    right: max(8px, env(safe-area-inset-right));
+    width: min(var(--interaction-width), calc(100vw - var(--hud-left) - var(--hud-right)));
+    padding: 3px 6px;
+    border-width: 1px;
+    font-size: 11px;
+    line-height: 14px;
+  }
+  .world-interaction h2 { float: left; margin: 0 4px 0 0; font-size: 13px; line-height: inherit; }
+  .world-interaction p { margin: 0; min-height: 14px; font-size: inherit; line-height: inherit; }
+  .world-interaction progress:not([hidden]) { display: block; height: 6px; margin-top: 2px; }
+  .world-interaction button {
+    position: relative; isolation: isolate; vertical-align: top;
+    min-width: 36px; min-height: 32px; padding: 0 6px; margin: 2px 2px 0;
+    font-size: inherit; border: 0; background: transparent; touch-action: manipulation;
+  }
+  /* 上下各留 2px 透明触摸区域，按钮边框高 28px。 */
+  .world-interaction button::before {
+    content: ''; position: absolute; inset: 2px 0; z-index: -1;
+    background: #30382c; border: 1px solid #8f784c; border-radius: inherit;
+  }
+  @container interaction (width < 222px) {
+    .world-interaction button { font-size: 10px; margin-inline: 1px; padding-inline: 2px; }
+  }
+  @container interaction (width < 186px) {
+    .world-interaction button { padding-inline: 1px; line-height: 12px; }
+    .interaction-detail { display: block; }
+  }
+  @container interaction (width < 142px) {
+    .world-interaction button { padding-inline: 0; }
+    .interaction-detail { letter-spacing: -.25px; }
+  }
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 359px) {
+  /* 窄竖屏的目标栏在本人头像下方，队伍和聊天入口共用左列。 */
+  #hud:has(.unit-target:not([hidden])) .world-interaction {
+    --interaction-width: calc(100vw - var(--hud-left) - var(--hud-right) - max(120px, var(--chat-compact-width) * var(--hud-scale) + 9px));
+    padding-inline: 2px;
+  }
+}
 @media (pointer: coarse) and (orientation: landscape) {
-  .world-interaction { --interaction-min: 92px; width: 280px; }
+  .world-interaction { --interaction-min: 92px; --interaction-width: 248px; }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-  /* 手机横屏的操作条在时段牌与动作栏之间。保留 44px 触摸按钮，长错误信息可滚动。 */
   #hud:has(> .world-interaction:not([hidden])) .quest-tracker { visibility: hidden; }
-  .world-interaction {
-    --map-floor: calc(var(--hud-top) + (var(--map-size) + 10px) * var(--hud-scale) + 4px);
-    max-height: max(70px, calc(100dvh - var(--interaction-floor) - var(--map-floor)));
-    padding: 4px 8px;
+  /* 矮屏放大 HUD 后，时段牌下沿也要避开弹匣。 */
+  .minimap-period {
+    --map-room: calc((100dvh - var(--hud-top) - var(--above-dock)) / var(--hud-scale));
+    bottom: clamp(-10px, var(--map-size) - var(--map-room), 4px);
   }
-  .world-interaction h2 { float: left; margin: 0 6px 0 0; font-size: 15px; line-height: 16px; }
-  .world-interaction p { margin: 0; min-height: 16px; font-size: 12px; line-height: 16px; }
-  .world-interaction progress:not([hidden]) { display: block; height: 8px; margin-top: 3px; }
-  .world-interaction button { margin-block: 4px 0; vertical-align: top; }
+  /* 先按头像和地图之间的实际空位定宽，横移时不改变换行和高度。 */
+  .world-interaction {
+    --between-frames: calc(100vw - var(--hud-left) - var(--hud-right) - (var(--player-width) + var(--map-size)) * var(--hud-scale) - 16px);
+    --interaction-width: clamp(90px, var(--between-frames), 248px);
+    z-index: 0; /* 缩放后的首帧仍让时段牌接收点击。 */
+  }
+  /* 有目标时，上方可能放不下操作条。先按右侧动作栏旁的空位定宽，定位时只平移。 */
+  #hud:has(.unit-target:not([hidden])) .world-interaction {
+    --beside-dock: calc(100vw - var(--hud-left) - var(--hud-right) - var(--dock-width, 0px) * var(--hud-scale) - 9px);
+    --interaction-width: clamp(90px, var(--beside-dock), 248px);
+  }
 }
 
 .interaction-notice { position: absolute; z-index: 40; left: 50%; top: 24%; transform: translateX(-50%); max-width: min(440px, 85vw); padding: 14px 20px; color: #ffe4a1; background: #20291af2; border: 1px solid #b39458; border-radius: 6px; box-shadow: 0 5px 24px #0008; pointer-events: none; font-size: 14px; line-height: 1.6; }
@@ -2835,7 +2893,6 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 @media (pointer: coarse) {
   .story-dialog button, .story-review-select { min-height: 44px; }
   .story-dialog .panel-close { min-width: 44px; }
-  .quest-story-actions button { min-height: 36px; }
 }
 @media (max-width: 520px) {
   .game-panel.story-dialog { padding: 10px; }
@@ -3395,17 +3452,26 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .relic-journal p { margin: 5px 0; line-height: 1.5; }
 .relic-journal progress { width: 100%; height: 8px; accent-color: #dcc077; }
 
-/* 手机日志只缩小自身，不改变聊天栏预留的宽度。正文保留 11px，操作行至少 24px。 */
+/* 标题和各栏正文仍用日志字号。只压缩操作按钮，给长悬赏和物资操作保留换行。 */
+@media (pointer: coarse) {
+  .quest-tracker { --quest-button-height: 26px; --quest-button-size: 11px; }
+  .quest-tracker button:not(.quest-toggle) {
+    min-width: 24px; max-width: 100%; min-height: var(--quest-button-height);
+    font-size: var(--quest-button-size); line-height: 1.1; padding: 0 2px;
+    text-wrap: balance;
+  }
+  .quest-toggle > span { font-size: var(--quest-button-size); }
+  .quest-tracker .quest-story-actions { gap: 2px; margin: 2px 0; }
+  .quest-content > .quest-story-actions { flex-wrap: nowrap; }
+}
 @media (pointer: coarse) and (max-width: 690px), (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-  .quest-tracker { --quest-width: 124px; --quest-max-height: 216px; padding: 2px 4px; }
-  .quest-tracker :is(button, summary) { min-height: 24px; }
+  .quest-tracker {
+    --quest-width: 124px; --quest-max-height: 216px; padding: 2px 4px;
+    --quest-button-height: 24px; --quest-button-size: 10px;
+  }
+  .quest-tracker :is(.quest-toggle, summary) { min-height: 24px; }
   .quest-tracker summary { padding-block: 5px; line-height: 1.35; }
   .quest-tracker :is(.quest-story, .quest-active, .quest-offers, details) { margin-block: 2px 0; }
-  .quest-tracker .quest-story-actions { gap: 2px 3px; margin: 2px 0; }
-  .quest-tracker :is(.quest-story-actions, .quest-row) button { padding: 1px 3px; }
-  /* 主线最多三个按钮，文字可分两行。物资操作数量更多，仍按需换行。 */
-  .quest-content > .quest-story-actions { flex-wrap: nowrap; }
-  .quest-content > .quest-story-actions button { min-width: 24px; padding-block: 0; line-height: 1.2; text-wrap: balance; }
   .quest-tracker .relic-journal { padding-top: 2px; }
   .quest-tracker .quest-row { grid-template-columns: minmax(0, 1fr) auto; }
   .quest-tracker .quest-row button { min-width: 30px; justify-self: end; }
@@ -4276,10 +4342,6 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 /* 留出挥镐、挥斧和点火的位置。只收起路牌文字，其他交互标签与点选照常工作。 */
 #app:has(+ #hud > .world-interaction.harvest:not([hidden])) .signpost-label { visibility: hidden; }
 .landmark-sign.forest-sign { color:#d8f3b5; background:#1b321fe6; border-color:#90a665; }
-.world-interaction button:not([hidden]) { white-space:nowrap; }
-@media (pointer: coarse) {
-  .world-interaction button { padding-inline:7px; margin-inline:2px; }
-}
 .landmark-sign.rich-vein { color:#ffce62 }
 .landmark-sign.silver-vein { color: #e3bcff; }
 .landmark-sign.core-vein { color: #ffdf82; background: #402453e8; border-color: #d3a950; }
