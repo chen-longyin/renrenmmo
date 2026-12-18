@@ -95,10 +95,9 @@ export class PartyPanel {
         ev.preventDefault(); this.hide(); this.toggleButton.focus({ preventScroll: true });
       }
     });
-    for (const type of ['pointerdown', 'click', 'dblclick', 'wheel']) {
+    for (const type of ['pointerdown', 'click', 'dblclick', 'wheel', 'contextmenu']) {
       this.element.addEventListener(type, ev => ev.stopPropagation());
     }
-    this.element.addEventListener('contextmenu', ev => { ev.preventDefault(); ev.stopPropagation(); });
     this.element.addEventListener('pointerdown', ev => {
       // 在点击完成前保留软键盘，防止招募表单按钮随键盘收起而移出手指位置。
       if (ev.target instanceof Element && ev.target.closest('button') &&

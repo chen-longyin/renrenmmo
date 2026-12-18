@@ -388,10 +388,6 @@ export class Hud {
     this.setSoundOn(true);
     this.worldMap.element.id = 'world-map';
     this.worldMap.onClose = () => this.closeMap();
-    // 全图打开后，纸面、控件和四周遮罩的右键都落在 HUD 上。
-    el.addEventListener('contextmenu', event => {
-      if (this.worldMap.open) event.preventDefault();
-    });
     this.minimap.element.setAttribute('aria-keyshortcuts', 'M');
     this.minimap.element.setAttribute('aria-controls', 'world-map');
     this.minimap.element.addEventListener('click', event => {
@@ -518,13 +514,21 @@ export class Hud {
     this.menu.setCamera(camera);
   }
 
+  // 独立弹窗和快捷菜单挂在 body 下。只取消浏览器默认行为，保留各控件的右键处理和输入框的复制粘贴。
+  private readonly onContextMenu = (event: MouseEvent): void => {
+    if (event.target instanceof Element && event.target.matches(':read-write')) return;
+    event.preventDefault();
+  };
+
   show(): void {
     this.el.hidden = false;
+    this.el.ownerDocument.addEventListener('contextmenu', this.onContextMenu, true);
     this.chat.setHudVisible(!this.panelOpen);
     this.party.setVisible(!this.panelOpen);
   }
 
   hide(): void {
+    this.el.ownerDocument.removeEventListener('contextmenu', this.onContextMenu, true);
     // 下一次登录的等级可能先于本人入场到达，不能用来校验本次的绑定。
     this.mouseSkills.clearCharacter();
     this.classId = 'adventurer';
