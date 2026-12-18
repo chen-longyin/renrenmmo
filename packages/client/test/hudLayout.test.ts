@@ -21,6 +21,54 @@ describe.skipIf(!chromiumPath)('快捷栏与聊天布局', () => {
     return view;
   }
 
+  it.each([[1024,600,false],[1280,640,false],[1280,720,false],[390,844,true],[844,390,true],[768,540,true]] as const)(
+    '营火操作条让日志缩短或收起，关闭后恢复，%i×%i', async (width, height, mobile) => {
+      const { page, handle } = await open(mobile);
+      try {
+        await page.setViewportSize({ width, height });
+        await handle.evaluate((hud: Hud) => {
+          const map = Reflect.get(hud, 'minimap') as import('../src/minimap').Minimap;
+          map.update(1, 0, 0, 0, 52 * 60000);
+          hud.quest.hidden = false;
+          hud.quest.innerHTML = '<button class="quest-toggle">冒险日志</button>' + '<div>北二桥物资争夺</div>'.repeat(20);
+          hud.interactionPrompt.className = 'world-interaction harvest';
+          hud.interactionPrompt.innerHTML = '<h2>野外营火</h2><p>原木 ×1 可劈成木柴 ×2，点火持续 10 分钟。 持有原木 2，木柴 1。</p>' +
+            '<progress hidden></progress><button>点火（木柴 ×1）</button><button>劈柴（4 秒）</button><button>取消</button>';
+        });
+        for (const hudScale of [85, 100, 115] as const) {
+          const result = await handle.evaluate(async (hud: Hud, settings: GameSettings) => {
+            const log = hud.quest, prompt = hud.interactionPrompt;
+            const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); };
+            const visible = () => getComputedStyle(log).visibility === 'visible';
+            const clear = () => {
+              const a = log.getBoundingClientRect(), b = prompt.getBoundingClientRect();
+              return !visible() || (a.height >= 48 && b.top - a.bottom >= 7.95);
+            };
+            hud.setSettings(settings);
+            await frames();
+            const errors: string[] = [];
+            const recordError = (event: ErrorEvent) => errors.push(event.message);
+            window.addEventListener('error', recordError);
+            const height = log.getBoundingClientRect().height;
+            const progress = prompt.querySelector('progress')!;
+            progress.hidden = true;
+            prompt.hidden = false;
+            await new Promise(requestAnimationFrame);
+            const open = clear(), kept = visible();
+            progress.hidden = false;
+            await new Promise(requestAnimationFrame);
+            const working = clear();
+            prompt.hidden = true;
+            await new Promise(requestAnimationFrame);
+            window.removeEventListener('error', recordError);
+            return { errors, open, working, kept, restored: visible() && height === log.getBoundingClientRect().height };
+          }, { ...DEFAULT_SETTINGS, hudScale });
+          expect(result, width + '×' + height + ' ' + hudScale + '%').toMatchObject({ errors: [], open: true, working: true, restored: true });
+          if (!mobile || height > width) expect(result.kept).toBe(true);
+        }
+      } finally { await page.close(); }
+    }, 20_000);
+
   it.each([[1366,768,false],[390,844,true],[844,390,true]] as const)(
     '缩放时日志不能盖住时段牌，%i×%i 的牌面与下沿都能点中', async (width,height,mobile) => {
       const { page, handle } = await open(mobile);

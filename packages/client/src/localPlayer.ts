@@ -1,6 +1,9 @@
 import {
+  CLIENT_INTERACTION_RANGE,
   CLIENT_MOVE_DISTANCE,
+  CLIENT_WORK_STANCE_RANGE,
   CORRECTION_THRESHOLD,
+  INTERACTION_RANGE,
   isValidMoveTarget,
   isWalkable,
   keyboardDistance,
@@ -10,6 +13,8 @@ import {
   setPath,
   sampleCombatMotion,
   stepMover,
+  TICK_MS,
+  WORK_STANCE_RANGE,
 } from '@mmo/shared';
 import type { CombatMotion, GameMap, Mover, Point } from '@mmo/shared';
 import { LocalMotionDisplay } from './localMotionDisplay';
@@ -92,6 +97,7 @@ export class LocalPlayer implements Mover {
         this.motion || !isWalkable(this.map, x, z)) return;
     this.pendingStop = undefined;
     this.confirmedThrough = time;
+    this.serverSampleAt = -Infinity;
     this.reconcile(x, z, false, true);
   }
 
@@ -104,6 +110,7 @@ export class LocalPlayer implements Mover {
 
   setCombatMotion(motion: CombatMotion, now = performance.now()): void {
     this.display.accept(motion, now);
+    this.serverSampleAt = -Infinity;
     this.keyboardAt = undefined;
     this.pendingStop = undefined;
     this.jumpRunPath = null;
@@ -122,6 +129,25 @@ export class LocalPlayer implements Mover {
   private serverX = 0;
   private serverZ = 0;
   private serverMoving = false;
+  private serverSampleAt = -Infinity;
+  private stanceAfter = -Infinity;
+
+  /** 两端都已站在操作点才可省略寻路，开工还要等本次意图之后的本人快照。 */
+  atWorkStance(at: Point, since = -Infinity): boolean {
+    return this.standingAt(at, since, CLIENT_WORK_STANCE_RANGE, WORK_STANCE_RANGE);
+  }
+
+  /** 点火、休息和开箱也要等本人站定，但允许在普通交互范围内操作。 */
+  atInteractionStance(at: Point, since: number): boolean {
+    return this.standingAt(at, since, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE);
+  }
+
+  private standingAt(at: Point, since: number, localRange: number, serverRange: number): boolean {
+    return !this.hasMovement && !this.motion && !this.pendingStop && !this.display.awaitingMotion &&
+      !this.serverMoving && this.serverSampleAt >= Math.max(since, this.stanceAfter) &&
+      Math.hypot(this.x - at.x, this.z - at.z) <= localRange &&
+      Math.hypot(this.serverX - at.x, this.serverZ - at.z) <= serverRange;
+  }
 
   constructor(private readonly map: GameMap) {
     this.pathfinder = new Pathfinder(map);
@@ -148,6 +174,8 @@ export class LocalPlayer implements Mover {
     this.serverX = x;
     this.serverZ = z;
     this.serverMoving = false;
+    this.serverSampleAt = -Infinity;
+    this.stanceAfter = -Infinity;
     this.path = null;
     this.jumpRunPath = null;
     this.stopRequestedAt = undefined;
@@ -170,6 +198,8 @@ export class LocalPlayer implements Mover {
 
   followMovePath(path: Point[], jumpRun = false, keyboardAt?: number): void {
     setPath(this, path);
+    // moveTo 在下一次服务器步进才处理。一帧就能走完的短路段也不能接受起步时在途的站定快照。
+    if (this.path) this.stanceAfter = performance.now() + TICK_MS;
     this.keyboardAt = keyboardAt;
     this.pendingStop = undefined;
     this.jumpRunPath = jumpRun ? this.path : null;
@@ -196,6 +226,7 @@ export class LocalPlayer implements Mover {
       else return;
     }
     const stopped = this.stopRequestedAt !== undefined && sampleTime >= this.stopRequestedAt && !moving && !this.hasMovement;
+    this.serverSampleAt = Number.isFinite(sampleTime) ? sampleTime : performance.now();
     this.reconcile(x, z, moving, stopped);
   }
 
@@ -238,6 +269,7 @@ export class LocalPlayer implements Mover {
   }
 
   update(dt: number, now: number, jumpGoal?: Point | null, keyboard = false): void {
+    const wasMoving = this.hasMovement;
     if (this.motion) {
       const motion = this.motion;
       if (now < motion.until) {
@@ -265,6 +297,7 @@ export class LocalPlayer implements Mover {
       this.moving = stepMover(this, MOVE_SPEED * this.speedFactor * dt);
     }
     if (!this.path) this.jumpRunPath = null;
+    if (wasMoving && !this.hasMovement) this.stanceAfter = Math.max(this.stanceAfter, now);
     this.recordTrail(now);
     this.display.update(this, now);
   }

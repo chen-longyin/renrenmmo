@@ -66,20 +66,27 @@ export class QuestTrackerLayout {
   private readonly units: HTMLElement;
   private readonly bottom: HTMLElement;
 
-  constructor(private readonly hud: HTMLElement, private readonly tracker: HTMLElement) {
+  constructor(private readonly hud: HTMLElement, private readonly tracker: HTMLElement, private readonly prompt: HTMLElement) {
     this.obstacles = [...hud.querySelectorAll<HTMLElement>(
       '.unit-frame, .minimap, .minimap-period, .boss-status, .duel-status, .hud-dock, .hud-firearm, .chat-panel, .hud-status, .party-panel, .set-status',
     )];
     this.minimap = hud.querySelector<HTMLElement>('.minimap')!;
     this.units = hud.querySelector<HTMLElement>('.hud-units')!;
     this.bottom = hud.querySelector<HTMLElement>('.hud-bottom')!;
-    const sizes = new ResizeObserver(this.schedule);
-    for (const element of [hud, tracker, ...this.obstacles]) sizes.observe(element);
+    const sizes = new ResizeObserver(entries => {
+      // 按钮换行、提示变长和进度条出现都会改变上沿，在这次绘制前就让出空间。
+      if (entries.some(entry => entry.target === prompt)) {
+        cancelAnimationFrame(this.frame);
+        this.update();
+      } else this.schedule();
+    });
+    // 日志宽度取决于视口和 HUD，不能观察并在同一轮回调里改写日志自身的高度。
+    for (const element of [hud, prompt, ...this.obstacles]) sizes.observe(element);
     const attributes = new MutationObserver(this.schedule);
     for (const element of [hud, this.bottom]) {
       attributes.observe(element, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
     }
-    for (const element of [tracker, ...this.obstacles]) {
+    for (const element of [tracker, prompt, ...this.obstacles]) {
       attributes.observe(element, { attributes: true, attributeFilter: ['class', 'hidden'] });
     }
     for (const element of hud.querySelectorAll('.party-panel, .set-status')) {
@@ -122,7 +129,15 @@ export class QuestTrackerLayout {
     }
     const layout = questPlacement(bounds, width, parseFloat(css.getPropertyValue('--quest-max-height')),
       { left: bounds.right - width, top: preferredTop }, occupied);
-    if (!layout) return;
+    // 临时操作条只压缩日志，不把日志挪到角色身上。至少留完整一行，否则等操作结束再恢复。
+    const prompt = this.prompt.getBoundingClientRect();
+    if (layout && prompt.height > 0 && prompt.left < layout.right + GAP && prompt.right > layout.left - GAP &&
+        prompt.bottom > layout.top - GAP) {
+      layout.bottom = Math.min(layout.bottom, prompt.top - GAP);
+    }
+    const hidden = prompt.height > 0 && (!layout || layout.bottom - layout.top < MIN_HEIGHT);
+    this.tracker.style.visibility = hidden ? 'hidden' : '';
+    if (hidden || !layout) return;
     const set = (property: 'left' | 'right' | 'top' | 'maxHeight', value: string): void => {
       if (this.tracker.style[property] !== value) this.tracker.style[property] = value;
     };

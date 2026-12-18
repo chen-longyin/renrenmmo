@@ -402,8 +402,8 @@ export class Game {
       // 前往交互点保留自己的提示，普通地面移动才取消旧选择。
       this.quest?.interrupt();
       this.relics.interrupt();
-      this.requestMove(x,z);
-    }, (sound, object) => {
+      return this.requestMove(x,z);
+    }, this.local, (sound, object) => {
       const atForge = object.kind === 'forge';
       this.playAt(sound, object.x, object.z, atForge || sound === 'chestUnlock', undefined,
         sound==='treeFall' ? .45 : 0);
@@ -693,6 +693,7 @@ export class Game {
             } else this.clearTarget(true);
           }
           if (id === this.selfId) {
+            this.interactions.close();
             this.local.place(this.local.x, this.local.z);
             this.selfView?.place(this.local.x, this.local.z);
             this.world.footprints.clear();
@@ -1286,7 +1287,10 @@ export class Game {
 
   /** 服务器发来的自己的权威状态。 */
   private onSelfState(x: number, z: number, state: EntityState, hp: number, respawnAt?: number, sampleTime?: number): void {
-    if (hp < this.selfHp || state === STATE_DEAD) this.quest?.interrupt();
+    if (hp < this.selfHp || state === STATE_DEAD) {
+      this.quest?.interrupt();
+      this.interactions.cancelApproach();
+    }
     this.selfHp = hp;
     this.selfView?.setHp(hp);
     this.hud.setHp(hp, this.selfMaxHp);
@@ -2088,8 +2092,8 @@ export class Game {
         this.jumpInput = 'pending';
       }
     } else {
+      if (!this.net.send({ t: 'moveTo', x, z })) return false;
       this.local.followMovePath(path);
-      this.net.send({ t: 'moveTo', x, z });
     }
     this.moveGoal = { x, z };
     return true;
@@ -2373,6 +2377,9 @@ export class Game {
       this.moveGoal = null; this.jumpInput = 'none';
     }
     if (!automatic) {
+      // 鼠标普攻和槽位技能选敌不经过场景点选，不能让原采集意图在下一帧清掉新目标。
+      this.interactions.cancelApproach();
+      if (stopMove) this.quest?.interrupt();
       if (this.autoAttack.active) {
         if (!stopMove) this.stopAutomaticMove();
         this.targeting.clear();
@@ -2825,7 +2832,8 @@ export class Game {
     this.quest?.update(this.local.x, this.local.z, now, this.selfDead, dt, this.local.hasMovement || this.jumpInput === 'pending');
     const phase = this.net.dayPhase();
     this.world.setDayPhase(phase);
-    this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail,this.local.moving,this.world.lamps);
+    const moving = this.local.hasMovement || this.local.inCombatMotion || this.local.display.awaitingMotion || this.jumpInput === 'pending';
+    this.interactions.update(this.local.x,this.local.z,this.net.serverNow(),dt,this.selfDead,this.selfFaction,this.quality.lowDetail,moving,this.world.lamps);
 
     this.marker.update(dt);
     this.ring.update(dt);

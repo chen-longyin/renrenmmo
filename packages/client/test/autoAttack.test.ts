@@ -135,7 +135,7 @@ function gameSetup(equipment: Equipment = { mainHand: 'pistol_1' }) {
       startDodgePrediction: vi.fn(), cancelDodgePrediction: vi.fn() },
     selfDead: false, selfRestAt: null, selectedId: 0, targetSeq: 0, spaceAction: 'dodge',
     moveGoal: null, jumpInput: 'none', lastSelfMotionStart: -Infinity,
-    headingToShop: null, headingToWarehouse: null, interactions: { busy: false, panel: { hidden: true }, close: vi.fn(), select: vi.fn(() => false) }, quest: { busy: false, dialog: { open: false }, interrupt: vi.fn(), select: vi.fn(() => false) },
+    headingToShop: null, headingToWarehouse: null, interactions: { busy: false, panel: { hidden: true }, close: vi.fn(), cancelApproach: vi.fn(), select: vi.fn(() => false) }, quest: { busy: false, dialog: { open: false }, interrupt: vi.fn(), select: vi.fn(() => false) },
     drops: new Map(), merchants: [], warehouses: [], remotes: new Map([[7, remote]]), targeting: new Targeting((...args) => pathfinder.lineOfSight(...args)),
     hud, portraits: { queue: { bind: vi.fn() } }, ring: { show: vi.fn(), hide: vi.fn() },
     marker: { show: vi.fn(), hide: vi.fn() }, rig: { yawDegrees: 0 },
@@ -566,6 +566,31 @@ describe('桌面鼠标战斗指令', () => {
     const keyboard = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
     return { ...s, world, player, monster, dispatch, keyboard };
   }
+
+  it('移动消息未发出时不启动本地预测，也不向操作点显示移动标记', () => {
+    const s = gameSetup();
+    Object.assign(s.game, { net: { send: () => false } });
+    expect(s.call('requestMove', self.x + 2, self.z)).toBe(false);
+    expect(s.local.hasMovement).toBe(false);
+    expect(s.game['marker'].show).not.toHaveBeenCalled();
+  });
+
+  it.each(['左键普攻', '右键普攻', '槽位技能'])('前往操作点时%s选敌，停止原路线、撤销等待并保留新目标', action => {
+    const s = meleeSetup(5);
+    if (action === '槽位技能') {
+      Object.assign(s.hud, { mouseAction: () => ({ kind: 'skill', id: 'dodge' }) });
+      Object.assign(s.game, { useSkill: vi.fn() });
+    }
+    s.call('requestMove', self.x + 2, self.z);
+    const interactions = s.game['interactions'];
+    s.messages.length = 0;
+    s.call('onMouseSkill', action === '右键普攻' ? 1 : 0, 20, 30);
+    expect(interactions.cancelApproach).toHaveBeenCalledOnce();
+    expect(s.local.hasMovement).toBe(false);
+    const manual = action === '左键普攻' ? undefined : true;
+    expect(s.messages).toEqual([{ t: 'target', id: s.monster, seq: 2, stopMove: true, manual }]);
+    expect(s.game['targeting'].targetId).toBe(s.monster);
+  });
 
   it.each(['wasd', 'mouse'])('%s 模式左键点远处敌人后松开，不追击，走入射程后自动连续普攻', mode => {
     const s = meleeSetup(5);

@@ -2,6 +2,7 @@ import { loadNatureAssets, type NatureAssets } from './natureAssets';
 import { isleSupplies, splittingBlock, timberTree, woodContact } from './forestScene';
 import { CampEffects } from './campEffects';
 import { chestOpened } from './interactionFeedback';
+import { NAVIGATION_PROBLEMS } from './questNavigation';
 import type { Cue } from './valleyAudio';
 import { EnhancePanel } from './enhancePanel';
 import type { ForgePhase } from './enhancePanel';
@@ -32,6 +33,7 @@ import type {
   WorldObject,
 } from '@mmo/shared';
 import type { Hud } from './hud';
+import type { LocalPlayer } from './localPlayer';
 import type { RuneOffer } from './enhancePanel';
 import type { WorldReflections } from './daylight';
 import { itemIcon } from './ui';
@@ -55,6 +57,14 @@ const ERRORS: Record<InteractionError, string> = {
   materials: '打造材料不足',
   conflict: '宝箱已被领取，请重新进入查看最新状态',
 };
+/** 只限制本地停步后等待权威快照的时长，不截断长距离步行。 */
+const STAND_CONFIRM_TIMEOUT_MS = 3000;
+interface Approach {
+  job: 'interact' | 'split';
+  since: number;
+  stoppedAt?: number;
+}
+type ApproachStage = 'walking' | 'confirming';
 interface Target {
   object: WorldObject;
   pickId: number;
@@ -76,13 +86,12 @@ export class InteractionView {
   readonly burning = new Set<string>();
   readonly sceneryBounds = new Map<THREE.Object3D, THREE.Box3>();
   readonly mineLabels = new Map<number, {labelElement: HTMLElement}>();
-  private standingAt?: {x: number; z: number};
   private readonly forgePanel: EnhancePanel;
   get panel(): HTMLElement { return this.forgePanel.element; }
   get busy(): boolean {
     return this.pending || !!this.whenArrived || !!this.smithPending || this.state !== null || this.attempt !== null || this.forgePanel.open || this.returningFromBag;
   }
-  private readonly prompt = document.createElement('section');
+  private readonly prompt: HTMLElement;
   private readonly title = document.createElement('h2');
   private readonly hint = document.createElement('p');
   private readonly action = document.createElement('button');
@@ -97,6 +106,7 @@ export class InteractionView {
   private readonly batches: THREE.Mesh[] = [];
   private readonly resources: THREE.Object3D[] = [];
   private selected: WorldObject | null = null;
+  private selectedAt = 0;
   private arrived = false;
   private bag: Bag = { gold: 0, slots: [] };
   private state: InteractionState | null = null;
@@ -122,7 +132,7 @@ export class InteractionView {
   private pickaxe: Pickaxe = 'bronze';
   private requestId = 0;
   private smithPending?: number;
-  private whenArrived: 'interact' | 'split' | null = null;
+  private whenArrived: Approach | null = null;
   private onIsle = false;
   private attempt: { requestId: number; index: number; item: ItemId; target: number; object: WorldObject } | null = null;
   private forgePhase: ForgePhase = 'idle';
@@ -138,7 +148,8 @@ export class InteractionView {
     private readonly hud: Hud,
     private readonly reflections: WorldReflections,
     private readonly send: (msg: ClientMsg) => void,
-    private readonly move: (x: number, z: number) => void,
+    private readonly move: (x: number, z: number) => boolean,
+    private readonly local: Pick<LocalPlayer, 'atWorkStance' | 'atInteractionStance'>,
     private readonly cue: (sound: Cue, object: WorldObject) => void = () => {},
     private nature: NatureAssets | null = null,
   ) {
@@ -167,8 +178,7 @@ export class InteractionView {
     this.notice.hidden = true;
     this.notice.setAttribute('role', 'status');
     this.notice.setAttribute('aria-live', 'polite');
-    this.prompt.className = 'world-interaction';
-    this.prompt.hidden = true;
+    this.prompt = hud.interactionPrompt;
     this.action.type = this.cancel.type = this.retry.type = 'button';
     this.action.onclick = () => this.activate();
     this.split.type = this.ignite.type = 'button';
@@ -187,8 +197,8 @@ export class InteractionView {
     this.retry.onclick = () => void this.load();
     this.progress.max = 1;
     this.progress.hidden = true;
-    this.prompt.append(this.title, this.hint, this.progress, this.action, this.ignite, this.split, this.cancel, this.retry);
-    document.getElementById('hud')!.append(this.prompt, this.panel, this.notice, this.bulletin);
+    this.prompt.replaceChildren(this.title, this.hint, this.progress, this.action, this.ignite, this.split, this.cancel, this.retry);
+    document.getElementById('hud')!.append(this.panel, this.notice, this.bulletin);
     for (const [i, object] of (map.sites?.objects ?? []).entries()) {
       const root = new THREE.Group();
       root.position.set(object.x, 0, object.z);
@@ -546,22 +556,33 @@ export class InteractionView {
   select(id: number, move = true): boolean {
     const target = this.targets.find((t) => t.pickId === id);
     if (!target) return false;
+    const gather = !!target.object.mine || target.object.kind === 'timber';
+    const harvest = gather || target.object.kind === 'hearth';
+    if (move && harvest && this.selected === target.object &&
+        (this.whenArrived || this.pending || this.state?.objectId === target.object.id)) return true;
     this.close();
     this.selected = target.object;
+    this.selectedAt = performance.now();
     this.forgeEligible = false;
     this.prompt.hidden = false;
     this.title.textContent = target.object.name;
     this.hint.textContent = '';
     this.lastUi = 0;
     this.action.hidden = this.ignite.hidden = this.split.hidden = this.progress.hidden = true;
-    const gather=!!target.object.mine || target.object.kind==='timber';
-    this.prompt.className = gather || target.object.kind === 'hearth' ? 'world-interaction harvest' : 'world-interaction';
-    this.whenArrived = move && gather ? 'interact' : null;
-    const at = target.object.at;
-    // 已站在落脚格时不再发送原地移动，避免同一模拟步内的采集被未结算移动挡住。
-    if (move && !((gather || target.object.kind==='hearth') && this.standingAt &&
-        Math.hypot(at.x - this.standingAt.x, at.z - this.standingAt.z) <= CLIENT_WORK_STANCE_RANGE)) this.move(at.x, at.z);
+    this.prompt.className = harvest ? 'world-interaction harvest' : 'world-interaction';
+    if (move) this.approach(target.object, gather ? 'interact' : undefined);
     return true;
+  }
+  private approach(object: WorldObject, job?: Approach['job']): void {
+    const { at } = object;
+    this.lastUi = 0;
+    if (job) this.whenArrived = { job, since: performance.now() };
+    // 已到位时不再排一次原地寻路。仅本地到位时，重新选择仍能校正落点。
+    if ((job || object.kind === 'hearth') && this.local.atWorkStance(at)) return;
+    if (!this.move(at.x, at.z)) {
+      this.close();
+      this.notify(NAVIGATION_PROBLEMS.rejected);
+    }
   }
   private activate(job?:CampAction): void {
     if (!this.selected || (job && this.selected.kind!=='hearth')) return;
@@ -569,17 +590,54 @@ export class InteractionView {
       if (this.forgeEligible) this.showForge();
       return;
     }
-    if (this.pending || this.state) return;
-    const {at,mine,kind} = this.selected;
-    if ((mine || kind==='timber' || job==='split') && (!this.standingAt || Math.hypot(at.x-this.standingAt.x,at.z-this.standingAt.z)>CLIENT_WORK_STANCE_RANGE)) {
-      this.whenArrived = job==='split' ? 'split' : 'interact';
-      this.move(at.x,at.z);
+    if (this.pending || this.state || this.whenArrived) return;
+    if (this.selected.mine || this.selected.kind === 'timber' || job === 'split') {
+      this.approach(this.selected, job === 'split' ? 'split' : 'interact');
       return;
     }
+    // 绘制按钮后、点击前也可能收到新快照。手动操作不排队，避免稍后自动扣料。
+    const button = job === 'light' ? this.ignite : this.action;
+    if (button.hidden || button.disabled || !this.local.atInteractionStance(this.selected.at, this.selectedAt)) return;
+    this.submit(this.selected, job);
+  }
+  private submit(object: WorldObject, job?: CampAction): void {
+    this.lastUi = 0;
     this.pending = true;
     this.pendingAt = performance.now();
-    if (job) this.send({t:'campAction',id:this.selected.id,action:job,requestId:++this.requestId});
-    else this.send({ t: 'interact', id: this.selected.id });
+    if (job) this.send({t:'campAction',id:object.id,action:job,requestId:++this.requestId});
+    else this.send({ t: 'interact', id: object.id });
+  }
+  private advanceApproach(object: WorldObject, distance: number, moving: boolean, frame: number): void {
+    const order = this.whenArrived;
+    if (!order) return;
+    if (moving) {
+      order.stoppedAt = undefined;
+      return;
+    }
+    if (distance > CLIENT_WORK_STANCE_RANGE) {
+      this.close();
+      this.notify(NAVIGATION_PROBLEMS.interrupted);
+      return;
+    }
+    order.stoppedAt ??= frame;
+    if (frame - order.stoppedAt >= STAND_CONFIRM_TIMEOUT_MS) {
+      this.close();
+      this.notify(NAVIGATION_PROBLEMS.interrupted);
+      return;
+    }
+    if (!this.local.atWorkStance(object.at, order.since)) return;
+    this.whenArrived = null;
+    if (this.pending || this.state) return;
+    // 途中可能有人抢先开采。劈柴使用木墩，营火燃烧与否不影响操作。
+    const node = this.states.get(object.id);
+    if (order.job === 'split') this.submit(object, 'split');
+    else if ((!node || node.phase === 'ready') && (!object.mine || !MINES[object.mine].steel || this.pickaxe === 'steel')) {
+      this.submit(object);
+    }
+  }
+  /** 选敌或受击时，普通操作条和待发采集都要让路。已提交的请求、读条和结算仍等服务器通知。 */
+  cancelApproach(): void {
+    if (this.whenArrived || (this.selected && (!this.arrived || !this.busy))) this.close();
   }
   close(): void {
     this.forgePanel.hide();
@@ -748,6 +806,7 @@ export class InteractionView {
     this.forgePanel.progression(level);
   }
   receive(state: InteractionState | null): void {
+    if (state && state.objectId === this.selected?.id) this.lastUi = 0;
     if (state?.phase === 'opening' && this.state?.phase !== 'opening') {
       const object = this.targets.find((t) => t.object.id === state.objectId)?.object;
       if (object) this.cue('chestUnlock', object);
@@ -846,7 +905,6 @@ export class InteractionView {
     const island = this.map?.expansion?.riverSpans && riverBank(this.map, x, z) === 'island';
     if (island && !this.onIsle) this.notify('铁心洲 · 阵营争夺区域');
     this.onIsle = !!island;
-    this.standingAt = dead || moving ? undefined : { x, z };
     const frame = performance.now();
     this.reduced = reduced;
     this.fragments.update(frame,reduced);
@@ -902,6 +960,8 @@ export class InteractionView {
       return;
     }
     if (near) this.arrived = true;
+    this.advanceApproach(o, distance, moving, frame);
+    if (!this.selected) return;
     this.forgeEligible = near && o.kind === 'forge' && faction === o.faction;
     this.syncForge();
     if (!this.forgeEligible && o.kind === 'forge') {
@@ -915,20 +975,15 @@ export class InteractionView {
     this.prompt.hidden = this.forgePanel.open || (this.returningFromBag && this.hud.panelOpen);
     const chest = this.states.get(o.id),
       working = this.state?.objectId === o.id;
-    if (this.whenArrived && distance<=CLIENT_WORK_STANCE_RANGE && !moving) {
-      const job=this.whenArrived;
-      this.whenArrived=null;
-      if (job==='split') this.activate(job);
-      else if ((!chest || chest.phase==='ready') && (!o.mine || !MINES[o.mine].steel || this.pickaxe==='steel')) this.activate();
-    }
+    const stage = this.approachStage(o, near, moving);
     this.action.hidden=false;
     this.split.hidden=this.ignite.hidden=true;
     if (o.kind==='timber' || o.kind==='hearth') {
-      this.forestPrompt(o,chest,working,near,!moving,now);
+      this.forestPrompt(o, chest, working, stage, moving, now);
       return;
     }
     this.action.disabled =
-      !near ||
+      stage !== null ||
       (o.kind === 'forge' ? faction !== o.faction :
         this.pending || !!this.state || (!!o.mine && (moving || (!!chest && chest.phase !== 'ready') || (MINES[o.mine].steel && this.pickaxe !== 'steel'))) || (o.kind === 'chest' && (!chest || chest.phase !== 'ready')));
     this.action.textContent =
@@ -936,8 +991,8 @@ export class InteractionView {
     this.progress.hidden = !working || (this.state?.phase !== 'opening' && this.state?.phase !== 'mining');
     if (!this.progress.hidden) this.progress.value = 1 - Math.max(0, this.state!.until - now) / (o.mine ? MINING_MS : 3000);
     if (performance.now() < this.lastUi) return;
-    this.hint.textContent = !near
-      ? `正在前往操作点 · ${Math.ceil(distance)} 米`
+    this.hint.textContent = stage
+      ? this.approachHint(stage, distance)
       : working
         ? this.state!.phase === 'settling'
           ? '正在结算…'
@@ -961,9 +1016,21 @@ export class InteractionView {
                 ? '其他玩家正在开启或结算'
                 : `${CHESTS[o.chest!].key ? '消耗 ' + ITEMS[CHESTS[o.chest!].key!].name + ' ×1' : '免费开启'}；奖励落地保护 30 秒，120 秒消失。满包请及时整理。`;
   }
-  private forestPrompt(o:WorldObject,node:ChestState|undefined,working:boolean,near:boolean,still:boolean,now:number) {
+  private approachStage(object: WorldObject, near: boolean, moving: boolean): ApproachStage | null {
+    if (this.whenArrived) return this.whenArrived.stoppedAt === undefined ? 'walking' : 'confirming';
+    if (!near) return 'walking';
+    if (this.pending || this.state?.objectId === object.id) return null;
+    if (object.kind !== 'hearth' && object.kind !== 'campfire' && object.kind !== 'chest') return null;
+    if (moving) return 'walking';
+    return this.local.atInteractionStance(object.at, this.selectedAt) ? null : 'confirming';
+  }
+  private approachHint(stage: ApproachStage, distance?: number): string {
+    if (stage === 'confirming') return '正在确认站位…';
+    return distance === undefined ? '正在前往操作点…' : `正在前往操作点 · ${Math.ceil(distance)} 米`;
+  }
+  private forestPrompt(o: WorldObject, node: ChestState | undefined, working: boolean, stage: ApproachStage | null, moving: boolean, now: number) {
     const active=node?.phase==='cooldown' && node.until>now;
-    const busy=!near || !still || this.pending || !!this.state || !!this.whenArrived;
+    const busy=stage !== null || moving || this.pending || !!this.state;
     let text:string;
     if (o.kind==='hearth') {
       const {wood_log=0,firewood=0}=bagTotals(this.bag);
@@ -986,7 +1053,7 @@ export class InteractionView {
     this.progress.hidden=!working || (this.state?.phase!=='chopping' && this.state?.phase!=='splitting');
     if (!this.progress.hidden) this.progress.value=1-Math.max(0,this.state!.until-now)/MINING_MS;
     if (performance.now()<this.lastUi) return;
-    if (!near || this.whenArrived) text='正在前往操作点…';
+    if (stage) text=this.approachHint(stage);
     if (working) {
       switch (this.state!.phase) {
         case 'resting': text='正在休息，火焰熄灭、移动或受伤即结束'; break;
@@ -1030,7 +1097,7 @@ export class InteractionView {
     for (const timer of this.bulletinTimers) window.clearTimeout(timer);
     this.bulletin.remove();
     this.notice.remove();
-    this.prompt.remove();
+    this.prompt.replaceChildren();
     this.panel.remove();
     for (const t of this.targets) {
       t.tree?.dispose();

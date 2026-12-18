@@ -157,6 +157,7 @@ export class Hud {
   onPartySync: (() => void) | null = null;
   partyAvailability: ((id: number) => string | null | undefined) | null = null;
   readonly quest = document.createElement('section');
+  readonly interactionPrompt = document.createElement('section');
   onUsePotion: ((item?: ItemId, index?: number) => void) | null = null;
   onSkill: ((skill: SkillId) => void) | null = null;
   onMouseAttack: ((slot: MouseSlot) => void) | null = null;
@@ -472,9 +473,13 @@ export class Hud {
     // 在打开窗口前释放入口焦点，防止 dialog 关闭时将它恢复到动作栏。
     for (const type of ['click', 'contextmenu']) dock.addEventListener(type, releaseDockFocus, true);
     bottom.append(this.chat.element, status, dock);
-    el.replaceChildren(frames, this.party.element, this.boss, this.duel.element, this.setStatus.element, this.minimap.element, this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor);
+    // 操作条与日志共用 HUD 的生命周期，重进世界时只替换条内的控件。
+    this.interactionPrompt.className = 'world-interaction';
+    this.interactionPrompt.hidden = true;
+    el.replaceChildren(frames, this.party.element, this.boss, this.duel.element, this.setStatus.element, this.minimap.element,
+      this.quest, panelLayer, bottom, this.actionBar.editor, this.mouseSkills.editor, this.interactionPrompt);
     new PartyLayout(el, this.party.element);
-    new QuestTrackerLayout(el, this.quest);
+    new QuestTrackerLayout(el, this.quest, this.interactionPrompt);
     this.setPlayer('冒险者', 'male');
     this.setHp(0, PLAYER_MAX_HP);
     this.setInventory({ gold: 0, slots: [] }, {});

@@ -290,9 +290,9 @@ describe('真实消息与攻击接触时机', () => {
     s.fx.track(2, remoteView, [], 0);
     const remotes = new Map([[2, { kind: 'player', view: remoteView }]]);
     const spawn = vi.fn(), game = Object.create(Game.prototype) as Game;
-    const clear = vi.fn();
+    const clear = vi.fn(), closeInteractions = vi.fn();
     Object.assign(game, {
-      world: { footprints: { clear } },
+      world: { footprints: { clear } }, interactions: { close: closeInteractions },
       selfId: 1, selfView, selectedId: 0, mageEffects: { remove: vi.fn() }, castVersions: new Map(), hud: { setCast: vi.fn() }, remotes, drops: new Map(), skillEffects: s.fx, sparks,
       net: { serverNow: () => now }, floating: { spawn }, playAt: vi.fn(),
       local: { x: 0, z: 0, place: vi.fn() }, autoAttack: { reset: vi.fn() }, clearTarget: vi.fn(), telegraphs: { remove: vi.fn() },
@@ -304,6 +304,7 @@ describe('真实消息与攻击接触时机', () => {
     game.handleMessage({ t: 'leave', ids: [leavingId] });
     expect(selfView.place).toHaveBeenCalledTimes(leavingId === 1 ? 1 : 0);
     expect(clear).toHaveBeenCalledTimes(leavingId === 1 ? 1 : 0);
+    expect(closeInteractions).toHaveBeenCalledTimes(leavingId === 1 ? 1 : 0);
     // 本人复活会复用仍在场景内的模型；远端重新进入则创建新模型。
     now = 200;
     const returning = leavingId === 1 ? selfView : combatView(actor(s.scene));

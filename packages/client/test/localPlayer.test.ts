@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLIENT_MOVE_DISTANCE, emptyMap, isWalkable, MOVE_SPEED, MOVE_STOP_TIMEOUT_MS, Pathfinder } from '@mmo/shared';
+import {
+  CLIENT_INTERACTION_RANGE, CLIENT_MOVE_DISTANCE, emptyMap, INTERACTION_RANGE, isWalkable,
+  MOVE_SPEED, MOVE_STOP_TIMEOUT_MS, Pathfinder, TICK_MS,
+} from '@mmo/shared';
 import { LocalPlayer } from '../src/localPlayer';
 
 const FRAME = 1 / 60;
@@ -40,6 +43,65 @@ describe('键盘停步确认', () => {
     expect(local.display.x).toBeCloseTo(end - .01, 8);
     expect(local.corrections).toBe(0);
     expect(local.moving).toBe(false);
+  });
+
+  it('停步回执、技能落地和重进场景都不能复用旧快照确认采集', () => {
+    const { local } = tap();
+    const at = { x: local.x, z: local.z };
+    local.onServerState(at.x, at.z, false, 120, 250);
+    expect(local.atWorkStance(at, 90)).toBe(false);
+    local.confirmStop(2, 300, at.x, at.z);
+    local.onServerState(at.x, at.z, false, 140, 300);
+    expect(local.atWorkStance(at, 90)).toBe(false);
+    local.onServerState(at.x, at.z, false, 150, 310);
+    expect(local.atWorkStance(at, 90)).toBe(true);
+    const to = { x: at.x + 1, z: at.z };
+    local.setCombatMotion({ skill:'jump', start:160, until:960, from:at, to }, 160);
+    local.update(FRAME, 980);
+    expect(local.atWorkStance(to, 90)).toBe(false);
+    local.onServerState(to.x, to.z, false, 950, 1110);
+    expect(local.atWorkStance(to, 90)).toBe(false);
+    local.onServerState(to.x, to.z, false, 1000, 1160);
+    expect(local.atWorkStance(to, 90)).toBe(true);
+    local.place(to.x, to.z);
+    expect(local.atWorkStance(to, 90)).toBe(false);
+  });
+
+  it('普通交互区分客户端和服务器距离，也要等本次选择后的站定快照', () => {
+    const local = new LocalPlayer(emptyMap());
+    const at = { x: 80, z: 80 };
+    local.place(at.x + CLIENT_INTERACTION_RANGE, at.z);
+    local.onServerState(at.x + CLIENT_INTERACTION_RANGE, at.z, false, 90);
+    expect(local.atInteractionStance(at, 100)).toBe(false);
+    local.onServerState(at.x + INTERACTION_RANGE + .01, at.z, false, 110);
+    expect(local.hasMovement).toBe(false);
+    expect(local.atInteractionStance(at, 100)).toBe(false);
+    local.onServerState(at.x + INTERACTION_RANGE, at.z, false, 120);
+    expect(local.atInteractionStance(at, 100)).toBe(true);
+    expect(local.atWorkStance(at, 100)).toBe(false);
+    local.stopMovement(130, 1);
+    expect(local.atInteractionStance(at, 100)).toBe(false);
+    local.confirmStop(1, 140, local.x, local.z);
+    expect(local.atInteractionStance(at, 100)).toBe(false);
+    local.place(at.x + CLIENT_INTERACTION_RANGE + .01, at.z);
+    local.onServerState(local.x, local.z, false, 150);
+    expect(local.atInteractionStance(at, 100)).toBe(false);
+  });
+
+  it('一帧走完的短路径也要跨过服务器处理移动的节拍，起点的站定快照不能放行', () => {
+    const start = 1000, at = { x: 80, z: 80 };
+    vi.spyOn(performance, 'now').mockReturnValue(start);
+    const local = new LocalPlayer(emptyMap());
+    local.place(80.09, 80);
+    expect(local.requestMove(at.x, at.z)).toBe(true);
+    local.update(FRAME, start + FRAME * 1000);
+    expect(local.hasMovement).toBe(false);
+    local.onServerState(80.09, 80, false, start + TICK_MS - 1);
+    expect(local.atInteractionStance(at, start)).toBe(false);
+    expect(local.atWorkStance(at, start)).toBe(false);
+    local.onServerState(at.x, at.z, false, start + TICK_MS);
+    expect(local.atInteractionStance(at, start)).toBe(true);
+    expect(local.atWorkStance(at, start)).toBe(true);
   });
 
   it('确认超时转回快照校正，超时回执不能中途覆盖终点', () => {

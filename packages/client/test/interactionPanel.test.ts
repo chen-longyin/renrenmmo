@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { CLIENT_INTERACTION_RANGE, INTERACTION_RANGE } from '@mmo/shared';
+import { CLIENT_INTERACTION_RANGE, emptyMap, INTERACTION_RANGE, readBag } from '@mmo/shared';
 import type { ChestKind, WorldObject } from '@mmo/shared';
 import { Game } from '../src/game';
+import { LocalPlayer } from '../src/localPlayer';
 import { StrikeSounds } from '../src/interactionFeedback';
 import { InteractionView } from '../src/interactionView';
 
@@ -15,20 +16,26 @@ function setup(kind: WorldObject['kind'] = 'chest', chest: ChestKind = 'supply')
   const other: WorldObject = { ...object, id: 'object_b', x: 31, at: { x: 30, z: 20 } };
   const panel = { open: false, hide: vi.fn(() => { panel.open = false; }), activity: vi.fn(), feedback: vi.fn(), runes: vi.fn() };
   const prompt = { hidden: true }, action = { disabled: false }, progress = { hidden: true };
-  const send = vi.fn(), move = vi.fn(), cue = vi.fn();
+  const send = vi.fn(), move = vi.fn((_x: number, _z: number) => true), cue = vi.fn();
+  const local = new LocalPlayer(emptyMap());
   const hud = { setExternalPanel: vi.fn(), clearForgeReturn: vi.fn(), panelOpen: false };
   const view: InteractionView = Object.create(InteractionView.prototype);
   Object.assign(view, {
     selected: null, arrived: false, pending: false, state: null, attempt: null, forgePhase: 'idle',
-    forgePanel: panel, forgeEligible: false, returningFromBag: false, hud, prompt, action, progress, split:{},ignite:{},burning:new Set(),bag:{gold:0,slots:[]},
+    forgePanel: panel, forgeEligible: false, returningFromBag: false, hud, prompt, action, progress, local, split:{},ignite:{},burning:new Set(),bag:{gold:0,slots:[]},
     title: {}, hint: {}, lastUi: 0, notice: {}, noticeUntil: 0,
     fragments:{ update: vi.fn() }, effects: { update: vi.fn() }, decorations: [], batches: [], send, move, cue, notify: vi.fn(),
     states: new Map([object, other].map(o => [o.id, { id: o.id, phase: 'ready', generation: 0, until: 0 }])),
-    targets: [object, other].map((o, i) => ({ object: o, pickId: -100 - i, root: { visible: true }, marker: { element: {} } })),
+    requestId: 0,
+    targets: [object, other].map((o, i) => ({ object: o, pickId: -100 - i, root: { visible: true }, marker: { element: {style:{}} } })),
   });
-  const update = (distance = 0, dead = false) => view.update(object.at.x + distance, object.at.z, 1000, .016, dead, 'stonewatch', false);
-  const activate = () => Reflect.apply(Reflect.get(view, 'activate'), view, []);
-  return { view, prompt, action, progress, panel, hud, send, move, cue, object, update, activate };
+  const update = (distance = 0, dead = false, moving = false) => {
+    local.place(object.at.x + distance, object.at.z);
+    local.onServerState(local.x, local.z, moving);
+    view.update(local.x, local.z, 1000, .016, dead, 'stonewatch', false, moving);
+  };
+  const activate = (job?: 'split' | 'light') => view['activate'](job);
+  return { view, prompt, action, progress, panel, hud, send, move, local, cue, object, update, activate };
 }
 
 describe('场景操作对话框的生命周期', () => {
@@ -185,6 +192,142 @@ describe('场景操作对话框的生命周期', () => {
   });
 });
 
+describe('点火、休息和开箱只在服务器确认站定后开放', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['hearth', '点火'], ['hearth', '休息'], ['campfire', '休息'], ['chest', '开启'],
+  ] as const)('%s %s 不用旧快照、移动快照或预测停步放行，确认后仍须手动点击', (kind, action) => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const s = setup(kind), { local, view, object } = s;
+    const ignite = action === '点火';
+    const button = ignite ? view['ignite'] : s.action;
+    const click = () => s.activate(ignite ? 'light' : undefined);
+    if (kind === 'hearth') {
+      Object.assign(view, { bag: readBag({ firewood: 2 }) });
+      if (!ignite) view['states'].set(object.id, { id: object.id, phase: 'cooldown', generation: 1, until: 600_000 });
+    }
+    const { x, z } = object.at;
+    local.place(x + 1.4, z);
+    local.onServerState(local.x, z, false, 990);
+    s.move.mockImplementation((tx, tz) => local.requestMove(tx, tz));
+    const frame = () => view.update(local.x, local.z, 1000, .016, false, 'stonewatch', false, local.hasMovement);
+    view.select(-100);
+    frame();
+    expect(button.disabled).toBe(true);
+    click();
+    clock.mockReturnValue(1250);
+    local.update(.25, 1250);
+    expect(local.hasMovement).toBe(false);
+    frame();
+    expect(button.disabled).toBe(true);
+    local.onServerState(x + .02, z, true, 1240);
+    frame();
+    expect(button.disabled).toBe(true);
+    expect(view['hint'].textContent).toBe('正在确认站位…');
+    click();
+    local.onServerState(x, z, false, 1300);
+    frame(); frame();
+    expect(button.disabled).toBe(false);
+    expect(s.send).not.toHaveBeenCalled();
+    // 按钮绘制和点击之间可能又收到移动快照。
+    local.onServerState(x, z, true, 1400);
+    click();
+    expect(s.send).not.toHaveBeenCalled();
+    local.onServerState(x, z, false, 1500);
+    frame();
+    click(); click();
+    expect(s.send).toHaveBeenCalledExactlyOnceWith(ignite
+      ? { t: 'campAction', action: 'light', id: object.id, requestId: 1 }
+      : { t: 'interact', id: object.id });
+    view.error('busy');
+    frame(); frame();
+    expect(s.send).toHaveBeenCalledOnce();
+  });
+
+  it('短距离走近时，途中收到的起点站定快照不能提前放行', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const s = setup('campfire'), { local, view } = s;
+    const { x, z } = s.object.at;
+    local.place(x + 1, z);
+    s.move.mockImplementation((tx, tz) => local.requestMove(tx, tz));
+    const frame = () => view.update(local.x, local.z, 1000, .016, false, 'stonewatch', false, local.hasMovement);
+    view.select(-100);
+    clock.mockReturnValue(1100);
+    local.update(.1, 1100);
+    local.onServerState(x + 1, z, false, 1030);
+    frame();
+    clock.mockReturnValue(1200);
+    local.update(.1, 1200);
+    frame();
+    expect(local.hasMovement).toBe(false);
+    expect(s.action.disabled).toBe(true);
+    expect(view['hint'].textContent).toBe('正在确认站位…');
+    view.cancelApproach();
+    local.onServerState(x, z, false, 1200);
+    frame();
+    expect(s.prompt.hidden).toBe(true);
+    expect(s.send).not.toHaveBeenCalled();
+  });
+
+  it('大地图导航至营火后在普通交互距离内可休息，无需走到劈柴落脚点', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const s = setup('hearth');
+    s.view['states'].set(s.object.id, { id: s.object.id, phase: 'cooldown', generation: 1, until: 600_000 });
+    s.update(CLIENT_INTERACTION_RANGE);
+    clock.mockReturnValue(1010);
+    s.view.selectMine(s.object.id);
+    s.view.update(s.local.x, s.local.z, 1010, .016, false, 'stonewatch', false);
+    expect(s.action.disabled).toBe(true);
+    s.update(CLIENT_INTERACTION_RANGE);
+    expect(s.action.disabled).toBe(false);
+    expect(s.move).not.toHaveBeenCalled();
+    expect(s.send).not.toHaveBeenCalled();
+    s.activate();
+    expect(s.send).toHaveBeenCalledExactlyOnceWith({ t: 'interact', id: s.object.id });
+  });
+
+  it.each(['hearth', 'campfire', 'chest', 'forge'] as const)('中途选敌撤销 %s 操作条，迟到的站定快照不会重新打开', kind => {
+    const s = setup(kind);
+    s.view.select(-100);
+    s.update(2.8, false, true);
+    expect(s.prompt.hidden).toBe(false);
+    s.view.cancelApproach();
+    s.update(2.8); s.update();
+    expect(s.prompt.hidden).toBe(true);
+    expect(s.view.busy).toBe(false);
+    expect(s.send).not.toHaveBeenCalled();
+  });
+
+  it.each(['resting', 'opening', 'settling'] as const)('发出请求后及 %s 期间由服务器决定是否中断', phase => {
+    const s = setup(phase === 'resting' ? 'campfire' : 'chest');
+    s.view.select(-100); s.update(); s.activate();
+    s.view.cancelApproach();
+    expect(s.prompt.hidden).toBe(false);
+    expect(s.view.busy).toBe(true);
+    s.view.receive({ objectId: s.object.id, phase, until: 4000 });
+    s.view.cancelApproach();
+    s.update();
+    expect(s.prompt.hidden).toBe(false);
+    expect(s.view.busy).toBe(true);
+    expect(s.send).toHaveBeenCalledOnce();
+  });
+
+  it('旧宝箱仍在结算时，选敌也能关闭另一个目的地的操作条', () => {
+    const s = setup();
+    s.view.select(-100); s.update(); s.activate();
+    s.view.receive({ objectId: s.object.id, phase: 'settling', until: 0 });
+    s.view.select(-101); s.update(0, false, true);
+    s.view.cancelApproach();
+    expect(s.prompt.hidden).toBe(true);
+    expect(s.view.busy).toBe(true);
+    s.view.receive(null); s.update();
+    expect(s.view.busy).toBe(false);
+    expect(s.prompt.hidden).toBe(true);
+    expect(s.send).toHaveBeenCalledExactlyOnceWith({ t: 'interact', id: s.object.id });
+  });
+});
+
 describe('手动操作取消旧场景对话框', () => {
   function gameSetup() {
     const s = setup();
@@ -269,12 +412,11 @@ describe('手动操作取消旧场景对话框', () => {
 it('走到落脚点前不发起采集，地图导航后的确认按钮会先走到位，手动取消后不续发', () => {
   const {view,object,update,activate,move,send} = setup('mine');
   object.mine='normal';
-  Object.assign(view.targets[0].marker.element,{style:{}});
   update(1.2);
   view.select(-100,false);
   activate();
   expect(move).toHaveBeenCalledWith(object.at.x,object.at.z);
-  update(.3);
+  update(.3, false, true);
   expect(send).not.toHaveBeenCalled();
   view.close();
   update(.01);
@@ -283,6 +425,134 @@ it('走到落脚点前不发起采集，地图导航后的确认按钮会先走�
   update(.01);
   update(0);
   expect(send).toHaveBeenCalledExactlyOnceWith({t:'interact',id:object.id});
+});
+
+describe('采集等本人站定快照', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['mine', 'timber', 'hearth'] as const)('%s 预测到位后拒绝旧快照、移动和超距，确认后恰好提交一次', kind => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const s = setup(kind), { local } = s;
+    if (kind === 'mine') s.object.mine = 'normal';
+    const { x, z } = s.object.at;
+    local.place(x + 1.4, z);
+    Object.assign(s.view, { bag: readBag({ wood_log: 1 }) });
+    s.move.mockImplementation((tx, tz) => local.requestMove(tx, tz));
+    const frame = () => s.view.update(local.x, local.z, 1000, .016, false, 'stonewatch', false, local.hasMovement);
+    frame();
+    s.view.select(-100, kind !== 'hearth');
+    if (kind === 'hearth') s.activate('split');
+    expect(s.move).toHaveBeenCalledExactlyOnceWith(x, z);
+    for (let i = 1; i <= 18; i++) {
+      clock.mockReturnValue(1000 + i * 1000 / 60);
+      local.update(1 / 60, performance.now());
+      frame();
+    }
+    expect(local.hasMovement).toBe(false);
+    expect(s.view.busy).toBe(true);
+    expect(s.view['hint'].textContent).toBe('正在确认站位…');
+    s.view.select(-100);
+    local.onServerState(x, z, false, 999); frame();
+    local.onServerState(x, z, true, 1100); frame();
+    local.onServerState(x + .12, z, false, 1200); frame();
+    expect(s.send).not.toHaveBeenCalled();
+    expect(kind === 'hearth' ? s.view['split'].disabled : s.action.disabled).toBe(true);
+    s.activate(kind === 'hearth' ? 'split' : undefined);
+    expect(s.move).toHaveBeenCalledOnce();
+    local.onServerState(x, z + .01, false, 1300);
+    frame(); frame();
+    expect(s.send).toHaveBeenCalledExactlyOnceWith(kind === 'hearth'
+      ? { t: 'campAction', action: 'split', id: s.object.id, requestId: 1 }
+      : { t: 'interact', id: s.object.id });
+  });
+
+  it('预测已到位但本人快照仍偏离时，重新选择会重走最后一段', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const s = setup('timber');
+    const { x, z } = s.object.at;
+    s.update();
+    s.view.select(-100);
+    expect(s.move).not.toHaveBeenCalled();
+    const frame = () => s.view.update(x, z, 1000, .016, false, 'stonewatch', false);
+    s.local.onServerState(x + .15, z, false, 1050);
+    clock.mockReturnValue(1100);
+    frame();
+    clock.mockReturnValue(4100);
+    frame();
+    expect(s.send).not.toHaveBeenCalled();
+    expect(s.view.busy).toBe(false);
+    s.view.select(-100);
+    expect(s.move).toHaveBeenCalledExactlyOnceWith(x, z);
+    frame();
+    expect(s.send).not.toHaveBeenCalled();
+    s.local.onServerState(x, z, false, 4200);
+    frame();
+    expect(s.send).toHaveBeenCalledExactlyOnceWith({t:'interact', id:s.object.id});
+  });
+
+  it('等待从本地停步起算，超时撤销且迟到的确认不能复活旧意图', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const s = setup('timber');
+    const stance = vi.spyOn(s.local, 'atWorkStance').mockReturnValue(false);
+    s.view.select(-100);
+    clock.mockReturnValue(12_000);
+    s.update(1, false, true);
+    s.update();
+    expect(s.view.busy).toBe(true);
+    clock.mockReturnValue(15_000);
+    s.update();
+    expect(s.view.busy).toBe(false);
+    expect(s.prompt.hidden).toBe(true);
+    expect(s.view.notify).toHaveBeenCalledOnce();
+    stance.mockReturnValue(true);
+    s.update();
+    expect(s.send).not.toHaveBeenCalled();
+  });
+
+  it.each(['拒绝移动', '提前停下', '切换战斗', '死亡'] as const)('%s 时释放采集等待，不会再抢回目标', reason => {
+    const s = setup('timber');
+    s.update(1.4);
+    s.move.mockReturnValue(reason !== '拒绝移动');
+    s.view.select(-100);
+    if (reason === '提前停下') s.update(.3);
+    if (reason === '切换战斗') s.view.cancelApproach();
+    if (reason === '死亡') s.update(0, true);
+    expect(s.view.busy).toBe(false);
+    expect(s.prompt.hidden).toBe(true);
+    s.update();
+    expect(s.send).not.toHaveBeenCalled();
+  });
+
+  it('已站定不重发移动，服务端拒绝后不自动重试，再次确认开工立即清除旧错误', () => {
+    const s = setup('timber');
+    s.update();
+    s.view.select(-100);
+    s.update();
+    s.view.error('busy');
+    s.update(); s.update();
+    expect(s.view['hint'].textContent).toContain('请站定');
+    expect(s.send).toHaveBeenCalledOnce();
+    s.activate();
+    s.update();
+    expect(s.move).not.toHaveBeenCalled();
+    expect(s.send).toHaveBeenCalledTimes(2);
+    s.view.receive({objectId: s.object.id, phase: 'chopping', until: 5000});
+    s.view.cancelApproach();
+    s.update();
+    expect(s.view['hint'].textContent).toContain('正在伐木');
+    expect(s.view.busy).toBe(true);
+  });
+
+  it('等待站定期间树被别人占用时放弃原采集，不在恢复后补发', () => {
+    const s = setup('timber');
+    s.view.select(-100);
+    s.view.forest([{id:s.object.id,phase:'opening',until:4500,generation:0}]);
+    s.update();
+    expect(s.view.busy).toBe(false);
+    s.view.forest([{id:s.object.id,phase:'ready',until:0,generation:0}]);
+    s.update();
+    expect(s.send).not.toHaveBeenCalled();
+  });
 });
 
 it('四声落镐由时钟排程，进入视野从下一击开始，取消和离场撤销待播声', () => {
