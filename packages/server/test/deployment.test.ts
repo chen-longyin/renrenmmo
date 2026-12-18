@@ -194,6 +194,39 @@ it('发布新玩法要递增小版本号，重发、仅补说明和回退保留�
   expect(f.run({}, 'HEAD~2').status).toBe(0);
 });
 
+it('显式同版本发布只接受完整相同的版本号，并继续运行部署检查', () => {
+  const f = installation();
+  const shared = join(f.repo, 'packages/shared/src');
+  mkdirSync(shared, { recursive: true });
+  const setVersion = (version: string) =>
+    writeFileSync(join(shared, 'constants.ts'), "export const GAME_VERSION = '" + version + "';\n");
+  const commit = (title: string) => {
+    f.git('add', '.');
+    f.git('commit', '-qm', title);
+  };
+  setVersion('1.9.0');
+  commit('发布原版本');
+  expect(f.run().status).toBe(0);
+  const previous = realpathSync(join(f.app, 'current'));
+  writeFileSync(join(shared, 'military.ts'), 'export const level = 15;');
+  commit('更新同版本内容');
+  expect(f.run().stderr).toContain('递增游戏小版本号');
+  expect(f.run({ RENRENMMO_ALLOW_SAME_VERSION: 'true' }).stderr).toContain('递增游戏小版本号');
+  expect(realpathSync(join(f.app, 'current'))).toBe(previous);
+  const allowed = f.run({ RENRENMMO_ALLOW_SAME_VERSION: '1' });
+  expect(allowed.status, allowed.stdout + allowed.stderr).toBe(0);
+  expect(allowed.stdout).toContain('已确认同版本发布 1.9.0');
+  const current = realpathSync(join(f.app, 'current'));
+  expect(current).not.toBe(previous);
+  expect(f.events().match(/pnpm typecheck/g)).toHaveLength(2);
+  expect(f.events().match(/pnpm test/g)).toHaveLength(2);
+  expect(f.events().match(/pnpm build/g)).toHaveLength(2);
+  setVersion('1.9.1');
+  commit('尝试修改修订号');
+  expect(f.run({ RENRENMMO_ALLOW_SAME_VERSION: '1' }).stderr).toContain('递增游戏小版本号');
+  expect(realpathSync(join(f.app, 'current'))).toBe(current);
+});
+
 it('更名复用线上配置，验证构建后交接端口，并保留跨目录的旧资源', () => {
   const f = installation(), result = f.run();
   expect(result.status, result.stdout + result.stderr).toBe(0);

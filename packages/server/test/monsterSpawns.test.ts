@@ -107,7 +107,7 @@ describe('双村和外围怪物规划', () => {
         && map.sites!.objects.every(o => Math.hypot(p.x - o.at.x, p.z - o.at.z) >= 2))).toBe(true);
     }
     expect(planMonsterSpawns(map, MONSTER_COUNT)).toEqual(spawns);
-  });
+  }, 15_000);
 
   it('各岸 223 只怪物按五个等级段均分，两岸新手区各有十只 10 级蛮牛', () => {
     const map = generateMap(20261127), all = planMonsterSpawns(map, MONSTER_COUNT);

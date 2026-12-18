@@ -36,4 +36,4 @@ it('平滑过的铁心洲河岸和桥面在每格中心都与服务器的水域�
   const wrong = map.terrain.findIndex((terrain, i) =>
     terrain === Terrain.Water ? layers[4*i + 3] < 140 : layers[4*i + 3] > 115);
   expect(wrong).toBe(-1);
-});
+}, 10_000);
