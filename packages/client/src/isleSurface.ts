@@ -56,16 +56,18 @@ export function riverDetails(spans: Uint16Array, size: number, water: (x: number
   rand: () => number): RiverDetail[] {
   const axes = channelAxes(spans, size);
   const results: RiverDetail[] = [];
+  let salt = 613;
+  const bankRand = () => (salt = Math.imul(1664525,salt)+1013904223 >>> 0) / 4294967296;
   for (let row = 3; row < size - 3; row++) for (let branch = 0; branch < 2; branch++) {
     const i = row * 4 + branch * 2, a = spans[i], b = spans[i + 1];
     if (b <= a || !water(a, row)) continue;
     const axis = axes[branch], slope = grade(axis, row);
     const curve = grade(axis, row + 2) - grade(axis, row - 2);
     const inner = curve < 0 ? -1 : 1;
-    const put = (layer: RiverDetail['layer'], name: string, x: number, y: number, z: number, size: V3) => {
+    const put = (layer: RiverDetail['layer'], name: string, x: number, y: number, z: number, size: V3, roll = rand) => {
       const col = Math.floor(x), r = Math.floor(z);
       if (!water(col, r) || !water(col, r - 1) || !water(col, r + 1)) return;
-      results.push({ layer, name, position: [x, y, z], size, yaw: rand() * Math.PI * 2, slope });
+      results.push({ layer, name, position: [x, y, z], size, yaw: roll() * Math.PI * 2, slope });
     };
     // 湿地植物在内湾聚簇。高穗、短叶和圆叶交错，根部沉在水下。
     if (rand() < .24) {
@@ -79,6 +81,17 @@ export function riverDetails(spans: Uint16Array, size: number, water: (x: number
         const h = (.48 + rand() * .94) * (1 - .22 * reach);
         const model = reach > 1 ? 'Grass_Wide_Short' : j % 4 ? 'Grass_Common_Tall' : 'Grass_Wispy_Short';
         put('plant', model, x, -.12, z, [.49 + rand() * .23, h, .48 + rand() * .34]);
+      }
+    }
+    // 弯道外侧冲刷出乱石，内侧为芦滩。使用自己的噪声，保留两岸格心。
+    if (Math.abs(curve) > .16 && bankRand() < .34) {
+      const side = -inner;
+      for (let k=0;k<4;k++) {
+        const r = .13 + bankRand() ** 2 * .57;
+        const reach = .35 + bankRand() * .86;
+        const edge = side > 0 ? b : a;
+        put('gravel', 'Pebble_Round_2', edge - side * reach, -r*.24, row + bankRand() * 1.6,
+          [r*1.4, r*.64, r], bankRand);
       }
     }
     const rapid = Math.abs(slope) > .53;
@@ -192,9 +205,10 @@ function paintCurrent(random: () => number): THREE.DataTexture {
 }
 
 export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: readonly (Float32Array | Uint16Array)[],
-  shores: THREE.Texture, details: readonly RiverDetail[], rand: () => number) {
+  shores: THREE.Texture, details: readonly RiverDetail[], rand: () => number, reflections?: THREE.Texture) {
   const clock = { value: 0 };
   const detail = { value: 1 };
+  const sky = { value: new THREE.Color(0xa3cceb) };
   const current = paintCurrent(rand);
   const wake = wakeTexture(details, size);
   const [west, east] = axes;
@@ -213,18 +227,20 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
   path.needsUpdate = true;
   const domain = new THREE.Vector2(origin, range);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.36 });
-  material.customProgramCacheKey = () => 'isle-current-and-rapids';
+  material.customProgramCacheKey = () => 'valley-shallows-and-reflections';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uShore: { value: shores }, uPath: { value: path }, uCurrent: { value: current },
+      uSky: sky, uReflections: { value: reflections ?? null }, uShore: { value: shores }, uPath: { value: path }, uCurrent: { value: current },
       uWake: { value: wake }, uPathDomain: { value: domain }, uWaterSize: { value: size }, uClock: clock, uDetail: detail,
     });
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRiver;\nattribute float runningWater; varying float vCurrent;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRiver = position.xz; vCurrent = runningWater;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vRiver; varying vec3 vWaterPoint;\nattribute float runningWater; varying float vCurrent;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWaterPoint = (modelMatrix * vec4(position,1.)).xyz; vRiver = position.xz; vCurrent = runningWater;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vRiver;
+      varying vec3 vWaterPoint;
       varying float vCurrent;
-      uniform sampler2D uShore, uPath, uCurrent, uWake;
+      uniform vec3 uSky;
+      uniform sampler2D uShore, uPath, uCurrent, uWake, uReflections;
       uniform vec2 uPathDomain;
       uniform float uWaterSize, uClock, uDetail;
     `).replace('#include <map_fragment>', `
@@ -251,7 +267,7 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
         streamShade = mix(streamShade, currentB.b, 0.41);
       }
       vec3 riverNormal = normalize(vec3(-slopes.x, 1.0, -slopes.y));
-      vec3 eye = normalize(cameraPosition - vec3(vRiver.x, ${SURFACE_Y}, vRiver.y));
+      vec3 eye = normalize(cameraPosition - vWaterPoint);
       float reflectSky = pow(1.0 - clamp(dot(eye, riverNormal), 0.0, 1.0), 2.45);
 
       // 浅水保留河床纹理，向深处渐渐过渡到水体本身的颜色。
@@ -259,8 +275,28 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
       if (edge < 0.38) {
         bed = texture2D(uCurrent, vRiver * 0.205 + slopes * 0.027).a;
       }
-      vec3 gravel = mix(vec3(0.057, 0.139, 0.128), vec3(0.225, 0.282, 0.180), bed);
-      vec3 deep = vec3(0.012, 0.104, 0.122);
+      vec3 gravel = mix(vec3(0.047, 0.109, 0.106), vec3(0.245, 0.283, 0.187), bed);
+      // 折射偏移只影响河床，岸线用原始距离判定，运动时不会淹到干地。
+      vec2 refracted = vRiver + slopes * (.34 + depth * 1.8);
+      float submerged = texture2D(uShore, refracted/uWaterSize).a;
+      float thickness = mix(depth, smoothstep(.52, .99, submerged), .37);
+      vec3 glass = uSky * vec3(.54,.67,.74);
+      float pier = texture2D(uReflections, vRiver/uWaterSize).a;
+      if (uDetail > .5) {
+        // 高度图近似镜像。从水面反向追向岸边，每个高度带只取一个样本。
+        vec2 axis = -eye.xz / max(.34, eye.y);
+        vec2 origin = vRiver + slopes * 2.2 + (currentA.rr-.5)*.47;
+        vec3 nearBank = texture2D(uReflections, (origin+.66*axis)/uWaterSize).rgb;
+        vec3 bank = texture2D(uReflections, (origin+1.6*axis)/uWaterSize).rgb;
+        vec3 crown = texture2D(uReflections, (origin+3.9*axis)/uWaterSize).rgb;
+        float wood = smoothstep(.03,.91,nearBank.b+bank.b*.61);
+        float leaf = smoothstep(.02,.59,max(crown.r,bank.r*.56));
+        float stone = smoothstep(.015,.25,max(nearBank.g,bank.g*.72));
+        glass = mix(glass,vec3(.055,.131,.066),leaf);
+        glass = mix(glass,vec3(.096,.124,.130),stone);
+        glass = mix(glass,vec3(.064,.038,.029),wood);
+      }
+      vec3 deep = mix(vec3(.020,.123,.122),vec3(.012,.088,.116),vCurrent);
       vec2 wakeUV = vec2(0.5 + (vRiver.x - 0.5 * uWaterSize) / min(160.0, uWaterSize), vRiver.y / uWaterSize);
       float whiteWater = texture2D(uWake, wakeUV + (currentA.rg - 0.5) * vec2(0.0018, 0.0004)).r
         * vCurrent * smoothstep(0.25, 0.71, currentA.b);
@@ -270,8 +306,12 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
       float sheen = ribbons * smoothstep(0.032, 0.105, slopes.x) * depth;
       float lightFoam = (1.0 - smoothstep(0.009, 0.061, edge)) * smoothstep(0.34, 0.67, currentA.b);
       float brokenEdge = (1.0 - smoothstep(0.007, 0.029, abs(edge - 0.044))) * smoothstep(0.61, 0.79, streamShade);
-      diffuseColor.rgb *= mix(gravel, deep, depth)
-        + vec3(0.085, 0.163, 0.192) * reflectSky * 1.8
+      float shimmer = smoothstep(.75,.965,streamShade + slopes.y*.39);
+      float crash = pier * pier * smoothstep(.43,.72,streamShade + slopes.y);
+      float caustic = (1.-thickness)*smoothstep(.46,.63,currentA.b)*smoothstep(.026,.11,abs(slopes.x));
+      diffuseColor.rgb *= mix(mix(gravel, deep, thickness), glass, .048+.51*reflectSky+.075*depth)
+        + vec3(.15,.179,.092)*caustic + vec3(.32,.43,.41)*crash
+        + uSky*(.085*shimmer + .23*flecks*sheen)
         + vec3(0.024, 0.046, 0.036) * shallowsLight
         + vec3(0.038, 0.072, 0.071) * flecks
         + vec3(0.030, 0.061, 0.070) * sheen
@@ -284,7 +324,7 @@ export function makeWater(geometry: THREE.BufferGeometry, size: number, axes: re
   const mesh = new THREE.Mesh(geometry, material);
   mesh.receiveShadow = true;
   return {
-    mesh, clock, detail,
+    mesh, clock, detail, sky,
     dispose() { geometry.dispose(); wake.dispose(); material.dispose(); path.dispose(); current.dispose(); },
   };
 }

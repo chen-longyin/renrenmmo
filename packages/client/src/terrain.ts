@@ -1,3 +1,4 @@
+import { environmentField, soilFinish } from './ecology';
 import * as THREE from 'three';
 import { Biome, IRON_ISLE, quarryRim, QUARRY_TINT, mulberry32, Terrain } from '@mmo/shared';
 import type { GameMap } from '@mmo/shared';
@@ -72,9 +73,10 @@ const PLANT_TINT: Record<Terrain, readonly [number, number, number]> = {
 };
 
 /** 混合纹理的四个通道是泥土、石板、湿岸、到水边的有符号距离。 */
-export interface TerrainLayerData { layers: Uint8Array; tint: Uint8Array }
+export interface TerrainLayerData { layers: Uint8Array; tint: Uint8Array; cover: Uint8Array; mirrors: Uint8Array }
 
-export function terrainLayers({ size, terrain, seed, landmarks, expansion }: GameMap): TerrainLayerData {
+export function terrainLayers(map: GameMap): TerrainLayerData {
+  const { size, terrain, seed, landmarks, expansion } = map;
   const layers = new Uint8Array(terrain.length * 4);
   const tint = new Uint8Array(layers.length);
   const random = mulberry32(seed ^ 0x23254ed9);
@@ -143,7 +145,7 @@ export function terrainLayers({ size, terrain, seed, landmarks, expansion }: Gam
     }
   }
   if (expansion?.riverSpans) smoothBanks(layers, size);
-  return { layers, tint };
+  return { layers, tint, ...environmentField(map, Terrain, Biome) };
 }
 
 function controlTexture(data: Uint8Array, size: number): THREE.DataTexture {
@@ -155,19 +157,21 @@ function controlTexture(data: Uint8Array, size: number): THREE.DataTexture {
 
 export function createTerrain(map: GameMap, textures: LandscapeTextures, prepared?: TerrainLayerData, details?: RiverDetail[]) {
   const { size } = map;
-  const { layers, tint } = prepared ?? terrainLayers(map);
+  const { layers, tint, cover, mirrors } = prepared ?? terrainLayers(map);
   const layerMap = controlTexture(layers, size);
   const tintMap = controlTexture(tint, size);
+  const coverMap = controlTexture(cover, size);
+  const reflectionMap = controlTexture(mirrors, size);
   const groundMaterial = new THREE.MeshStandardMaterial({ roughness: 0.96 });
   const quality = { value: 0 };
   function setDetail(reduced: boolean, high: boolean) {
     quality.value = reduced || !textures.field ? 0 : high && textures.slabs ? 2 : 1;
   }
   setDetail(false, true);
-  groundMaterial.customProgramCacheKey = () => 'landscape-relief';
+  groundMaterial.customProgramCacheKey = () => 'landscape-habitat';
   groundMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
-      uLayers: { value: layerMap }, uTint: { value: tintMap }, uGrass: { value: textures.grass },
+      uCover: { value: coverMap }, uLayers: { value: layerMap }, uTint: { value: tintMap }, uGrass: { value: textures.grass },
       uDirt: { value: textures.dirt }, uStone: { value: textures.stone },
       uTerrainSize: { value: size }, uGroundQuality: quality,
       uField: { value: textures.field ?? null }, uSlabs: { value: textures.slabs ?? null },
@@ -178,13 +182,14 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vTerrain;
       ${groundShader.uniforms}
-      uniform sampler2D uLayers, uTint;
+      uniform sampler2D uLayers, uTint, uCover;
       uniform float uTerrainSize;`)
       .replace('#include <map_fragment>', `
         vec2 metres = vTerrain * uTerrainSize;
         vec4 region = texture2D(uTint, vTerrain);
         vec4 blend = texture2D(uLayers, vTerrain);
         ${groundShader.surface}
+        ${soilFinish}
       `)
       .replace('#include <roughnessmap_fragment>', groundShader.roughness)
       .replace('#include <normal_fragment_maps>', groundShader.normal);
@@ -194,12 +199,15 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
   ground.position.set(size / 2, 0, size / 2);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  // 地表覆盖全屏。先画实体和水面，让深度测试剔除被房屋、树冠和河水遮住的纹理采样。
+  ground.renderOrder = 2;
 
-  const river = createRiver(map, layerMap, details);
+  const river = createRiver(map, layerMap, details, reflectionMap);
+  river.mesh.renderOrder = 1;
   return {
-    ground, layers, river: river.mesh, time: river.clock, detail: river.detail, setDetail,
+    ground, layers, cover, river: river.mesh, time: river.clock, detail: river.detail, setDetail,
     dispose() {
-      ground.geometry.dispose(); groundMaterial.dispose(); layerMap.dispose(); tintMap.dispose();
+      ground.geometry.dispose(); groundMaterial.dispose(); layerMap.dispose(); tintMap.dispose(); coverMap.dispose(); reflectionMap.dispose();
       river.dispose();
     },
   };

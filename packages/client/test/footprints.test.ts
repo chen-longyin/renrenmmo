@@ -197,7 +197,7 @@ describe('地图分区与渲染预算', () => {
     const sample = () => {
       const scenery = new Scenery();
       const emit = vi.spyOn(scenery, 'addNature');
-      addGroundCover(scenery, map, reserved);
+      addGroundCover(scenery, map, reserved, terrainLayers(map).cover);
       return emit.mock.calls;
     };
     const entries = sample();

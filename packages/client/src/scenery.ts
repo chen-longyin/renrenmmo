@@ -1,3 +1,4 @@
+import { windMaterial } from './ecology';
 import { fadeOccluder } from './relief';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -42,6 +43,21 @@ export class SceneryResources {
   private readonly parts = new Map<Shape, { geometry: THREE.BufferGeometry; material: THREE.Material }>();
   readonly focus = new THREE.Vector3();
   private readonly occluders = new Map<THREE.Material, THREE.Material>();
+  readonly windTime = { value: 0 };
+  readonly windDetail = { value: 1 };
+  private readonly crowns = new Map<THREE.Material, THREE.Material>();
+  private readonly blades = new Map<THREE.Material, THREE.Material>();
+
+  swaying(source: THREE.Material, tree: boolean): THREE.Material {
+    const materials = tree ? this.crowns : this.blades;
+    let material = materials.get(source);
+    if (!material) {
+      material = windMaterial(source, this.windTime, this.windDetail, tree);
+      materials.set(source, material);
+    }
+    return material;
+  }
+
   private mountain?: THREE.Material;
   get relief(): THREE.Material {
     return this.mountain ??= fadeOccluder(rockMaterial(this.mineral ??= rockSurface(), false), this.focus, true);
@@ -108,7 +124,8 @@ export class SceneryResources {
     }
     for (const texture of textures) texture.dispose();
     this.mountain?.dispose();
-    for (const material of this.occluders.values()) material.dispose();
+    for (const materials of [this.crowns, this.blades, this.occluders])
+      for (const material of materials.values()) material.dispose();
     this.occluders.clear();
     this.mineral?.dispose();
     this.parts.clear();
@@ -125,7 +142,7 @@ export class Scenery {
     this.group.add(this.relief);
   }
 
-  private readonly batches: { mesh: THREE.InstancedMesh; bounds: THREE.Box3 }[] = [];
+  private readonly batches: { mesh: THREE.InstancedMesh; bounds: THREE.Box3; clip?: InstanceClip }[] = [];
   private readonly parts = new Map<string, { shape: Shape; detail: boolean; entries: Part[] }>();
   private readonly natureBatches = new Map<string, { layer: NatureLayer; variant: NatureVariant; entries: NaturePlacement[] }>();
 
@@ -158,7 +175,7 @@ export class Scenery {
     for (const { shape, detail, entries } of this.parts.values()) {
       const plant = shape === 'grass' || shape === 'fern' || shape === 'bloom';
       const { geometry, material } = resources.part(shape);
-      const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
+      const mesh = new THREE.InstancedMesh(geometry, plant ? resources.swaying(material, false) : material, entries.length);
       mesh.castShadow = shape !== 'contact' && shape !== 'glass' && shape !== 'gable' && shape !== 'valance'
         && shape !== 'pebble' && !plant && !detail;
       mesh.receiveShadow = shape !== 'contact' && shape !== 'glass';
@@ -175,8 +192,13 @@ export class Scenery {
     for (const { layer, variant, entries } of this.natureBatches.values()) {
       for (const part of variant.parts) {
         const small = layer === 'plant' || layer === 'gravel';
-        const material = small ? part.material : Array.isArray(part.material)
-          ? part.material.map(m => resources.occluder(m)) : resources.occluder(part.material);
+        const adapt = (m: THREE.Material) => {
+          if (layer === 'plant') return resources.swaying(m, false);
+          if (small) return m;
+          const occluding = resources.occluder(m);
+          return layer === 'tree' ? resources.swaying(occluding, true) : occluding;
+        };
+        const material = Array.isArray(part.material) ? part.material.map(adapt) : adapt(part.material);
         const mesh = new THREE.InstancedMesh(part.geometry, material, entries.length);
         mesh.castShadow = part.castsShadow && !small;
         mesh.receiveShadow = layer !== 'plant';
@@ -207,13 +229,18 @@ export class Scenery {
       bounds.min.y = floor;
       bounds.expandByScalar(.25);
     }
-    this.batches.push({ mesh, bounds });
+    // 保持完整实例清单。边缘批次只提交确实影响画面的实例。
+    bounds.expandByScalar(.16);
+    mesh.boundingSphere!.radius += .16;
+    const clip = mesh.count >= 3 ? new InstanceClip(mesh) : undefined;
+    this.batches.push({ mesh, bounds, clip });
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
   }
 
   update(frustum: THREE.Frustum): void {
-    for (const { mesh, bounds } of this.batches) mesh.visible = frustum.intersectsBox(bounds);
+    for (const { mesh, bounds, clip } of this.batches)
+      mesh.visible = frustum.intersectsBox(bounds) && (!clip || clip.select(frustum, mesh));
   }
 
   private natureVariant(layer: NatureLayer, name: string): NatureVariant | undefined {
@@ -228,6 +255,51 @@ export class Scenery {
     this.batches.length = 0;
     this.group.removeFromParent();
     this.group.clear();
+  }
+}
+
+/** 仅在可见名单改变时上传数据。按原先顺序压紧颜色与矩阵，始终从完整副本恢复。 */
+class InstanceClip {
+  private readonly transforms: Float32Array;
+  private readonly colors?: Float32Array;
+  private readonly bounds: THREE.Box3[] = [];
+  private readonly visible: Int32Array;
+
+  constructor(mesh: THREE.InstancedMesh) {
+    this.transforms = new Float32Array(mesh.instanceMatrix.array);
+    if (mesh.instanceColor) this.colors = new Float32Array(mesh.instanceColor.array);
+    this.visible = new Int32Array(mesh.count);
+    const transform = new THREE.Matrix4();
+    for (let i=0; i<mesh.count; i++) {
+      this.visible[i]=i;
+      mesh.getMatrixAt(i, transform);
+      const box = mesh.geometry.boundingBox!.clone().applyMatrix4(transform);
+      if (mesh.castShadow) {
+        const shift = SUN_OFFSET.clone().multiplyScalar((Math.min(-.05,box.min.y) - box.max.y)/SUN_OFFSET.y);
+        box.union(box.clone().translate(shift)).expandByScalar(.25);
+      }
+      this.bounds.push(box.expandByScalar(.16));
+    }
+  }
+
+  select(frustum: THREE.Frustum, mesh: THREE.InstancedMesh) {
+    let count=0, changed=false;
+    for (let i=0;i<this.bounds.length;i++) {
+      if (!frustum.intersectsBox(this.bounds[i])) continue;
+      if (this.visible[count] !== i) {
+        this.visible[count] = i;
+        mesh.instanceMatrix.array.set(this.transforms.subarray(16*i,16*i+16),16*count);
+        if (this.colors) mesh.instanceColor!.array.set(this.colors.subarray(3*i,3*i+3),3*count);
+        changed = true;
+      }
+      count++;
+    }
+    if (changed) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (this.colors) mesh.instanceColor!.needsUpdate = true;
+    }
+    mesh.count = count;
+    return count > 0;
   }
 }
 

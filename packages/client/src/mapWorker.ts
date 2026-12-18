@@ -17,5 +17,6 @@ self.addEventListener('message', (event: MessageEvent<number>) => {
   const world = ctx.createImageData(map.size, map.size);
   tintTerrain(map, world.data);
   worker.postMessage({ map, mini, world, terrainData }, [map.blocked.buffer, map.terrain.buffer,
-    map.expansion!.riverCenters.buffer, map.expansion!.riverSpans!.buffer, map.expansion!.elevation.buffer, map.expansion!.biomes.buffer, terrainData.layers.buffer, terrainData.tint.buffer, mini, world.data.buffer]);
+    map.expansion!.riverCenters.buffer, map.expansion!.riverSpans!.buffer, map.expansion!.elevation.buffer, map.expansion!.biomes.buffer, terrainData.layers.buffer, terrainData.tint.buffer,
+    terrainData.cover.buffer, terrainData.mirrors.buffer, mini, world.data.buffer]);
 });

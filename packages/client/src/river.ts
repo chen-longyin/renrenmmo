@@ -56,7 +56,7 @@ function riverStrip({ size, terrain, expansion }: GameMap) {
   return { geometry, axes };
 }
 
-export function createRiver(map: GameMap, shores: THREE.Texture, details: readonly RiverDetail[] = []) {
+export function createRiver(map: GameMap, shores: THREE.Texture, details: readonly RiverDetail[] = [], reflections?: THREE.Texture) {
   const { geometry, axes } = riverStrip(map);
-  return makeWater(geometry, map.size, axes, shores, details, mulberry32(map.seed ^ 0xbad51c9a));
+  return makeWater(geometry, map.size, axes, shores, details, mulberry32(map.seed ^ 0xbad51c9a), reflections);
 }

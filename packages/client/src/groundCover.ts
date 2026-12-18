@@ -1,4 +1,5 @@
-import { merchantPosition, mentorPosition, mulberry32, Terrain, villagePositions, warehousePosition } from '@mmo/shared';
+import { plantPatch } from './ecology';
+import { Biome, merchantPosition, mentorPosition, mulberry32, Terrain, villagePositions, warehousePosition } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import type { Scenery } from './scenery';
 
@@ -27,7 +28,7 @@ export function reservedGround(map: GameMap): ReadonlySet<number> {
 }
 
 /** 路肩、岸边、林下按区块独立取样，保留树石和旧植被的随机序列。 */
-export function addGroundCover(scenery: Scenery, map: GameMap, reserved: ReadonlySet<number>,
+export function addGroundCover(scenery: Scenery, map: GameMap, reserved: ReadonlySet<number>, cover: Uint8Array,
   bounds: Bounds = { x: 0, z: 0, w: map.size, d: map.size }): void {
   const { size, terrain, blocked } = map;
   const random = mulberry32(map.seed ^ 0xd5078a2 ^ Math.imul(bounds.x, 73856093) ^ Math.imul(bounds.z, 19349663));
@@ -39,6 +40,10 @@ export function addGroundCover(scenery: Scenery, map: GameMap, reserved: Readonl
       const kind = terrain[i];
       const forest = kind === Terrain.Forest;
       const bank = kind === Terrain.Bank;
+      const biome = map.expansion?.biomes[i];
+      if (bank || forest || kind === Terrain.Meadow || kind === Terrain.Grass || (kind === Terrain.Stone && map.expansion))
+        plantPatch(scenery, map.seed, x, z, cover[i*4]/255, cover[i*4+1]/255, cover[i*4+2]/255, bank,
+          biome===Biome.Rift || biome===Biome.Waste || biome===Biome.Canyon || biome===Biome.Mountain);
       if (!bank && !forest && kind !== Terrain.Grass && kind !== Terrain.Meadow && kind !== Terrain.Village) continue;
       const shoulder = offsets.some(offset => terrain[i+offset] === Terrain.Road);
       const roots = forest && offsets.some(offset => blocked[i+offset]);

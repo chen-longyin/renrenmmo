@@ -1,3 +1,4 @@
+import { treeGrowth } from './ecology';
 import { mountainGeometry } from './relief';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -102,7 +103,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   if (!map.expansion) {
     addShoreDetails(scenery, map, mulberry32(map.seed ^ 0x45fcd711));
     addPlants(scenery, map, mulberry32(map.seed ^ 0x78a27b51));
-    if (nature) addGroundCover(scenery, map, reserved);
+    if (nature) addGroundCover(scenery, map, reserved, surface.cover);
   }
   for (const site of map.landmarks) if (site.kind === 'village') addPlazaRim(scenery, site, random);
   addSigns(scenery, group, map);
@@ -124,7 +125,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     const chunk = new Scenery(nature);
     const rand = mulberry32(map.seed ^ Math.imul(cx + 1, 0x17a445) ^ Math.imul(cz + 1, 0x9e3779b9));
     for (const obstacle of outerObstacles.get(key) ?? []) {
-      if (obstacle.kind === 'tree') addTree(chunk, obstacle, rand, map.expansion?.biomes[obstacle.z * map.size + obstacle.x]);
+      if (obstacle.kind === 'tree') addTree(chunk, obstacle, rand, map.expansion?.biomes[obstacle.z * map.size + obstacle.x], map.seed);
       else if (obstacle.kind === 'rock') addRock(chunk, obstacle, map.terrain[obstacle.z * map.size + obstacle.x] as Terrain, rand);
       else if (obstacle.kind === 'wall') addWall(chunk, obstacle, rand);
       else if (obstacle.kind === 'fence') addFence(chunk, obstacle);
@@ -141,7 +142,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
       chunk.addNature(layer, name, position, size, yaw);
     addShoreDetails(chunk, map, rand, bounds);
     addPlants(chunk, map, rand, bounds);
-    if (nature) addGroundCover(chunk, map, reserved, bounds);
+    if (nature) addGroundCover(chunk, map, reserved, surface.cover, bounds);
     chunk.build(resources);
     group.add(chunk.group);
     return chunk;
@@ -160,6 +161,7 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
       }
     },
     update(camera: THREE.Camera, seconds: number, local: Point, dt: number) {
+      resources.windTime.value = seconds;
       resources.focus.set(local.x, 1.1, local.z);
       surface.time.value = seconds;
       // 此时跟随镜头已移动，渲染器尚未更新本帧的视图矩阵。
@@ -171,12 +173,13 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     },
     setReducedDetail(reduced: boolean, high = !reduced) {
       surface.setDetail(reduced, high);
-      surface.detail.value = reduced ? 0 : 1;
+      surface.detail.value = reduced ? 0 : high ? 2 : 1;
+      resources.windDetail.value = reduced ? 0 : 1;
     },
   };
 }
 
-function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, biome?: number): void {
+function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, biome?: number, seed = 0): void {
   const x = obstacle.x + 0.5;
   const z = obstacle.z + 0.5;
   const height = obstacle.h;
@@ -187,9 +190,11 @@ function addTree(scenery: Scenery, obstacle: Obstacle, random: () => number, bio
   const variants = pine ? PINE_MODELS : biome === Biome.Waste || biome === Biome.Rift || biome === Biome.Canyon
     ? BROADLEAF_MODELS.slice(6, 9) : biome === Biome.Grove ? BROADLEAF_MODELS.slice(0, 6) : BROADLEAF_MODELS;
   const variantAt = biome !== undefined ? spruce : pine ? spruce / .72 : (spruce - .72) / .28;
-  const modeled = scenery.addNature('tree', variants[Math.min(variants.length - 1, Math.floor(variantAt * variants.length))],
-    [x, 0, z], [height, height, height], yaw);
-  scenery.add('contact', [x, 0.012, z], [1.75, 1, 1.46], 0xffffff);
+  const form = treeGrowth(seed, obstacle.x, obstacle.z, variants[Math.min(variants.length - 1, Math.floor(variantAt * variants.length))],
+    biome === Biome.Pine, biome === Biome.Grove);
+  const modeled = scenery.addNature('tree', form.model, [x, 0, z],
+    [height * form.spread, height * form.height, height * form.spread], yaw);
+  scenery.add('contact', [x, 0.012, z], [2.46, 1, 2.08], 0xffffff);
   if (!modeled) {
     scenery.add('bark', [x, height * 0.42, z], [0.58, height * 0.84, 0.53], bark, { yaw });
     for (let i = 0; i < 4; i++) {
