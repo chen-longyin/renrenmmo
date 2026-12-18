@@ -216,7 +216,7 @@ describe('交互布局', () => {
   it.each([1, 99, 12345, 20261127])('种子 %s 包含全部点位且每个操作点可到达', (seed) => {
     const map = generateMap(seed),
       path = new Pathfinder(map);
-    expect(map.sites!.objects).toHaveLength(34);
+    expect(map.sites!.objects).toHaveLength(39);
     expect(map.sites!.objects.filter(o => o.mine === 'normal')).toHaveLength(16);
     expect(map.sites!.objects.filter(o => o.mine === 'rich')).toHaveLength(4);
     for (const o of map.sites!.objects) {

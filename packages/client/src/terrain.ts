@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Biome, mulberry32, Terrain } from '@mmo/shared';
+import { Biome, IRON_ISLE, quarryRim, QUARRY_TINT, mulberry32, Terrain } from '@mmo/shared';
 import type { GameMap } from '@mmo/shared';
 import grassUrl from './assets/landscape/grass.webp';
 import dirtUrl from './assets/landscape/dirt.webp';
@@ -9,6 +9,7 @@ import fieldUrl from './assets/landscape/field.webp';
 import slabsUrl from './assets/landscape/slabs.webp';
 import solesUrl from './assets/landscape/soles.webp';
 import { groundShader } from './assets/landscape/ground.generated';
+import { smoothBanks, type RiverDetail } from './isleSurface';
 import { createRiver } from './river';
 
 const MATERIALS = {
@@ -132,9 +133,16 @@ export function terrainLayers({ size, terrain, seed, landmarks, expansion }: Gam
       tint[at] = colors[0];
       tint[at + 1] = colors[1];
       tint[at + 2] = colors[2];
+      if (expansion?.riverSpans && Math.abs(z - IRON_ISLE.z) < 17 && Math.abs(x - IRON_ISLE.x) < 20) {
+        const rim = quarryRim(x + .5 - IRON_ISLE.x, z + .5 - IRON_ISLE.z, tone);
+        layers[at] = Math.round(layers[at] * (1 - .33 * rim));
+        layers[at + 1] = Math.round(65 * rim);
+        for (let c = 0; c < 3; c++) tint[at + c] = Math.round(colors[c] * (1 - rim * QUARRY_TINT[c]));
+      }
       tint[at + 3] = Math.round((0.15 + tone * 0.74) * 255);
     }
   }
+  if (expansion?.riverSpans) smoothBanks(layers, size);
   return { layers, tint };
 }
 
@@ -145,7 +153,7 @@ function controlTexture(data: Uint8Array, size: number): THREE.DataTexture {
   return texture;
 }
 
-export function createTerrain(map: GameMap, textures: LandscapeTextures, prepared?: TerrainLayerData) {
+export function createTerrain(map: GameMap, textures: LandscapeTextures, prepared?: TerrainLayerData, details?: RiverDetail[]) {
   const { size } = map;
   const { layers, tint } = prepared ?? terrainLayers(map);
   const layerMap = controlTexture(layers, size);
@@ -187,7 +195,7 @@ export function createTerrain(map: GameMap, textures: LandscapeTextures, prepare
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
 
-  const river = createRiver(map, layerMap);
+  const river = createRiver(map, layerMap, details);
   return {
     ground, layers, river: river.mesh, time: river.clock, detail: river.detail, setDetail,
     dispose() {

@@ -18,7 +18,8 @@ export type Crossing = Omit<typeof BRIDGE_PLANS[number], 'row'> & { row: number 
 export type BridgeId = Crossing['id'];
 
 export function bridgeById(map: Pick<GameMap, 'bridges'>, id: BridgeId): Bridge | undefined {
-  const named = map.bridges.find(b => b.id === id);
+  // 单点旧接口固定取西主桥。通路绘制和寻路遍历全部桥面，不依赖数组顺序。
+  const named = map.bridges.find(b => b.id === id && (!b.span || b.span === 'westMain'));
   if (named || map.bridges.some(b => b.id)) return named;
   // 独立小图和测试地图仍允许只提供矩形。
   const index = (['north1', 'middle', 'south1'] as BridgeId[]).indexOf(id);

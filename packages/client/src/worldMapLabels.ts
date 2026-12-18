@@ -1,7 +1,8 @@
 import { mapFont } from './mapFonts';
-import { bridgeCenter, habitatCenter, LAKES, MOUNTAINS, villageAt, villagePositions } from '@mmo/shared';
+import { IRON_ISLE, bridgeCenter, habitatCenter, LAKES, MOUNTAINS, villageAt, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
+import { isSilver, type MineMarker } from './mineMarkers';
 import * as art from './worldMapArt';
 
 interface Bounds extends Point { rx: number; rz: number }
@@ -48,7 +49,7 @@ export class MapLabels {
 }
 
 export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side: number, scale: number,
-  center: Point, player: Point, yaw: number, quests: readonly QuestMarker[]) {
+  center: Point, player: Point, yaw: number, quests: readonly QuestMarker[], oreMarkers: readonly MineMarker[] = []) {
   const project = (p: Point) => ({ x: side / 2 + (p.x - center.x) * scale, z: side / 2 + (p.z - center.z) * scale });
   const zoom = scale * map.size / side;
   const small = side < 420, unit = small ? .76 : 1;
@@ -98,7 +99,12 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
     }
     ctx.setLineDash([]);
     // 先保留所有桥和村庄的真实位置，再排文字，避免先排的地名压到相邻图标。
-    const crossings = map.bridges.map(bridge => {
+    for (const { x, z, nodes } of oreMarkers) {
+      if (nodes.length > 1) labels.reserve(x + 3, z, 16, 15);
+      else if (isSilver(nodes[0])) labels.reserve(x, z - 5, 15, 16);
+      else labels.reserve(x, z, 8, 10);
+    }
+    const crossings = map.bridges.filter(b => !b.span?.endsWith('Side') || scale >= .6).map(bridge => {
       const p = project(bridgeCenter(bridge));
       const k = Math.max(unit, Math.min(2, bridge.w * scale / 22));
       icon(p, c => art.crossing(c, bridge.style !== 'timber'), k);
@@ -115,7 +121,7 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
     // 村庄与巡逻点挤在中桥两侧，先排中间几座桥，外围较宽的活动标注可以向两岸让位。
     crossings.sort((a, b) => Math.abs(a.bridge.z - map.size / 2) - Math.abs(b.bridge.z - map.size / 2));
     for (const { bridge, p, k } of crossings) {
-      if (!bridge.name) continue;
+      if (!bridge.name || (bridge.span && bridge.span !== 'westMain')) continue;
       const badge = bridge.id === 'north2' ? art.cargo : bridge.id === 'south3' ? art.dragon : undefined;
       const suffix = badge === art.cargo ? ' · 物资' : badge ? ' · 巨龙' : '';
       const color = badge ? '#852a17' : '#4c2c14';
@@ -130,6 +136,13 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
       if (!label(p, v.name + ' 1–10', color, size + 1, positions, 13 * unit, 'nearby')) {
         label(p, v.name, color, size, positions, 13 * unit, 'nearby');
       }
+    }
+    if (map.expansion.riverSpans) {
+      const p = project(IRON_ISLE);
+      const positions: Position[] = ['above', 'below', 'right', 'left'];
+      const showingIsle = oreMarkers.some(m => m.nodes.some(isSilver));
+      if (!showingIsle && labels.tryReserve(p.x, p.z, 11 * unit, 11 * unit)) icon(p, art.picks);
+      label(p, IRON_ISLE.name, '#572960', size + 1, positions, showingIsle ? 23 : 12 * unit, 'nearby');
     }
     // 次要图标不能遮住已排好的桥名、村名和任务。
     const sites = [];

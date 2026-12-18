@@ -110,7 +110,7 @@ describe('剧情调查布局与宝箱兼容', () => {
   });
 
   it('新增剧情点后宝箱继续读写原有键，不重置轮次与冷却', () => {
-    expect(MAP_LAYOUT_VERSION).toBe(14); expect(CHEST_LAYOUT_VERSION).toBe(8);
+    expect(MAP_LAYOUT_VERSION).toBe(15); expect(CHEST_LAYOUT_VERSION).toBe(8);
     expect(chestWorldKey(20261127)).toBe('20261127:8');
   });
 });

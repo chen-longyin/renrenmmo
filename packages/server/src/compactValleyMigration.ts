@@ -53,24 +53,49 @@ export function compactValleyRelocator(old: GameMap, map: GameMap) {
       !villageAt(villages, x, z) && !houses.some(h => contains(h, { x, z }));
     if (valid(target.x, target.z)) return target;
 
-    // 按距投影点的实际距离选最近格心。搜完一圈后，更远的格心至少相距 r + 0.5 米。
-    const cx = Math.floor(target.x), cz = Math.floor(target.z);
-    let nearest: Point | undefined, best = Infinity;
-    const visit = (x: number, z: number) => {
-      const d = (x - target.x) ** 2 + (z - target.z) ** 2;
-      if (d < best && valid(x, z)) { nearest = { x, z }; best = d; }
-    };
-    for (let r = 0; r < map.size; r++) {
-      for (let i = -r; i <= r; i++) {
-        visit(cx + .5 + i, cz + .5 - r);
-        if (r) visit(cx + .5 + i, cz + .5 + r);
-        if (Math.abs(i) < r) {
-          visit(cx + .5 - r, cz + .5 + i);
-          visit(cx + .5 + r, cz + .5 + i);
-        }
-      }
-      if (nearest && best <= (r + .5) ** 2) return nearest;
-    }
-    throw new Error('迁移 027 找不到原岸的可通行落点');
+    return nearestLand(target, map.size, valid);
   };
+}
+
+/** 迁移 035 只处理失效或归属改变的位置。旧北三桥和被新河道包围的陆地均回原岸。 */
+export function ironIsleRelocator(old: GameMap, map: GameMap) {
+  if (old.seed !== map.seed || old.size !== MAP_SIZE || map.size !== MAP_SIZE ||
+      !old.expansion || old.expansion.riverSpans || !map.expansion?.riverSpans)
+    throw new Error('迁移 035 需要同一种子的布局 14 和 15');
+  const villages = villagePositions(map.size), houses = map.obstacles.filter(o => o.kind === 'house');
+  return (p: Point, faction?: Faction): Point => {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) throw new Error('迁移 035 的坐标无效');
+    const bank = riverBank(old, p.x, p.z);
+    const valid = (x: number, z: number) => isWalkable(map, x, z) && riverBank(map, x, z) === bank;
+    const coord = faction ? playerCoordinate : Math.fround;
+    const at = { x: coord(p.x), z: coord(p.z) };
+    const bridge = (x: number, z: number) => map.terrain[Math.floor(z) * map.size + Math.floor(x)] === Terrain.Bridge;
+    if (valid(at.x, at.z) && (!bridge(at.x, at.z) ||
+      old.terrain[Math.floor(p.z) * old.size + Math.floor(p.x)] === Terrain.Bridge)) return at;
+    const target = { x: Math.max(0, Math.min(map.size - .01, at.x)), z: Math.max(0, Math.min(map.size - .01, at.z)) };
+    return nearestLand(target, map.size, (x, z) => valid(x, z) && !bridge(x, z) &&
+      !villageAt(villages, x, z) && !houses.some(h => contains(h, { x, z })));
+  };
+}
+
+function nearestLand(target: Point, size: number, valid: (x: number, z: number) => boolean): Point {
+  // 按距投影点的实际距离选最近格心。搜完一圈后，更远的格心至少相距 r + 0.5 米。
+  const cx = Math.floor(target.x), cz = Math.floor(target.z);
+  let nearest: Point | undefined, best = Infinity;
+  const visit = (x: number, z: number) => {
+    const d = (x - target.x) ** 2 + (z - target.z) ** 2;
+    if (d < best && valid(x, z)) { nearest = { x, z }; best = d; }
+  };
+  for (let r = 0; r < size; r++) {
+    for (let i = -r; i <= r; i++) {
+      visit(cx + .5 + i, cz + .5 - r);
+      if (r) visit(cx + .5 + i, cz + .5 + r);
+      if (Math.abs(i) < r) {
+        visit(cx + .5 - r, cz + .5 + i);
+        visit(cx + .5 + r, cz + .5 + i);
+      }
+    }
+    if (nearest && best <= (r + .5) ** 2) return nearest;
+  }
+  throw new Error('找不到原岸的可通行落点');
 }

@@ -1,3 +1,4 @@
+import { islandBridges, islandRoads, paintValleyRiver, placeIronIsle } from './riverNetwork';
 import { bridgeCenter, valleyLayout, VILLAGE_ROAD_OFFSET } from './worldLayout';
 import type { Crossing, Discovery } from './worldLayout';
 import { paintGeography, scatterNature } from './geography';
@@ -101,7 +102,10 @@ function carveHouses(blocked: Uint8Array, size: number, obstacles: readonly Obst
   }
 }
 
-export type Bridge = CellRect & Partial<Crossing>;
+export type Bridge = CellRect & Partial<Crossing> & {
+  /** 北三桥的四座独立桥面，共用原渡口编号。 */
+  span?: 'westMain' | 'eastMain' | 'westSide' | 'eastSide';
+};
 
 export interface Landmark extends Point {
   kind: 'village' | 'forest' | 'ruins' | 'meadow' | 'outpost';
@@ -129,6 +133,7 @@ export interface MapExpansion {
   readonly elevation: Uint8Array;
   readonly discoveries: readonly Discovery[];
   readonly riverCenters: Uint16Array;
+  readonly riverSpans?: Uint16Array;
   readonly relic: Point;
   readonly dragon: Point;
   readonly outposts: readonly Point[];
@@ -139,8 +144,14 @@ export function inStarterRegion(map: GameMap, x: number, z: number): boolean {
 }
 
 /** 桥上仍按河道中心分岸；安全区与 PvP 规则不由区域归属决定。 */
-export function riverBank(map: GameMap, x: number, z: number): 'west' | 'east' {
+export function riverBank(map: GameMap, x: number, z: number): 'west' | 'east' | 'island' {
   const row = Math.max(0, Math.min(map.size - 1, Math.floor(z)));
+  const spans = map.expansion?.riverSpans, i = 4 * row;
+  if (spans && spans[i + 2]) {
+    if (x < spans[i + 1]) return 'west';
+    if (x >= spans[i + 2]) return 'east';
+    if (map.terrain[row * map.size + Math.floor(x)] !== Terrain.Bridge) return 'island';
+  }
   return x < (map.expansion?.riverCenters[row] ?? Math.round(map.size * .702)) ? 'west' : 'east';
 }
 
@@ -310,8 +321,13 @@ function generateLegacyMap(seed: number, size: number): GameMap {
   return { seed, size, terrain, blocked, obstacles, bridges, landmarks, sites };
 }
 
-/** 标准世界以两村和七座桥为锚点；小地图仍走原有生成器。 */
-function generateExpandedMap(seed: number, size: number): GameMap {
+/** 迁移 027 的目标和 035 的来源必须是同一张原始 724 格地图。 */
+export function generateValley14(seed: number): GameMap {
+  return generateExpandedMap(seed, MAP_SIZE, false);
+}
+
+/** 标准世界以两村和七个渡口为锚点，小地图仍走原有生成器。 */
+function generateExpandedMap(seed: number, size: number, island = size === MAP_SIZE): GameMap {
   const { center: mid, scale, axis, length, point, crossings, mountains, passes, starters } = valleyLayout(size);
   const ground = emptyMap(size, seed);
   const { terrain, blocked } = ground;
@@ -330,8 +346,9 @@ function generateExpandedMap(seed: number, size: number): GameMap {
     { ...outposts[0], kind: 'outpost', name: '西境哨站' }, { ...outposts[1], kind: 'outpost', name: '东境哨站' },
   ];
 
+  const riverSpans = island ? paintValleyRiver(ground, reserved, riverCenters, crossings) : undefined;
   const phase = mulberry32(seed ^ 0x45789)() * Math.PI * 2;
-  for (let z = 0; z < size; z++) {
+  if (!island) for (let z = 0; z < size; z++) {
     const nearest = Math.min(...crossings.map(b => Math.abs(z - b.row)));
     const bend = Math.min(1, Math.max(0, nearest - 18) / 36);
     const row = z / scale;
@@ -345,7 +362,17 @@ function generateExpandedMap(seed: number, size: number): GameMap {
       reserved[i] = 1;
     }
   }
-  const bridges = crossings.map(b => {
+  const bridges: Bridge[] = crossings.flatMap((b): Bridge[] => {
+    if (riverSpans && b.id === 'north3') {
+      const spans = islandBridges(b, riverSpans);
+      for (const span of spans) {
+        paintRect(terrain, size, span, Terrain.Bridge);
+        paintRect(blocked, size, span, 0);
+        const at = bridgeCenter(span);
+        paintEllipse(reserved, size, at.x, at.z, 22, 12, 1);
+      }
+      return spans;
+    }
     const middle = b.id === 'middle', half = middle ? 13 : 8;
     const bridge = { ...b, x: mid - half, z: b.row - (middle ? 7 : 2), w: half * 2, d: middle ? 15 : 5 };
     paintRect(terrain, size, bridge, Terrain.Bridge);
@@ -353,7 +380,7 @@ function generateExpandedMap(seed: number, size: number): GameMap {
     paintRect(reserved, size, bridge, 1);
     // 主桥集结区、巨龙预警及物资守卫活动面不能被树石占用。
     paintEllipse(reserved, size, mid, b.row, middle ? 43 : 32, middle ? 23 : 19, 1);
-    return bridge;
+    return [bridge];
   });
   const centerOf = (id: Crossing['id']) => bridgeCenter(bridges.find(b => b.id === id)!);
   const road = (radius: number, ...points: Point[]) => paintRoad(terrain, reserved, size, radius, points);
@@ -370,10 +397,12 @@ function generateExpandedMap(seed: number, size: number): GameMap {
     const at = (z: number, x = northSouth) => ({ x, z: axis(z) + .5 });
     const outer = (z: number, offset: number) => at(z, mid + sign * length(offset));
     road(2.4, at(72), at(912), at(964, northSouth + sign * length(35)));
-    road(1.65, at(112, bank), at(912, bank));
+    if (island) islandRoads(sign, road);
+    road(1.65, at(island ? 240 : 112, bank), at(912, bank));
     for (const b of bridges) {
+      if (b.span) continue;
       if (b.id !== 'middle') {
-        const z = b.row + .5;
+        const z = b.row! + .5;
         road(2.49, { x: mid, z }, { x: northSouth + sign * length(30), z });
         continue;
       }
@@ -432,7 +461,7 @@ function generateExpandedMap(seed: number, size: number): GameMap {
       if (terrain[z * size + x] === Terrain.Road) return;
     place(o);
   });
-  const expansion: MapExpansion = { starters, riverCenters, biomes, elevation,
+  const expansion: MapExpansion = { starters, riverCenters, riverSpans, biomes, elevation,
     relic: centerOf('north2'), dragon: centerOf('south3'), outposts, discoveries: [] };
   const map = { ...ground, obstacles, bridges, landmarks, expansion };
   const sites = placeWorldSites(map, reserved);
@@ -443,6 +472,7 @@ function generateExpandedMap(seed: number, size: number): GameMap {
       name: '边境营火', model: 'FirePit', x, z, at: { x, z: z + 1.5 } });
   }
   const discoveries = placeDiscoveries(map, sites, reserved);
+  if (island) placeIronIsle(sites, place, ground);
   scatterNature(ground, reserved, biomes, obstacles);
   keepLandConnected(blocked, size, west.z * size + west.x, obstacles);
   carveHouses(blocked, size, obstacles);

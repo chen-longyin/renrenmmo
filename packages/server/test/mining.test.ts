@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultAppearance, emptyMap, merchantPosition, MINES, MINING_MS, mineWorldKey, playerMaxHp, RUNE_POUCH_LIMIT } from '@mmo/shared';
+import { CORE_VEIN_ID, generateMap, defaultAppearance, emptyMap, merchantPosition, MINES, MINING_MS, mineWorldKey, playerMaxHp, RUNE_POUCH_LIMIT } from '@mmo/shared';
 import type { Inventory, ServerMsg, WorldObject } from '@mmo/shared';
 import { World } from '../src/world';
 import type { WorldPersistence } from '../src/world';
@@ -57,7 +57,7 @@ describe('采矿事务和武器打造', () => {
     w.tick(90+MINING_MS);
     expect(w.getPlayer(c.id)?.items.iron_ore).toBe(9);
     expect(w.getPlayer(a.id)?.items.iron_ore).toBeUndefined();
-    expect(w.interactions.rich.get('mine_rich')).toMatchObject({phase:'cooldown',generation:1});
+    expect(w.interactions.sharedMines.get('mine_rich')).toMatchObject({phase:'cooldown',generation:1});
   });
 
   it('未确认期间不发布背包，结算重试保持原轮次，重进时沿用个人冷却', () => {
@@ -173,5 +173,67 @@ describe('采矿事务和武器打造', () => {
     expect(w.getPlayer(b.id)?.runes.critRate_1).toBe(1);
     expect(w.getPlayer(a.id)?.runes.critRate_1).toBe(RUNE_POUCH_LIMIT);
     expect(w.dropCount).toBe(0);
+  });
+});
+
+describe('铁心洲矿脉争夺', () => {
+  const map = generateMap(20261127);
+  const tool = { pickaxe:'steel' as const };
+  const core = map.sites!.objects.find(n => n.id === CORE_VEIN_ID)!;
+  it.each(map.sites!.objects.filter(o => o.mine === 'core' || o.mine === 'refined'))(
+    '$id 只给首位完成者精铁矿，钢镐、堆叠余量、抢占和冷却由服务器验证', node => {
+      const w = new World(map, () => 0);
+      const n = node.mine === 'core' ? 2 : 1;
+      const bronze = join(w, {}, {}, node.at);
+      const full = join(w, { blade_1:39, refined_iron:21-n }, tool, node.at);
+      const a = join(w, { blade_1:39, refined_iron:20-n }, tool, node.at);
+      const b = join(w, {}, { ...tool, faction:'tidebound' }, node.at);
+      for (const p of [bronze,full]) expect(w.interact(p.id,node.id,0)).toBe(false);
+      expect(w.interact(a.id,node.id,0)).toBe(true);
+      expect(w.interact(b.id,node.id,1)).toBe(false);
+      w.tick(MINING_MS);
+      expect(w.getPlayer(a.id)!.items).toMatchObject({refined_iron:20});
+      expect(w.getPlayer(a.id)!.items.raw_gem).toBeUndefined();
+      expect(w.getPlayer(b.id)!.items.refined_iron).toBeUndefined();
+      const until = MINING_MS + (n === 2 ? 1_200_000 : 2_400_000);
+      expect(w.interactions.sharedMines.get(node.id)).toMatchObject({phase:'cooldown',generation:1,until});
+      expect(w.interact(b.id,node.id,until-1)).toBe(false);
+      expect(w.interact(b.id,node.id,until)).toBe(true);
+    });
+  it('敌方命中中断采集，冷却不启动，双方脱战前不能复采，队友可以接手', () => {
+    const w = new World(map, () => .5);
+    const a = join(w, {}, tool, core.at);
+    const b = join(w, {}, { ...tool, faction:'tidebound' }, {x:core.at.x+1,z:core.at.z});
+    const c = join(w, {}, tool, core.at);
+    expect(w.interact(a.id,core.id,0)).toBe(true);
+    expect(w.setTarget(b.id,a.id)).toBe(true);
+    w.tick(1000);
+    expect(w.getPlayer(a.id)!.hp).toBeLessThan(90);
+    expect(w.interactions.sharedMines.get(core.id)?.phase).toBe('ready');
+    expect(w.getPlayer(a.id)!.items.refined_iron).toBeUndefined();
+    for (const p of [a,b]) expect(w.interact(p.id,core.id,15999)).toBe(false);
+    expect(w.interact(c.id,core.id,15999)).toBe(true);
+    w.cancelInteraction(c.id);
+    expect(w.interact(a.id,core.id,16000)).toBe(true);
+  });
+  it('提醒时刻已过再重启，恢复冷却但不重复播报', () => {
+    const w = new World(map, () => .5);
+    w.interactions.restoreSharedMines([{id:core.id,phase:'cooldown',generation:8,until:59000}],0);
+    const a = join(w,{},tool,core.at);
+    w.tick(1000);
+    expect(a.messages.some(m => m.t === 'systemNotice' && m.text.includes('铁心洲'))).toBe(false);
+    expect(w.interact(a.id,core.id,58000)).toBe(false);
+    expect(w.interact(a.id,core.id,59000)).toBe(true);
+  });
+  it('重启恢复共享冷却，中央矿每轮只向双方提醒一次', () => {
+    const w = new World(map, () => .5);
+    w.interactions.restoreSharedMines([{id:core.id,phase:'ready',generation:5,until:90000}],0);
+    const a = join(w,{},tool,core.at), b = join(w,{},{...tool,faction:'tidebound'},core.at);
+    const notices = (p: typeof a) => p.messages.filter(m=>m.t==='systemNotice' && m.text.includes('铁心洲'));
+    w.tick(29999);
+    expect(notices(a)).toHaveLength(0);
+    for (const now of [30000,31000,89999,90000]) w.tick(now);
+    for (const p of [a,b]) expect(notices(p)).toHaveLength(1);
+    expect(w.interact(b.id,core.id,90000)).toBe(true);
   });
 });

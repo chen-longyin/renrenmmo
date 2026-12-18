@@ -61,13 +61,14 @@ export class SmithPanel {
       action(row, '全部炼制 ×' + max, { action: 'smelt', count: max });
       const steel = this.pickaxe === 'steel';
       const pick = line(this.element, steel ? '钢制矿镐' : '青铜矿镐',
-        steel ? '普通矿和富矿均可采集' : '锻铁锭 ' + ingots + ' / ' + PICKAXE_COST + ' · 升级后解锁富矿');
+        steel ? '可采集普通矿、富矿和精铁矿' : '锻铁锭 ' + ingots + ' / ' + PICKAXE_COST + ' · 升级后解锁富矿和精铁矿');
       const img = document.createElement('img');
       img.src = import.meta.env.BASE_URL + 'ui/pickaxe_' + this.pickaxe + '.webp';
       img.alt = ''; pick.prepend(img);
       if (!steel) action(pick, '升级钢镐', { action: 'upgrade' });
       line(this.element, '普通铁矿脉 · 个人', '每处 3 个铁矿石，15 分钟刷新。额外获得宝石原石的概率为 5%。', 'iron_ore');
       line(this.element, '富铁矿脉 · 共享', '每处 9 个铁矿石，20 分钟刷新。额外获得宝石原石的概率为 20%。', 'raw_gem');
+      line(this.element, '铁心洲精铁矿 · 阵营争夺', '需钢制矿镐。外围每处 1 份，40 分钟刷新。中央每次 2 份，20 分钟刷新。', 'refined_iron');
       this.element.append(uiText('forge-runes-intro', '打开大地图选择矿脉导航。靠近矿脉后点击采集，电脑端也可按 F 采集，移动和受伤会打断采集。'));
     } else {
       const colors = document.createElement('div');

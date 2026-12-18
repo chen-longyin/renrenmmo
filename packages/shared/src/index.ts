@@ -36,3 +36,5 @@ export * from './threat';
 export * from './worldLayout';
 export * from './military';
 export * from './militaryCraft';
+export { IRON_ISLE, CORE_VEIN_ID } from './riverNetwork';
+export { mineDebris, quarryRim, QUARRY_TINT } from './isleScenery';

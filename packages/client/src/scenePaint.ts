@@ -1,38 +1,10 @@
 import * as THREE from 'three';
 import { mulberry32 } from '@mmo/shared';
+import { periodicNoise, repeatingTexture } from './isleSurface';
+export { periodicNoise, repeatingTexture };
 
 export const ROOF_COURSES = 6;
 export const ROOF_COLUMNS = 11;
-
-/** 周期噪声用于画材质，纹理接缝处的值和斜率能对上。 */
-export function periodicNoise(cols: number, rows: number, random: () => number): (u: number, v: number) => number {
-  const values = Float32Array.from({ length: cols * rows }, random);
-  return (u, v) => {
-    const px = (u - Math.floor(u)) * cols;
-    const py = (v - Math.floor(v)) * rows;
-    const x = Math.floor(px);
-    const y = Math.floor(py);
-    const dx = THREE.MathUtils.smoothstep(px - x, 0, 1);
-    const dy = THREE.MathUtils.smoothstep(py - y, 0, 1);
-    const east = (x + 1) % cols;
-    const south = ((y + 1) % rows) * cols;
-    return THREE.MathUtils.lerp(
-      THREE.MathUtils.lerp(values[y * cols + x], values[y * cols + east], dx),
-      THREE.MathUtils.lerp(values[south + x], values[south + east], dx), dy,
-    );
-  };
-}
-
-export function repeatingTexture(data: Uint8Array, side: number, color = false): THREE.DataTexture {
-  const texture = new THREE.DataTexture(data, side, side);
-  texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
 
 function paintGrain(side: number, shade: (u: number, v: number) => number): THREE.DataTexture {
   const pixels = new Uint8Array(side * side * 4);

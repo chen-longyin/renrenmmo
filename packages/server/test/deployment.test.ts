@@ -108,6 +108,8 @@ fi
     if (version >= '028') writeFileSync(join(dir, '028_professions.sql'), '');
     if (version >= '029') writeFileSync(join(dir, '029_ranger_weapons.sql'), '');
     if (version >= '033') writeFileSync(join(dir, '033_character_attributes.sql'), '');
+    if (version >= '034') writeFileSync(join(dir, '034_mining.sql'), '');
+    if (version >= '035') writeFileSync(join(dir, '035_iron_isle.sql'), '');
     writeFileSync(join(repo, 'deploy/backup-world.mjs'), readFileSync(join(source, 'backup-world.mjs')));
     git('add', '.'); git('commit', '-qm', '模拟河谷缩图升级');
     const previous = join(app, 'current/packages/server/migrations');
@@ -118,6 +120,8 @@ fi
       writeFileSync(join(previous, '028_professions.sql'), '');
     }
     if (version >= '033') writeFileSync(join(previous, '029_ranger_weapons.sql'), '');
+    if (version >= '034') writeFileSync(join(previous, '033_character_attributes.sql'), '');
+    if (version >= '035') writeFileSync(join(previous, '034_mining.sql'), '');
     writeFileSync(join(envDir, 'env'), config.replace('DATABASE_URL=production', 'DATABASE_URL=postgres://test:private@localhost/world?options=-c%20search_path%3Ddev'));
     command('pg_dump', `test "$PGPASSWORD" = private && [[ "$*" != *private* && "$*" == *-c%20search_path* ]] || exit 1
 test "\${FAIL_DUMP:-0}" != 1
@@ -306,7 +310,7 @@ it('首次缩图校验积压、备份和种子，失败不丢旧存档，切换�
   expect(f.events().match(/backup/g)).toHaveLength(1);
 });
 
-it.each([['028', '四职业存档'], ['029', '游侠武器'], ['033', '永久属性']])('首次升级 %s 前验证备份，切换失败后不自动退回不兼容的旧服', (version, name) => {
+it.each([['028', '四职业存档'], ['029', '游侠武器'], ['033', '永久属性'], ['034', '矿镐与武器宝石'], ['035', '铁心洲与河谷坐标']])('首次升级 %s 前验证备份，切换失败后不自动退回不兼容的旧服', (version, name) => {
   const f = installation();
   expect(f.run().status).toBe(0);
   const previous = realpathSync(join(f.app, 'current'));

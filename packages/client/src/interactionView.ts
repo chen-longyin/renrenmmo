@@ -9,7 +9,8 @@ import { buildPropBatches, disposePropBatch } from './propBatches';
 import type { Decoration } from './propBatches';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
+import { assembleVein, silverOre, veinStyle } from './isleOre';
+import { MINES, riverBank, MINING_MS, CLIENT_INTERACTION_RANGE, INTERACTION_RANGE, CHESTS, ENHANCE_ERRORS, ITEMS, RUNE_ERRORS, canEquipClass, enhanceCost, prepareEnhance } from '@mmo/shared';
 import type {
   Pickaxe, SmithAction,
   Affix,
@@ -39,7 +40,7 @@ const ERRORS: Record<InteractionError, string> = {
   busy: '请站定，等待当前操作结束',
   key: '缺少对应钥匙',
   combat: '请先脱离战斗并站定',
-  bagFull: '请为矿石和宝石原石预留行囊空间',
+  bagFull: '请为本次采矿产物预留行囊空间',
   depleted: '这处矿脉还没有刷新',
   pickaxe: '请先在本村铁匠处升级钢制矿镐',
   faction: '请前往己方村庄铁匠',
@@ -107,6 +108,7 @@ export class InteractionView {
   private requestId = 0;
   private smithPending?: number;
   private mineWhenArrived = false;
+  private onIsle = false;
   private attempt: { requestId: number; index: number; item: ItemId; target: number; object: WorldObject } | null = null;
   private forgePhase: ForgePhase = 'idle';
   private forgeEligible = false;
@@ -186,7 +188,7 @@ export class InteractionView {
     this.retry.hidden = true;
     // 矿石和原石各自下载。任一文件失败都不阻塞原有场景，重试只补缺项。
     const results = await Promise.allSettled([
-      this.loadProps(), this.loadMinePart('iron_ore'), this.loadMinePart('raw_gem'),
+      this.loadProps(), this.loadMinePart('iron_ore'), this.loadMinePart('raw_gem'), this.loadMinePart('refined_iron'),
     ]);
     this.loading = false;
     if (this.disposed) return;
@@ -196,26 +198,31 @@ export class InteractionView {
     }
   }
 
-  private async loadMinePart(name: 'iron_ore' | 'raw_gem'): Promise<void> {
+  private async loadMinePart(name: 'iron_ore' | 'raw_gem' | 'refined_iron'): Promise<void> {
     if (this.loaded.has(name)) return;
     const crystal = name === 'raw_gem';
-    const targets = this.targets.filter(t => crystal ? t.object.mine === 'rich' : !!t.object.mine);
+    const refined = name === 'refined_iron';
+    const targets = this.targets.filter(({ object: o }) => o.mine &&
+      (crystal ? o.mine === 'rich' : MINES[o.mine].item === name));
     if (!targets.length) return;
     const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/item_${name}.glb`);
     this.resources.push(scene);
     if (this.disposed) { this.releaseResources(); return; }
+    if (refined) silverOre(scene);
     for (const t of targets) {
       if (!t.ore) {
         const rich = t.object.mine === 'rich';
+        const style = t.object.mine === 'core' || t.object.mine === 'refined' ? veinStyle[t.object.mine] : null;
         t.ore = new THREE.Group();
-        t.ore.scale.setScalar(rich ? 2.4 : 1.9);
-        t.ore.position.y = (t.object.rockHeight ?? 1) * .56;
+        t.ore.scale.setScalar(style?.scale ?? (rich ? 2.4 : 1.9));
+        t.ore.position.y = (t.object.rockHeight ?? 1) * (style?.height ?? .56);
         t.ore.visible = this.states.get(t.object.id)?.phase !== 'cooldown';
+        if (refined) t.marker.element.classList.add(t.object.mine === 'core' ? 'core-vein' : 'silver-vein');
         if (rich) t.marker.element.classList.add('rich-vein');
-        t.marker.position.y = Math.max(1.7, t.ore.position.y + (rich ? 1.9 : 1.25));
+        t.marker.position.y = Math.max(1.7, t.ore.position.y + (style?.label ?? (rich ? 1.9 : 1.25)));
         t.root.add(t.ore);
       }
-      const part = scene.clone();
+      const part = refined ? assembleVein(scene, t.object.mine === 'core') : scene.clone();
       if (crystal) {
         part.scale.setScalar(.75);
         part.position.set(.1, .21, .08);
@@ -311,7 +318,8 @@ export class InteractionView {
             object.kind === (camp ? 'campfire' : 'forge') && Math.hypot(x - object.x, z - object.z) < (camp ? 6 : 32));
           const discovery = camp && !anchor ? this.map.expansion?.discoveries.find(
             site => Math.abs(site.x - x) <= 3 && Math.abs(site.z - z) <= 3) : undefined;
-          const area = anchor?.object.id ?? discovery?.name ?? Math.floor(x / 16) + ':' + Math.floor(z / 16);
+          const area = anchor?.object.id ?? discovery?.name ??
+            (riverBank(this.map, x, z) === 'island' ? (z < 95 ? 'isleQuarry' : 'isleCamp') : Math.floor(x / 16) + ':' + Math.floor(z / 16));
           this.decorations.push({ root, x, z, area });
         };
         if (pack === 'camp')
@@ -679,6 +687,9 @@ export class InteractionView {
     faction: Faction | undefined,
     reduced: boolean, moving = false,
   ): void {
+    const island = this.map?.expansion?.riverSpans && riverBank(this.map, x, z) === 'island';
+    if (island && !this.onIsle) this.notify('铁心洲 · 阵营争夺区域');
+    this.onIsle = !!island;
     this.standingAt = dead || moving ? undefined : { x, z };
     this.effects.update(x, z, dt, reduced);
     if (performance.now() >= this.noticeUntil) this.notice.hidden = true;
@@ -734,12 +745,12 @@ export class InteractionView {
       working = this.state?.objectId === o.id;
     if (o.mine && this.mineWhenArrived && near && !moving) {
       this.mineWhenArrived = false;
-      if ((!chest || chest.phase === 'ready') && (o.mine !== 'rich' || this.pickaxe === 'steel')) this.activate();
+      if ((!chest || chest.phase === 'ready') && (!MINES[o.mine].steel || this.pickaxe === 'steel')) this.activate();
     }
     this.action.disabled =
       !near ||
       (o.kind === 'forge' ? faction !== o.faction :
-        this.pending || !!this.state || (!!o.mine && (moving || (!!chest && chest.phase !== 'ready') || (o.mine === 'rich' && this.pickaxe !== 'steel'))) || (o.kind === 'chest' && (!chest || chest.phase !== 'ready')));
+        this.pending || !!this.state || (!!o.mine && (moving || (!!chest && chest.phase !== 'ready') || (MINES[o.mine].steel && this.pickaxe !== 'steel'))) || (o.kind === 'chest' && (!chest || chest.phase !== 'ready')));
     this.action.textContent =
       o.mine ? '采矿（4 秒）' : o.kind === 'forge' ? '铁匠工坊' : o.kind === 'campfire' ? '休息' : '开启（3 秒）';
     this.progress.hidden = !working || (this.state?.phase !== 'opening' && this.state?.phase !== 'mining');
@@ -760,8 +771,8 @@ export class InteractionView {
             : '仅己方铁匠提供服务'
           : o.mine ? chest?.phase === 'cooldown' ? '矿脉枯竭 · ' + mineTime(chest.until - now) + ' 后刷新'
             : chest && chest.phase !== 'ready' ? '已有玩家正在采集'
-            : o.mine === 'rich' ? this.pickaxe === 'steel' ? '全服共享 · 铁矿石 ×9 · 原石 20%' : ERRORS.pickaxe
-            : '个人矿脉 · 铁矿石 ×3 · 原石 5%'
+            : MINES[o.mine].steel && this.pickaxe !== 'steel' ? ERRORS.pickaxe
+            : mineHint(MINES[o.mine])
           : o.kind === 'campfire'
             ? '脱战 6 秒后可休息，每秒额外回复 2% 生命；此处不是安全区'
             : chest?.phase === 'cooldown'
@@ -812,6 +823,11 @@ export class InteractionView {
     this.clearBatches();
     this.releaseResources();
   }
+}
+
+function mineHint(config: typeof MINES[keyof typeof MINES]) {
+  const extra = config.chance ? ' · 原石 ' + config.chance * 100 + '%' : ' · 阵营争夺';
+  return (config.shared ? '全服共享' : '个人矿脉') + ' · ' + ITEMS[config.item].name + ' ×' + config.ore + extra;
 }
 
 function mineTime(ms: number): string {

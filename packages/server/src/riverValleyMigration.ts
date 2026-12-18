@@ -75,7 +75,7 @@ export function valleyRelocator(map: GameMap) {
   };
 }
 
-/** 026、027 共用同一批存档和物资落地规则，坐标转换由各自的布局决定。 */
+/** 026、027、035 共用同一批存档和物资落地规则，坐标转换由各自的布局决定。 */
 export async function migrateValleyPositions(client: PoolClient, seed: number,
   relocate: (p: Point, faction?: Faction) => Point): Promise<void> {
   const key = relicWorldKey(seed), now = Date.now();

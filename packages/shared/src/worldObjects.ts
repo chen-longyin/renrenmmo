@@ -1,7 +1,7 @@
 import { bridgeById, valleyLayout } from './worldLayout';
 import type { Biome, Discovery } from './worldLayout';
 import type { GameMap } from './map';
-import { Terrain } from './map';
+import { Terrain, riverBank } from './map';
 import type { Point } from './pathfinding';
 import { FACTIONS, villagePositions } from './villages';
 import type { Faction } from './villages';
@@ -278,7 +278,8 @@ export function placeDiscoveries(map: GameMap, sites: WorldSites, reserved: Uint
 
 /** 复用已有岩石，不改变地形阻挡。先确定两岸各自的路线，再取最近且有相邻落脚格的岩石。 */
 export function placeMines(map: GameMap, sites: WorldSites, discoveries: Discovery[]): void {
-  const rocks = map.obstacles.filter(o => o.kind === 'rock').map(o => ({
+  const rocks = map.obstacles.filter(o => o.kind === 'rock' &&
+    (!map.expansion?.riverSpans || riverBank(map, o.x + .5, o.z + .5) !== 'island')).map(o => ({
     x: o.x + o.w / 2, z: o.z + o.d / 2, height: o.h,
   }));
   const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);

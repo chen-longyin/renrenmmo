@@ -3226,6 +3226,9 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .world-map canvas { position: relative; display: block; width: 100%; aspect-ratio: 1; touch-action: none; cursor: grab; }
 .world-map canvas:active { cursor: grabbing; }
 .world-map-note { margin: 3px 0 0; color: #59391c; font: 600 13px/1.4 var(--font-display); text-align: center; }
+@media (max-width: 480px), (orientation: landscape) and (max-height: 620px) {
+  .world-map-note { white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
+}
 .world-map-controls { display: flex; justify-content: center; gap: 2px; }
 .world-map-control-out, .world-map-control-locate { margin-left: 12px; }
 .world-map-controls .world-map-control-locate { width: 81px; gap: 4px; color: #ffedbc; }
@@ -4140,3 +4143,5 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .world-map-header .map-mine-filter { position: relative; width: 100%; grid-row: 2; }
 }
 .landmark-sign.rich-vein { color:#ffce62 }
+.landmark-sign.silver-vein { color: #e3bcff; }
+.landmark-sign.core-vein { color: #ffdf82; background: #402453e8; border-color: #d3a950; }

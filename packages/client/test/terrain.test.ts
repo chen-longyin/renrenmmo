@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyMap, Terrain } from '@mmo/shared';
+import { emptyMap, generateMap, Terrain } from '@mmo/shared';
 import { terrainLayers } from '../src/terrain';
 
 describe('地形材质遮罩', () => {
@@ -28,4 +28,12 @@ describe('地形材质遮罩', () => {
     expect(mask(10)).toEqual(Uint8Array.of(0, 0));
     expect(terrainLayers(map)).toEqual(first);
   });
+});
+
+it('平滑过的铁心洲河岸和桥面在每格中心都与服务器的水域一致', () => {
+  const map = generateMap(20261127);
+  const { layers } = terrainLayers(map);
+  const wrong = map.terrain.findIndex((terrain, i) =>
+    terrain === Terrain.Water ? layers[4*i + 3] < 140 : layers[4*i + 3] > 115);
+  expect(wrong).toBe(-1);
 });

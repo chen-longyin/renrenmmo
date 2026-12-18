@@ -565,6 +565,7 @@ export class World {
       worldKey: chestWorldKey(map.seed), objects: map.sites?.objects ?? [],
       reachable: (p, o) => this.pathfinder.lineOfSight(p.x, p.z, o.at.x, o.at.z),
       broadcast: msg => this.broadcastAll(msg),
+      notice: text => this.broadcastAll(this.chat.systemNotice(text)),
       rest: (p, object) => {
         p.restAt = object ? { x: object.x, z: object.z } : undefined;
         this.broadcastNear(p.id, { t: 'restPose', id: p.id, at: p.restAt ?? null });

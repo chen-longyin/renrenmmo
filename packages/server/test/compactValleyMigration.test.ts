@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { expect, it } from 'vitest';
 import {
-  bridgeById, bridgeCenter, generateMap, houseDoorCells, isWalkable, Pathfinder, riverBank,
+  bridgeById, bridgeCenter, generateMap, generateValley14, houseDoorCells, isWalkable, Pathfinder, riverBank,
   SNAPSHOT_EVERY_TICKS, Terrain, TICK_MS, VALLEY_V12_SIZE, villageAt, villagePositions,
 } from '@mmo/shared';
 import type { Point, ServerMsg } from '@mmo/shared';
@@ -13,7 +13,7 @@ import { relicWorldKey } from '../src/relicStore';
 import { World } from '../src/world';
 
 const seed = 20261127;
-const old = generateMap(seed, VALLEY_V12_SIZE), map = generateMap(seed);
+const old = generateMap(seed, VALLEY_V12_SIZE), map = generateValley14(seed);
 const relocate = compactValleyRelocator(old, map);
 
 it('迁移使用的布局 12 与升级前的河道、通行格、地貌、建筑和交互点一致', () => {

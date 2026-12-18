@@ -464,7 +464,7 @@ function defineItems(): Record<ItemId, ItemDef> {
     description: '标记最近一处可开启的已刷新宝箱。没有目标时不会消耗。' });
   add('fire_resist_potion', '抗灼药剂', { quality: 'fine', useEffect: 'fireResist', buyPrice: 90, sellPrice: 22,
     description: '30 秒内降低高阶裂隙恶魔灼热伤害的 30%。' });
-  add('refined_iron', '精铁矿', { stackSize: 20, sellPrice: 8, description: '铁锁箱或巨龙奖励中获得，精雕符文每次需要 2 份。' });
+  add('refined_iron', '精铁矿', { stackSize: 20, sellPrice: 8, description: '用钢制矿镐在铁心洲采集，也可从铁锁箱或巨龙奖励中获得。精雕符文每次需要 2 份。' });
   add('guard_bone', '守军骨片', { quality: 'fine', stackSize: 20, sellPrice: 12,
     description: '击败骷髅幽魂或参与巨龙挑战获得，精雕符文每次需要 2 份。' });
   add('rift_crystal', '裂隙结晶', { quality: 'fine', stackSize: 20, sellPrice: 16,

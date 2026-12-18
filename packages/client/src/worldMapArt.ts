@@ -106,3 +106,15 @@ export function playerArrow(ctx: Pen) {
   ink(ctx, arrow, '', '#741c0b', 1.2);
   ink(ctx, 'M0 -8L6 7 0 4Z', '#a61a0b');
 }
+
+/** 两柄交叉的矿镐，底纹与精铁矿筛选共用紫色。 */
+export function picks(ctx: Pen) {
+  circle(ctx, 11, '#51375b', '#e8bd71', 1.6);
+  for (const sign of [1, -1]) {
+    ctx.save();
+    ctx.rotate(sign * .78);
+    ink(ctx, 'M-1 -6H1V8H-1Z', '#ffcd80', '#38231c', .7);
+    ink(ctx, 'M-7 -4Q-1 -12 7 -4Q1 -6 -7 -4Z', '#edf5ff', brown, .8);
+    ctx.restore();
+  }
+}

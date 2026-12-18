@@ -64,19 +64,19 @@ describe('真实场景道具合批', () => {
     await load();
     expect(retry.hidden).toBe(true);
     const veins = targets.filter(t => t.object.mine);
-    expect(veins).toHaveLength(20);
+    expect(veins).toHaveLength(25);
     for (const t of veins) expect(t.ore?.children).toHaveLength(t.object.mine === 'rich' ? 2 : 1);
     expect(images.size).toBe(13);
     for (const [name, digests] of images) expect(digests.size, name).toBe(1);
     const active = decorations.filter(d => d.root.parent);
-    expect(active).toHaveLength(2 * 9 + 2 * 10 + 4 * 7 + 24 * 4);
+    expect(active).toHaveLength(2 * 9 + 2 * 10 + 4 * 7 + 24 * 4 + 20);
     expect(batches.reduce((sum, m) => sum + indices(m), 0))
       .toBe(active.reduce((sum, d) => sum + indices(d.root), 0));
     expect(active.every(d => !d.root.visible)).toBe(true);
-    // 每村一组纹理、一个木牌批次，另有一组书页。四处营地、二十四处野外景点各一组。
-    expect(batches.length).toBeLessThanOrEqual(33);
+    // 每村一组纹理、一个木牌批次，另有一组书页。四处营地、二十四处野外景点各一组，铁心洲两组。
+    expect(batches.length).toBeLessThanOrEqual(35);
     const trims = batches.filter(b => b.geometry.hasAttribute('propLayer'));
-    expect(trims).toHaveLength(30);
+    expect(trims).toHaveLength(32);
     const sizes = trims.map(m => {
       const color = m.geometry.getAttribute('color');
       expect(color.itemSize).toBe(4);
@@ -84,7 +84,7 @@ describe('真实场景道具合批', () => {
       expect(color.array).toBeInstanceOf(Uint8Array);
       return new Set(m.geometry.getAttribute('propLayer').array).size;
     });
-    expect(sizes.sort()).toEqual([...Array(28).fill(2), 4, 4]);
+    expect(sizes.sort()).toEqual([...Array(30).fill(2), 4, 4]);
     const material = trims[0].material as THREE.MeshStandardMaterial;
     expect(material.aoMap).toBeNull();
     const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <aomap_fragment>' };
@@ -109,7 +109,7 @@ describe('真实场景道具合批', () => {
     await load();
     expect(retry.hidden).toBe(true);
     expect(old.every(b => !b.parent)).toBe(true);
-    expect(batches).toHaveLength(33);
+    expect(batches).toHaveLength(35);
     clear();
   });
 });

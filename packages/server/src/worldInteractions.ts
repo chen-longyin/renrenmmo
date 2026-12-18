@@ -1,5 +1,5 @@
 import {
-  MINING_MS, MINES, miningReward, mineWorldKey,
+  CORE_VEIN_ID, MINING_MS, MINES, miningReward, mineWorldKey,
   CAMP_HEAL_FRACTION,
   CHESTS,
   CHEST_OPEN_MS,
@@ -27,6 +27,8 @@ import type {
 import type { Player } from './entity';
 import type { LootStack, LootTransfer } from './pvpLoot';
 
+const CORE_WARNING_MS = 60_000;
+
 export interface InteractionHost {
   worldKey: string;
   seed?: number;
@@ -34,6 +36,7 @@ export interface InteractionHost {
   blocked?(p: Player): boolean;
   objects: readonly WorldObject[];
   reachable(p: Player, object: WorldObject): boolean;
+  notice?(text: string): void;
   broadcast(message: ServerMsg): void;
   transfer(p: Player, change: LootTransfer, now: number, done: (id: string, at: number) => void): void;
   drops(stacks: LootStack[], id: string, at: number): void;
@@ -48,10 +51,11 @@ interface Action {
 }
 /** 场景物的同步状态机。所有落库工作都经宿主的事务队列完成。 */
 export class WorldInteractions {
-  readonly rich = new Map<string, ChestState>();
+  readonly sharedMines = new Map<string, ChestState>();
   readonly chests = new Map<string, ChestState>();
   private readonly actions = new Map<number, Action>();
   private readonly objects: Map<string, WorldObject>;
+  private warnedCoreGeneration = -1;
   private nextOfferId = 1;
   constructor(
     private readonly host: InteractionHost,
@@ -60,25 +64,28 @@ export class WorldInteractions {
     private readonly affixRandom: () => number = Math.random,
     private readonly miningRandom: () => number = Math.random,
   ) {
-    for (const object of host.objects) if (object.mine === 'rich')
-      this.rich.set(object.id, this.fresh(object.id));
+    for (const object of host.objects) if (object.mine && MINES[object.mine].shared)
+      this.sharedMines.set(object.id, this.fresh(object.id));
     this.objects = new Map(host.objects.map((o) => [o.id, o]));
     for (const object of host.objects)
       if (object.kind === 'chest')
         this.chests.set(object.id, { id: object.id, phase: 'ready', generation: 0, until: 0 });
   }
   private fresh(id: string): ChestState { return { id, phase: 'ready', generation: 0, until: 0 }; }
-  restoreRich(states: ChestState[], now: number, notify = false): void {
+  restoreSharedMines(states: ChestState[], now: number, notify = false): void {
     for (const state of states) {
-      if (!this.rich.has(state.id)) continue;
+      if (!this.sharedMines.has(state.id)) continue;
       const current: ChestState = { ...state, phase: state.until > now ? 'cooldown' : 'ready' };
-      this.rich.set(state.id, current);
+      // 重启恢复已进入最后一分钟的矿脉时，提醒时刻已过，避免再次全服广播。
+      if (state.id === CORE_VEIN_ID && current.phase === 'cooldown' && current.until - now < CORE_WARNING_MS)
+        this.warnedCoreGeneration = current.generation;
+      this.sharedMines.set(state.id, current);
       if (notify) this.host.broadcast({ t: 'mines', states: [{ ...current }] });
     }
   }
   private publishMine(p: Player, state: ChestState): void {
     const message: ServerMsg = { t: 'mines', states: [{ ...state }] };
-    if (this.rich.has(state.id)) this.host.broadcast(message);
+    if (this.sharedMines.has(state.id)) this.host.broadcast(message);
     else p.conn.send(message);
   }
   private miningProblem(p: Player, now: number): InteractionError | null {
@@ -91,8 +98,8 @@ export class WorldInteractions {
     const kind = object.mine!;
     const issue = this.miningProblem(p, now);
     if (issue) return this.error(p, issue);
-    if (kind === 'rich' && p.publishedPickaxe !== 'steel') return this.error(p, 'pickaxe');
-    const map = kind === 'rich' ? this.rich : p.mines;
+    if (MINES[kind].steel && p.publishedPickaxe !== 'steel') return this.error(p, 'pickaxe');
+    const map = MINES[kind].shared ? this.sharedMines : p.mines;
     const state = map.get(object.id) ?? this.fresh(object.id);
     if (state.phase === 'cooldown' && state.until <= now) state.phase = 'ready';
     if (state.phase !== 'ready') return this.error(p, state.phase === 'cooldown' ? 'depleted' : 'busy');
@@ -111,13 +118,13 @@ export class WorldInteractions {
   private mine(action: Action, now: number): void {
     const { p, object, state } = action;
     const kind = object.mine!, config = MINES[kind];
-    const node = (kind === 'rich' ? this.rich : p.mines).get(object.id)!;
+    const node = (MINES[kind].shared ? this.sharedMines : p.mines).get(object.id)!;
     if (this.miningProblem(p, now) || node.phase !== 'opening') return this.cancel(p);
     if (now < state.until) return;
     if (!miningReward(p.bag, kind, true)) {
       this.cancel(p); this.error(p, 'bagFull'); return;
     }
-    p.bag = miningReward(p.bag, kind, this.miningRandom() < config.chance)!;
+    p.bag = miningReward(p.bag, kind, config.chance > 0 && this.miningRandom() < config.chance)!;
     this.host.mining?.(p, null);
     state.phase = node.phase = 'settling';
     state.until = node.until = 0;
@@ -125,7 +132,7 @@ export class WorldInteractions {
     p.conn.send({ t: 'interaction', state: { ...state } });
     // 和宝箱共用条件更新和幂等交易，产物直接进背包，避免个人矿产生公开掉落。
     this.host.transfer(p, { kind: 'chest', worldKey: mineWorldKey(this.host.seed ?? 0,
-      kind === 'rich' ? 0 : p.characterId), objectId: node.id, generation: node.generation,
+      MINES[kind].shared ? 0 : p.characterId), objectId: node.id, generation: node.generation,
       stacks: [], cooldownMs: config.cooldown }, now, (_id, at) => {
       node.generation++;
       node.phase = 'cooldown';
@@ -153,7 +160,7 @@ export class WorldInteractions {
   }
   welcome(p: Player): void {
     if (!this.objects.size) return;
-    p.conn.send({ t: 'mines', pickaxe: p.publishedPickaxe, states: [...this.rich.values(), ...p.mines.values()].map(s => ({ ...s })) });
+    p.conn.send({ t: 'mines', pickaxe: p.publishedPickaxe, states: [...this.sharedMines.values(), ...p.mines.values()].map(s => ({ ...s })) });
     p.conn.send({ t: 'chests', states: [...this.chests.values()].map((s) => ({ ...s })) });
     p.conn.send({ t: 'interaction', state: this.actions.get(p.id)?.state ?? null });
     // 重连回到同一个实体时，把还没选的候选补发给玩家。
@@ -209,7 +216,7 @@ export class WorldInteractions {
     this.actions.delete(p.id);
     if (action.state.phase === 'resting') this.host.rest(p, null);
     if (action.state.phase === 'mining') {
-      const node = (action.object.mine === 'rich' ? this.rich : p.mines).get(action.object.id)!;
+      const node = (MINES[action.object.mine!].shared ? this.sharedMines : p.mines).get(action.object.id)!;
       node.phase = 'ready'; node.until = 0;
       this.host.mining?.(p, null);
       this.publishMine(p, node);
@@ -276,7 +283,13 @@ export class WorldInteractions {
   }
 
   tick(now: number): void {
-    for (const node of this.rich.values()) if (node.phase === 'cooldown' && now >= node.until) {
+    const core = this.sharedMines.get(CORE_VEIN_ID);
+    if (core?.phase === 'cooldown' && core.until > now && core.until - now <= CORE_WARNING_MS &&
+        core.generation !== this.warnedCoreGeneration) {
+      this.warnedCoreGeneration = core.generation;
+      this.host.notice?.('铁心洲中央的富集精铁矿脉将在一分钟内刷新。');
+    }
+    for (const node of this.sharedMines.values()) if (node.phase === 'cooldown' && now >= node.until) {
       node.phase = 'ready';
       this.host.broadcast({ t: 'mines', states: [{ ...node }] });
     }

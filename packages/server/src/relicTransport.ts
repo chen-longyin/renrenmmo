@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { FACTION_NAMES, RELIC, bagRoom, mentorPosition, patrolSites, putInBag } from '@mmo/shared';
+import { FACTION_NAMES, RELIC, riverBank, IRON_ISLE, bagRoom, mentorPosition, patrolSites, putInBag } from '@mmo/shared';
 import type { CarrierMarker, GameMap, Point, RelicChannel, RelicRequest, RelicStatus, ServerMsg } from '@mmo/shared';
 import type { Player } from './entity';
 import type { Cargo, Depot, RelicChange, RelicSave } from './relicStore';
@@ -181,6 +181,7 @@ export class RelicTransport {
   }
   private region(p: Point): string {
     if (Math.hypot(p.x - this.site.x, p.z - this.site.z) < 10) return '北二桥附近';
+    if (riverBank(this.map, p.x, p.z) === 'island') return IRON_ISLE.name;
     const regions = [...this.map.landmarks, ...this.map.bridges.map(b =>
       ({ x: b.x+b.w/2, z: b.z+b.d/2, name: b.name ?? '河桥' }))];
     const distance = (at: Point) => Math.hypot(p.x-at.x, p.z-at.z);

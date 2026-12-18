@@ -1,8 +1,10 @@
-import { loadMapFont } from './mapFonts';
-import { MAP_SIZE, type GameMap, type Point } from '@mmo/shared';
+import { loadMapFont, mapFont } from './mapFonts';
+import { MAP_SIZE, type ChestState, type GameMap, type Point, type WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
+import { picks } from './worldMapArt';
 import { paintMapLabels } from './worldMapLabels';
+import { hitMineMarker, isSilver, layoutMineMarkers, MINE_BADGE, mineGroupScale, type MineMarker } from './mineMarkers';
 
 const SIDE = 720;
 
@@ -37,19 +39,21 @@ export class WorldMapPanel {
   private lastPlayerPaint = 0;
   private center: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private scale = 1;
-  onMine?: (object: import('@mmo/shared').WorldObject) => void;
+  onMine?: (object: WorldObject) => void;
   private mineMode = 0;
-  private tap?: Point;
-  private mineStates = new Map<string, import('@mmo/shared').ChestState>();
+  private markers: MineMarker[] = [];
+  private tap?: { start: Point; marker: MineMarker };
+  private mineStates = new Map<string, ChestState>();
   private clock = () => 0;
-  setMines(states: import('@mmo/shared').ChestState[], clock: () => number) {
+  setMines(states: ChestState[], clock: () => number) {
     for (const s of states) this.mineStates.set(s.id, s);
     this.clock = clock;
     this.draw();
   }
   private get mines() {
     return this.map?.sites?.objects.filter(o => o.mine && (this.mineMode === 1 ||
-      (this.mineMode === 2 && o.mine === 'normal') || (this.mineMode === 3 && o.mine === 'rich'))) ?? [];
+      (this.mineMode === 2 && o.mine === 'normal') || (this.mineMode === 3 && o.mine === 'rich') ||
+      (this.mineMode === 4 && isSilver(o)))) ?? [];
   }
   private readonly pointers = new Map<number, Point>();
 
@@ -65,13 +69,14 @@ export class WorldMapPanel {
     const filter = document.createElement('button');
     filter.type = 'button'; filter.className = 'map-mine-filter';
     filter.setAttribute('aria-label', '切换矿脉显示');
-    const names = ['矿脉', '全部矿', '普通矿', '富矿'];
+    const names = ['矿脉', '全部矿', '普通矿', '富矿', '精铁矿'];
     filter.textContent = names[0];
     filter.onclick = () => {
+      this.tap = undefined;
       this.mineMode = (this.mineMode + 1) % names.length;
       filter.textContent = names[this.mineMode];
       filter.setAttribute('aria-pressed', String(!!this.mineMode));
-      note.textContent = this.mineMode ? '轻点矿脉导航 · 青色个人矿 · 金色共享矿 · 灰色冷却中' :
+      note.textContent = this.mineMode ? '点双镐放大，点单矿导航\n青色普通　金色富矿　紫色精铁　灰色冷却' :
         '虚线内为新手区，放大可查看营火和野外景点。';
       this.draw();
     };
@@ -104,14 +109,18 @@ export class WorldMapPanel {
     this.element.append(top, header, frame, note, controls, top.cloneNode());
     this.canvas.addEventListener('pointerdown', event => {
       event.preventDefault(); this.canvas.setPointerCapture(event.pointerId);
-      this.pointers.set(event.pointerId, this.pointer(event));
-      this.tap = this.pointers.size === 1 ? this.pointer(event) : undefined;
+      const start = this.pointer(event);
+      this.pointers.set(event.pointerId, start);
+      // 按下时就取屏幕上那一帧的矿点，角色移动或状态更新重绘时也不会点到旁边的矿。
+      const k = this.canvas.clientWidth / SIDE;
+      const marker = this.pointers.size === 1 && hitMineMarker(this.markers, { x: start.x * k, z: start.z * k });
+      this.tap = marker ? { start, marker } : undefined;
     });
     this.canvas.addEventListener('pointermove', event => {
       const previous = this.pointers.get(event.pointerId);
       if (!previous) return;
       const current = this.pointer(event);
-      if (this.tap && Math.hypot(current.x-this.tap.x,current.z-this.tap.z) > 8) this.tap = undefined;
+      if (this.tap && Math.hypot(current.x - this.tap.start.x, current.z - this.tap.start.z) > 8) this.tap = undefined;
       this.pointers.set(event.pointerId, current);
       if (this.pointers.size === 1) {
         this.center.x -= (current.x - previous.x) / this.scale;
@@ -134,10 +143,16 @@ export class WorldMapPanel {
       const tap = this.tap;
       this.tap = undefined;
       if (!this.pointers.delete(event.pointerId) || !tap || event.type !== 'pointerup' || !this.mineMode) return;
-      const distance = (p: Point) => Math.hypot(tap.x - SIDE / 2 - (p.x - this.center.x) * this.scale,
-        tap.z - SIDE / 2 - (p.z - this.center.z) * this.scale);
-      const nearest = this.mines.sort((a,b) => distance(a) - distance(b))[0];
-      if (nearest && distance(nearest) <= 16 * SIDE / this.canvas.clientWidth) this.onMine?.(nearest);
+      const { anchor, nodes } = tap.marker;
+      if (nodes.length === 1) {
+        this.onMine?.(nodes[0]);
+      } else if (this.map) {
+        this.center = { x: anchor.x, z: anchor.z };
+        const side = this.canvas.clientWidth;
+        const scale = mineGroupScale(tap.marker, side, this.scale * side / SIDE);
+        this.scale = Math.min(8 * SIDE / this.map.size, scale * SIDE / side);
+        this.clamp(); this.draw();
+      }
     };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
@@ -150,6 +165,7 @@ export class WorldMapPanel {
 
   setMap(map: GameMap, atlas: HTMLCanvasElement | null): void {
     this.mineStates.clear();
+    this.markers = []; this.tap = undefined;
     this.map = map; this.atlas = atlas; this.view = null;
     this.center = { x: map.size / 2, z: map.size / 2 };
     this.scale = SIDE / map.size;
@@ -192,7 +208,10 @@ export class WorldMapPanel {
     queueMicrotask(() => this.draw());
   }
 
-  hide(): void { this.element.hidden = true; this.pointers.clear(); }
+  hide(): void {
+    this.element.hidden = true; this.pointers.clear();
+    this.markers = []; this.tap = undefined;
+  }
 
   private pointer(event: MouseEvent): Point {
     const box = this.canvas.getBoundingClientRect();
@@ -203,6 +222,7 @@ export class WorldMapPanel {
   private pan(x: number, z: number): void { this.center.x += x; this.center.z += z; this.clamp(); this.draw(); }
 
   private zoom(factor: number, focus: Point = { x: SIDE / 2, z: SIDE / 2 }): void {
+    this.tap = undefined;
     this.adjustZoom(factor, focus);
     this.clamp(); this.draw();
   }
@@ -237,21 +257,54 @@ export class WorldMapPanel {
     ctx.clearRect(0, 0, resolution, resolution);
     this.view.draw(ctx, resolution, this.center, this.scale * resolution / SIDE);
     ctx.setTransform(resolution / side, 0, 0, resolution / side, 0, 0);
-    paintMapLabels(ctx, map, side, scale, this.center, this.player, this.yaw, this.questMarkers);
-    if (!this.mineMode) return;
+    this.markers = this.mineMode ? layoutMineMarkers(this.mines, this.player, this.center, scale, side) : [];
+    paintMapLabels(ctx, map, side, scale, this.center, this.player, this.yaw, this.questMarkers, this.markers);
+    if (!this.markers.length) return;
     const now = this.clock();
-    ctx.save(); ctx.textAlign = 'center'; ctx.lineWidth = 2; ctx.font = 'bold 11px sans-serif';
-    for (const node of this.mines) {
+    ctx.save(); ctx.textAlign = 'center'; ctx.lineWidth = 2; ctx.font = mapFont('hud', 11);
+    // 先画引线，再画图标。偏移可能在任意方向，靠近人物的一端留出箭头的位置。
+    ctx.strokeStyle = '#573850';
+    for (const { x, z, anchor } of this.markers) {
+      const dx = side / 2 + (anchor.x - this.center.x) * scale - x;
+      const dz = side / 2 + (anchor.z - this.center.z) * scale - z;
+      const length = Math.hypot(dx, dz);
+      if (length <= 11) continue;
+      ctx.beginPath(); ctx.moveTo(x, z);
+      ctx.lineTo(x + dx * (1 - 11 / length), z + dz * (1 - 11 / length)); ctx.stroke();
+    }
+    for (const { x, z: y, nodes } of this.markers) {
+      const node = nodes[0];
+      if (nodes.length > 1) {
+        const available = nodes.filter(n => {
+          const s = this.mineStates.get(n.id);
+          return !s || s.phase === 'ready' || (s.phase === 'cooldown' && s.until <= now);
+        }).length;
+        ctx.save();
+        ctx.translate(x, y);
+        picks(ctx);
+        ctx.fillStyle = !available ? '#d7d4d1' : node.mine === 'normal' ? '#54e1df' : '#ffdc82';
+        ctx.strokeStyle = '#362039';
+        ctx.beginPath(); ctx.arc(MINE_BADGE.x, MINE_BADGE.z, MINE_BADGE.radius, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#31173c'; ctx.fillText(String(available), MINE_BADGE.x, MINE_BADGE.z + 4);
+        ctx.restore();
+        continue;
+      }
       const state = this.mineStates.get(node.id);
-      const x = side / 2 + (node.x - this.center.x) * scale, y = side / 2 + (node.z - this.center.z) * scale;
       const seconds = state ? Math.ceil((state.until - now) / 1000) : 0;
-      const rich = node.mine === 'rich', r = rich ? 9 : 7;
-      ctx.beginPath(); ctx.moveTo(x, y-r); ctx.lineTo(x+r*.82,y); ctx.lineTo(x,y+r); ctx.lineTo(x-r*.82,y); ctx.closePath();
-      ctx.strokeStyle = '#302316'; ctx.fillStyle = seconds > 0 ? '#979388' : rich ? '#ffcb44' : '#54e1df';
-      ctx.fill(); ctx.stroke();
+      const rich = node.mine === 'rich', core = node.mine === 'core', r = core ? 10 : rich || isSilver(node) ? 9 : 7;
+      const busy = state?.phase === 'opening' || state?.phase === 'settling';
+      ctx.strokeStyle = core ? '#ffda72' : '#302316';
+      ctx.fillStyle = seconds > 0 || busy ? '#979388' : isSilver(node) ? '#9c53d9' : rich ? '#ffcb44' : '#54e1df';
+      const diamond = (cx: number) => {
+        ctx.beginPath(); ctx.moveTo(cx, y-r); ctx.lineTo(cx+r*.74,y); ctx.lineTo(cx,y+r); ctx.lineTo(cx-r*.74,y);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      };
+      if (core) diamond(x - 4);
+      diamond(core ? x + 4 : x);
+      ctx.strokeStyle = '#302316';
       if (seconds > 0 && state?.phase === 'cooldown') {
         const left = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
-        ctx.fillStyle = '#fff3d3'; ctx.strokeText(left,x,y-9); ctx.fillText(left,x,y-9);
+        ctx.fillStyle = '#fff3d3'; ctx.strokeText(left,x,y-12); ctx.fillText(left,x,y-12);
       }
     }
     ctx.restore();

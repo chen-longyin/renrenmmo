@@ -1,4 +1,4 @@
-import { bridgeCenter, isWalkable, VILLAGE_ROAD_OFFSET, villageAt, villagePositions } from '@mmo/shared';
+import { bridgeCenter, isWalkable, riverBank, VILLAGE_ROAD_OFFSET, villageAt, villagePositions } from '@mmo/shared';
 import type { GameMap, Pathfinder, Point } from '@mmo/shared';
 
 const GRID = 32;
@@ -150,17 +150,34 @@ export function bridgeRoute(map: GameMap, finder: Finder, from: Point, target: P
   const home = source ?? villageAt(villages, target.x, target.z);
   if (!home) return null;
   const start = source ? from : target, goal = source ? target : from;
-  const bridge = map.bridges.find(b => distance(bridgeCenter(b), goal) < 4);
-  if (!bridge) return null;
-  const x = home.x + (home.faction === 'stonewatch' ? VILLAGE_ROAD_OFFSET : -VILLAGE_ROAD_OFFSET);
-  const turn = { x, z: home.z + .5 }, at = { x, z: bridgeCenter(bridge).z };
-  const path = finder.findPath(start.x, start.z, turn.x, turn.z);
-  if (!path || !finder.lineOfSight(x, turn.z, x, at.z)) return null;
-  if (turn.z !== at.z) path.push(at);
-  const crossing = finder.findPath(x, at.z, goal.x, goal.z);
-  if (!crossing) return null;
-  path.push(...crossing.slice(1));
-  return source ? path : path.reverse();
+  const island = riverBank(map, goal.x, goal.z) === 'island';
+  const west = home.faction === 'stonewatch';
+  const entrances = map.bridges.filter(b => island
+    ? b.span?.startsWith(west ? 'west' : 'east')
+    : distance(bridgeCenter(b), goal) < 4);
+  if (!entrances.length) return null;
+  const x = home.x + (west ? VILLAGE_ROAD_OFFSET : -VILLAGE_ROAD_OFFSET);
+  const turn = { x, z: home.z + .5 };
+  const approach = finder.findPath(start.x, start.z, x, turn.z);
+  if (!approach) return null;
+  // 先沿本岸干道走到桥头。岛上目标经实际桥面接入短途寻路，主桥封闭仍可绕侧桥。
+  for (const b of entrances.sort((a, b) => b.d - a.d)) {
+    const z = bridgeCenter(b).z;
+    if (!finder.lineOfSight(x, turn.z, x, z)) continue;
+    const path = approach.slice();
+    if (turn.z !== z) path.push({ x, z });
+    if (island) {
+      const end = west ? b.x + b.w + 2 : b.x - 2;
+      if (!finder.lineOfSight(x, z, end, z)) continue;
+      path.push({ x: end, z });
+    }
+    const last = path.at(-1)!;
+    const crossing = finder.findPath(last.x, z, goal.x, goal.z);
+    if (!crossing) continue;
+    path.push(...crossing.slice(1));
+    return source ? path : path.reverse();
+  }
+  return null;
 }
 
 /** 大地图导航的稀疏路网；每一段仍须使用普通寻路和 moveTo。 */

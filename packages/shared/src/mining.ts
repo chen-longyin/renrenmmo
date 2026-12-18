@@ -11,8 +11,10 @@ export const MINING_MS = 4000;
 export const PICKAXE_COST = 6;
 export const ORE_PER_INGOT = 3;
 export const MINES = {
-  normal: { ore: 3, chance: .05, cooldown: 900_000 },
-  rich: { ore: 9, chance: .20, cooldown: 1200_000 },
+  normal: { item: 'iron_ore', shared: false, steel: false, ore: 3, chance: .05, cooldown: 900_000 },
+  rich: { item: 'iron_ore', shared: true, steel: true, ore: 9, chance: .20, cooldown: 1200_000 },
+  refined: { item: 'refined_iron', shared: true, steel: true, ore: 1, chance: 0, cooldown: 2400_000 },
+  core: { item: 'refined_iron', shared: true, steel: true, ore: 2, chance: 0, cooldown: 1200_000 },
 } as const;
 export type MineKind = keyof typeof MINES;
 export type Pickaxe = 'bronze' | 'steel';
@@ -22,8 +24,8 @@ export function mineWorldKey(seed: number, characterId = 0) { return 'mine:1:' +
 
 export function miningReward(bag: Bag, kind: MineKind, extra: boolean): Bag | null {
   const next = { ...bag, slots: cloneSlots(bag.slots) };
-  const { ore } = MINES[kind];
-  if (putInBag(next, 'iron_ore', ore) !== ore || (extra && !putInBag(next, 'raw_gem', 1))) return null;
+  const { item, ore, chance } = MINES[kind];
+  if (putInBag(next, item, ore) !== ore || (extra && chance > 0 && !putInBag(next, 'raw_gem', 1))) return null;
   return next;
 }
 
@@ -79,7 +81,7 @@ export function prepareSmith(bag: Bag, pickaxe: Pickaxe, req: SmithAction): stri
       if (pickaxe === 'steel') return '已拥有钢制矿镐。';
       if (!takeFromBag(next, 'forge_ingot', PICKAXE_COST)) return '锻铁锭不足。';
       pickaxe = 'steel';
-      text = '已获得钢制矿镐，可以采集富铁矿脉。';
+      text = '已获得钢制矿镐，可以采集富铁矿脉和精铁矿脉。';
       break;
     case 'cut':
       if (!takeFromBag(next, 'raw_gem', gemCost(req.gem))) return '宝石原石不足。';

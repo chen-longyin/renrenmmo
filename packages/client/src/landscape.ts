@@ -1,12 +1,13 @@
 import { mountainGeometry } from './relief';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { Biome, mulberry32, Terrain, VEGETATION, villagePositions } from '@mmo/shared';
+import { Biome, mineDebris, mulberry32, Terrain, VEGETATION, villagePositions } from '@mmo/shared';
 import type { Bridge, Discovery, GameMap, Obstacle, Point, Village } from '@mmo/shared';
 import { FACTION_CRESTS } from './ui';
 import { Scenery, SceneryResources } from './scenery';
 import { LandscapeChunks, OUTER_CHUNK_SIZE as chunkSize } from './landscapeChunks';
 import { addGroundCover, reservedGround } from './groundCover';
+import { riverDetails, type RiverDetail } from './isleSurface';
 import { createTerrain } from './terrain';
 import { VillageBuildings } from './villageBuildings';
 import type { SurfaceDetails } from './surfaceDetails';
@@ -59,7 +60,25 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
   const viewProjection = new THREE.Matrix4();
   const chunkKey = (x: number, z: number) => `${x}:${z}`;
   const reserved = reservedGround(map);
-  const surface = createTerrain(map, textures, prepared);
+  const details = map.expansion?.riverSpans && nature ? riverDetails(map.expansion.riverSpans, map.size,
+    (x, z) => map.terrain[z * map.size + x] === Terrain.Water, mulberry32(map.seed ^ 0x927da)) : [];
+  const chunkDetails = new Map<string, RiverDetail[]>();
+  const groupDetail = (detail: RiverDetail) => {
+    const [x,,z] = detail.position;
+    const key = chunkKey(Math.floor(x / chunkSize), Math.floor(z / chunkSize));
+    const entries = chunkDetails.get(key) ?? [];
+    entries.push(detail); chunkDetails.set(key, entries);
+  };
+  details.forEach(groupDetail);
+  for (const node of map.sites?.objects ?? []) {
+    if (node.mine !== 'core' && node.mine !== 'refined') continue;
+    const rng = mulberry32(map.seed ^ Math.imul(node.x, 143) ^ Math.floor(node.z));
+    for (const chip of mineDebris(node.x, node.z, node.mine === 'core', rng)) {
+      groupDetail({ layer: 'gravel', name: 'Pebble_Round_2', position: [chip.x, -.015, chip.z],
+        size: [chip.width, chip.height, chip.depth], yaw: chip.yaw, slope: 0 });
+    }
+  }
+  const surface = createTerrain(map, textures, prepared, details);
   group.add(surface.ground, surface.river, scenery.group);
 
   const random = mulberry32(map.seed ^ 0xf132ac43);
@@ -118,6 +137,8 @@ export function createLandscape(map: GameMap, textures: LandscapeTextures, natur
     }
     const relief = mountainGeometry(map, bounds.x, bounds.z, chunkSize);
     if (relief) chunk.addRelief(relief, resources);
+    for (const { layer, name, position, size, yaw } of chunkDetails.get(key) ?? [])
+      chunk.addNature(layer, name, position, size, yaw);
     addShoreDetails(chunk, map, rand, bounds);
     addPlants(chunk, map, rand, bounds);
     if (nature) addGroundCover(chunk, map, reserved, bounds);
@@ -567,7 +588,8 @@ function addSigns(scenery: Scenery, group: THREE.Group, map: GameMap): void {
     }
     for (const bridge of map.bridges) if (bridge.name) {
       for (const x of [bridge.x - 3, bridge.x + bridge.w + 3]) {
-        post({ x, z: bridge.z + bridge.d + 1.2 }, bridge.name, 1.78);
+        const name = bridge.span ? bridge.span.endsWith('Side') ? '铁心洲 · 侧桥' : '北三桥 · 铁心洲' : bridge.name;
+        post({ x, z: bridge.z + bridge.d + 1.2 }, name, 1.78);
       }
     }
     for (const site of map.expansion.discoveries) post({ x: site.x - 3.6, z: site.z + .5 }, site.name, 1.85);

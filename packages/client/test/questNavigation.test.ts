@@ -123,9 +123,9 @@ describe('任务分段导航', () => {
     }
   });
 
-  it('从两村出发的实际分段指令均合法，到中桥和北二桥的实走距离相差不超过 5%', () => {
+  it('两村到中桥、北二桥与铁心洲的实际分段指令均合法，实走距离相差不超过 5%', () => {
     const map = generateMap(20261127);
-    for (const target of [map.expansion!.relic, bridgeCenter(bridgeById(map, 'middle')!)]) {
+    for (const target of [map.expansion!.relic, bridgeCenter(bridgeById(map, 'middle')!), map.sites!.objects.find(o => o.mine === 'core')!.at]) {
       const distances = villagePositions(map.size).map(village => {
         const start = { x: village.x + .5, z: village.z + .5 };
         const s = setup(map, start);

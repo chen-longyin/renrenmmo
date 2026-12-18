@@ -10,7 +10,7 @@ import { KeyboardMovement } from '../src/keyboardMovement';
 import { Targeting } from '../src/targeting';
 import { InteractionView } from '../src/interactionView';
 import { DuelSession } from '../src/duelSession';
-import { FACTIONS, generateMap, INTERP_DELAY_MS, STATE_MOVING, villagePositions } from '@mmo/shared';
+import { FACTIONS, generateMap, generateValley14, INTERP_DELAY_MS, STATE_MOVING, villagePositions } from '@mmo/shared';
 
 const self = { x: 100.5, z: 100.5 };
 const melee = attackProfile({}), pistol = attackProfile({ mainHand: 'pistol_1' });
@@ -829,8 +829,8 @@ describe('键盘移动接入', () => {
     expect(s.local.display.z).toBeCloseTo(end + .01, 8);
   });
 
-  function runForward(x: number, z: number, yawDegrees: number, frames: number, joystick = false) {
-    const map = generateMap(20261127), pathfinder = new Pathfinder(map);
+  function runForward(x: number, z: number, yawDegrees: number, frames: number, joystick = false, map = generateMap(20261127)) {
+    const pathfinder = new Pathfinder(map);
     const s = gameSetup(), local = new LocalPlayer(map), world = new World(map, () => .5);
     const keyboard = new KeyboardMovement();
     let now = 0, stops = 0, peak = 0, backward = 0, stopOrders = 0;
@@ -895,9 +895,13 @@ describe('键盘移动接入', () => {
     expect(result.backward).toBeLessThan(.02);
   });
 
-  it.each([[367.77, 141.32, 45], [113.5, 65.5, 225]])(
-    '在 (%s, %s) 按住 W 靠墙，走完最后一段后停稳，不被静止快照拉回', (x, z, yaw) => {
-      const result = runForward(x, z, yaw, 180);
+  // 旧岸回归点在新版分汊汇流处落水。保留原场景，另测新东岸。
+  it.each([[367.77, 141.32, 45, generateValley14], [380.77, 141.32, 45, generateMap],
+    [113.5, 65.5, 225, generateMap]] as const)(
+    '在 (%s, %s) 按住 W 靠墙，走完最后一段后停稳，不被静止快照拉回', (x, z, yaw, makeMap) => {
+      const map = makeMap(20261127);
+      expect(isWalkable(map, x, z)).toBe(true);
+      const result = runForward(x, z, yaw, 180, false, map);
       expect(result.peak).toBeGreaterThan(1.5);
       expect(result.stops).toBeGreaterThan(30);
       expect(result.backward).toBeLessThan(.02);

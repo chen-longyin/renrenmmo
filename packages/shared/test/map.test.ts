@@ -52,15 +52,15 @@ describe('探索地图', () => {
     }
   });
 
-  it('中桥十五格宽，南北各三座五格宽的桥分别连通河岸，桥外的水面不可走', () => {
+  it('中桥十五格宽，北三桥四座桥面和其他五座桥连通河岸和铁心洲，桥外的水面不可走', () => {
     const map = generateMap(20261127);
     const c = map.size / 2;
     const pathfinder = new Pathfinder(map);
-    expect(map.bridges).toHaveLength(7);
-    expect(map.bridges.map(b => b.z + Math.floor(b.d / 2))).toEqual([79, 170, 271, 362, 453, 554, 645]);
-    expect(map.bridges.map(b => b.name)).toEqual(['北三桥', '北二桥', '北一桥', '中桥', '南一桥', '南二桥', '南三桥']);
-    for (const { x, z, w, d, id } of map.bridges) {
-      expect(d).toBe(id === 'middle' ? 15 : 5);
+    expect(map.bridges).toHaveLength(10);
+    expect(map.bridges.map(b => b.z + Math.floor(b.d / 2))).toEqual([79, 79, 45, 45, 170, 271, 362, 453, 554, 645]);
+    expect([...new Set(map.bridges.map(b => b.name))]).toEqual(['北三桥', '北二桥', '北一桥', '中桥', '南一桥', '南二桥', '南三桥']);
+    for (const { x, z, w, d, id, span } of map.bridges) {
+      expect(d).toBe(id === 'middle' ? 15 : span?.endsWith('Main') ? 9 : 5);
       for (let row = z; row < z + d; row++) {
         expect(pathfinder.lineOfSight(x + 0.5, row + 0.5, x + w - 0.5, row + 0.5)).toBe(true);
         for (let col = x; col < x + w; col++) expect(map.terrain[row * map.size + col]).toBe(Terrain.Bridge);
@@ -95,16 +95,16 @@ describe('探索地图', () => {
     }
   });
 
-  it('标准世界面积减半，村庄、哨站建筑、交互对象、桥面和景点完整保留', () => {
+  it('标准世界面积减半，村庄、哨站建筑、交互对象、北三桥以外的桥面和原有景点完整保留', () => {
     const map = generateMap(20261127), old = generateMap(map.seed, VALLEY_V12_SIZE);
     expect(map.size).toBe(724);
     expect(map.size ** 2 / old.size ** 2).toBeCloseTo(.5, 3);
     const features = (m: GameMap) => ({
       landmarks: m.landmarks.map(l => l.name),
-      bridges: m.bridges.map(({ id, w, d, style }) => ({ id, w, d, style })),
+      bridges: m.bridges.filter(b => b.id !== 'north3').map(({ id, w, d, style }) => ({ id, w, d, style })),
       objects: m.sites!.objects.filter(o => !o.mine).map(o => [o.id, o.model, o.chest]),
       story: m.sites!.story!.map(o => o.id),
-      props: m.sites!.props.map(o => [o.model, o.height]),
+      props: m.sites!.props.filter(p => riverBank(m, p.x, p.z) !== 'island').map(o => [o.model, o.height]),
       discoveries: m.expansion!.discoveries.map(d => d.name),
       buildings: m.obstacles.filter(o => o.kind !== 'tree' && o.kind !== 'rock').map(o => {
         const anchor = m.landmarks.filter(l => l.kind !== 'forest' && l.kind !== 'meadow')

@@ -20,7 +20,7 @@ import {
   generateMap,
   isWalkable,
   MAP_LAYOUT_VERSION,
-  chestWorldKey, mineWorldKey,
+  chestWorldKey, mineWorldKey, MINES,
   GAME_PROTOCOL_VERSION,
   MONSTER_COUNT,
   monsterPopulation,
@@ -148,11 +148,11 @@ async function main(): Promise<void> {
     },
   }, compute);
   world.military.ledger.restore(await loadMilitary(pool));
-  const personalNodes = (map.sites?.objects ?? []).filter(o => o.mine === 'normal').map(o => o.id);
-  const rich = await loadChestStates(pool, mineWorldKey(map.seed), [...world.interactions.rich.keys()]);
+  const personalNodes = (map.sites?.objects ?? []).filter(o => o.mine && !MINES[o.mine].shared).map(o => o.id);
+  const sharedMines = await loadChestStates(pool, mineWorldKey(map.seed), [...world.interactions.sharedMines.keys()]);
   const relative = (s: import('@mmo/shared').ChestState): import('@mmo/shared').ChestState =>
     s.until <= Date.now() ? { ...s, phase: 'ready', until: 0 } : { ...s, until: s.until - performance.timeOrigin };
-  world.interactions.restoreRich(rich.map(relative), performance.now());
+  world.interactions.restoreSharedMines(sharedMines.map(relative), performance.now());
   const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
     (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
   world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
@@ -200,7 +200,7 @@ async function main(): Promise<void> {
       if (shuttingDown) return;
       try {
         const states = await loadChestStates(pool, worldKey, [objectId]);
-        if (worldKey === mineWorldKey(map.seed)) world.interactions.restoreRich(states.map(relative), performance.now(), true);
+        if (worldKey === mineWorldKey(map.seed)) world.interactions.restoreSharedMines(states.map(relative), performance.now(), true);
         else if (!worldKey.startsWith('mine:')) world.interactions.refresh(states.map(relative), performance.now());
         chestRecoveryTimers.delete(objectId);
       } catch (err) {

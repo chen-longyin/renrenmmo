@@ -8,7 +8,7 @@ import { campfire, cargo, dragon, waypoint } from '../src/worldMapArt';
 import { paintMapLabels } from '../src/worldMapLabels';
 
 vi.mock('../src/worldMapArt', () => ({
-  cargo: vi.fn(), dragon: vi.fn(), waypoint: vi.fn(), crossing() {}, settlement() {}, compass() {},
+  picks: vi.fn(), cargo: vi.fn(), dragon: vi.fn(), waypoint: vi.fn(), crossing() {}, settlement() {}, compass() {},
   playerArrow() {}, outpost() {}, campfire: vi.fn(), ruins() {},
 }));
 

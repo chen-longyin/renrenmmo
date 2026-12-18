@@ -1,6 +1,6 @@
 import { loadMapFont, mapFont } from './mapFonts';
 import { paintAtlas } from './atlas';
-import { bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
+import { IRON_ISLE, bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { uiText } from './ui';
 
@@ -52,7 +52,8 @@ export class Minimap {
     this.carriers = [];
     this.terrain = atlas ?? terrainImage(map);
     loadMapFont('hud', () => { this.lastX = -Infinity; });
-    this.bridges = map.bridges.flatMap(b => b.name ? [{ ...bridgeCenter(b), name: b.name }] : []);
+    this.bridges = map.bridges.flatMap(b => b.name ? [{ ...bridgeCenter(b), name: b.span?.endsWith('Side') ? '侧桥' : b.name }] : []);
+    if (map.expansion?.riverSpans) this.bridges.push(IRON_ISLE);
     this.merchants = villagePositions(map.size).map(({ faction }) => merchantPosition(map.size, faction));
     this.warehouses = villagePositions(map.size).map(({ faction }) => warehousePosition(map.size, faction));
     this.lastPaint = this.lastX = this.lastZ = this.lastYaw = -Infinity;
