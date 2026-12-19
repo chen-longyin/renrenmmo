@@ -1,0 +1,35 @@
+{
+  "id": "reed-ford",
+  "instance": "demo",
+  "label": "芦苇渡",
+  "seed": 42719,
+  "revision": "bank-1",
+  "space": {
+    "bounds": { "x": -48, "z": -32, "w": 96, "d": 64 },
+    "display": { "x": -56, "z": -40, "w": 112, "d": 80 },
+    "scenery": { "x": -96, "z": -80, "w": 192, "d": 160 },
+    "slope": { "start": 16, "end": 32, "rise": 3 },
+    "blocks": [
+      { "kind": "water", "x": -3, "z": -32, "w": 6, "d": 30 },
+      { "kind": "water", "x": -3, "z": 2, "w": 6, "d": 30 },
+      { "kind": "wall", "x": 14, "z": 3, "w": 1, "d": 8 }
+    ],
+    "places": [
+      { "id": "west", "label": "芦岸", "x": -6, "z": 0, "spawn": true },
+      { "id": "east", "label": "东堤", "x": 6, "z": 0, "spawn": true },
+      { "id": "bridge", "label": "木桥", "x": 0, "z": 0 },
+      { "id": "den", "label": "狼坡", "x": 18, "z": 0 }
+    ],
+    "encounters": [{ "place": "den", "kind": "wolf", "level": 1 }],
+    "skillPolicy": "blade-v1",
+    "journal": "first-hit-v1"
+  },
+  "environment": {
+    "provider": "shore", "revision": 1, "hour": 15, "daySeconds": 0,
+    "foliage": true, "ambience": true, "finish": true
+  },
+  "avatar": {
+    "revision": 1, "rig": "human-v2", "clothing": "ranger",
+    "detail": "shoulders", "starter": "traveller"
+  }
+}

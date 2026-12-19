@@ -1,5 +1,7 @@
 # 可选的世界目录
 
+从一份 JSON 创建独立测试服见[第一个独立世界](WORLD_QUICKSTART.md)。下面介绍手动部署和登记多个世界。
+
 单服按 [README](../README.md) 启动即可。保持 `MMO_WORLDS`、`MMO_WORLD`、`MMO_SPACE` 和 `MMO_DIRECTORY_URL` 未设置，沿用默认河谷、原账号库、原认证路径和原客户端。空字符串会被视作显式配置，部署时请删除变量。
 
 ## 两个独立世界
