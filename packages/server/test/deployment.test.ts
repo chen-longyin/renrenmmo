@@ -157,10 +157,19 @@ touch "$DEPLOY_TEST_STATE/verified"
 it('登录页只在待发布时写入切换时的北京时间，重发已有记录的版本保留原时间', () => {
   const f = installation();
   const entry = join(f.app, 'current/packages/client/dist/index.html');
+  const template = readFileSync(new URL('../../client/index.html', import.meta.url), 'utf8');
   const deploy = (status: string) => {
-    const html = renderLoginRelease('<!-- release-time -->', `## v1.0.0\n\n${status}\n\n> - 营火`);
+    const html = renderLoginRelease(template, [
+      '## v1.0.0', status, '> - 营火',
+      '## v0.9.0', '2026 年 12 月 1 日 09:10 上线', '> - 林场',
+      '## v0.8.0', '2026 年 11 月 30 日 12:30 上线', '> - 采集',
+    ].join('\n'));
     expect(f.run({ TEST_ENTRY: html }).status).toBe(0);
-    return readFileSync(entry, 'utf8').trim();
+    const page = readFileSync(entry, 'utf8');
+    expect(page).not.toContain('data-release-pending');
+    const times = [...page.matchAll(/北京时间 <time datetime="([^"]+)">([^<]+)<\/time>/g)];
+    expect(times.slice(1).map(time => time[2])).toEqual(['2026-12-01 09:10', '2026-11-30 12:30']);
+    return times[0][0];
   };
   expect(deploy('待发布')).toBe('北京时间 <time datetime="2026-12-03T08:30:00+08:00">2026-12-03 08:30</time>');
   expect(deploy('2026 年 12 月 2 日 21:35 上线')).toContain('2026-12-02 21:35');

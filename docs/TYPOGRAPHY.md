@@ -42,7 +42,7 @@
 
 ## 修改文案和重建
 
-1. 游戏根目录运行 `pnpm fonts:check`。它扫描客户端、共享包和服务器源码，以及 HTML、样式与配置，检查固定用字、分包、文件摘要、许可和体积。[版本说明](RELEASE_NOTES.md)首个版本中以 `> - ` 开头的登录页摘要也计入首屏字库，更新摘要时需要重新检查。该检查也随 `pnpm test` 执行，无需 Python 或素材库。
+1. 游戏根目录运行 `pnpm fonts:check`。它扫描客户端、共享包和服务器源码，以及 HTML、样式与配置，检查固定用字、分包、文件摘要、许可和体积。登录页和首屏字库[共用选取规则](../tools/login-releases.mjs)，从[版本说明](RELEASE_NOTES.md)读取最近三个不同版本中以 `> - ` 开头的摘要。更新摘要时需要重新检查。该检查也随 `pnpm test` 执行，无需 Python 或素材库。
 2. 若缺字，准备好图鉴仓库及一个 Python 环境。默认图鉴在 `/root/workspace/renrenmmo-3dview`，可用 `MATERIAL_VIEWER` 指定，`MATERIAL_ROOT` 仍指向只读基础库。在图鉴根目录建立独立环境。游戏工具优先使用该目录下的 Python，未创建时使用当前环境的 python3。
 
    ~~~bash

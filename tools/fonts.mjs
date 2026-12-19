@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loginReleases } from './login-releases.mjs';
 import { materialBatch, materialRoot } from './models/material-store.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -24,9 +25,8 @@ function collect() {
   }
   for (let code = 32; code < 127; code++) add('first', String.fromCodePoint(code));
   add('first', html.slice(html.indexOf('<div id="overlay">')).replace(/<dl>[\s\S]*?<\/dl>/g, ''));
-  // 与登录页的构建入口一致，只提前加载最新版本的简短摘要。
-  const latest = read('docs/RELEASE_NOTES.md').split(/^## /m, 2)[1] ?? '';
-  add('first', (latest.match(/^> - .+$/gm) ?? []).join('') + '北京时间待发布');
+  add('first', '北京时间待发布');
+  for (const release of loginReleases(read('docs/RELEASE_NOTES.md'))) add('first', release.highlights.join(''));
   add('game', html);
   add('game', '≤≥');
   for (const pkg of ['client', 'shared', 'server']) {

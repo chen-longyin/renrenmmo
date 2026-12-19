@@ -9,23 +9,48 @@ const template = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 const notes = readFileSync(new URL('../../../docs/RELEASE_NOTES.md', import.meta.url), 'utf8');
 const html = renderLoginRelease(template, notes);
 
-it('登录页直接展示与游戏版本一致的摘要，表单和角色创建区之外只有一个版本说明', () => {
+it('登录页在表单外显示最近三个不同版本，首条与当前游戏版本一致', () => {
   const section = html.match(/<section class="auth-release"[^>]*>[\s\S]*?<\/section>/g)!;
   expect(section).toHaveLength(1);
-  expect(section[0]).toContain(`>v${GAME_VERSION}</span>`);
+  const versions = [...section[0].matchAll(/class="auth-release-version">([^<]+)</g)].map(match => match[1]);
+  expect(versions[0]).toBe('v' + GAME_VERSION);
+  expect(versions).toHaveLength(3);
+  expect(new Set(versions).size).toBe(3);
   expect(section[0]).not.toContain('<!-- release-');
   expect(section[0]).toContain('<li>');
   expect(html.indexOf(section[0])).toBeLessThan(html.indexOf('<form id="auth-form"'));
 });
 
-it('只取首个版本的引用列表，保留北京时间，摘要按纯文本展示', () => {
+it('按文档顺序取三版摘要，同版重发保留最新一次，日期对应各自的更新', () => {
   const page = renderLoginRelease(template, [
     '# 更新', '## v2.3.0 · 河谷', '', '2026 年 1 月 2 日 03:04 上线', '',
-    '> - 松林 <营火> & 河谷', '> - 赏金 $1', '', '- 详细规则', '## v2.2.0', '> - 旧版本',
+    '> - 松林 <营火> & 河谷', '> - 赏金 $1', '', '- 详细规则',
+    '## v2.2.0 · 新花丛', '2026 年 1 月 1 日 09:00 上线', '> - 草地',
+    '## v2.2.0 · 初版', '2026 年 1 月 1 日 08:00 上线', '> - 被替换的摘要',
+    '## v2.1.0', '2025 年 12 月 31 日 23:59 上线', '> - 铁矿脉',
+    '## v2.0.0', '2025 年 12 月 29 日 12:00 上线', '> - 旧版本',
   ].join('\r\n'));
+  const entries = page.match(/<article class="auth-release-entry">[\s\S]*?<\/article>/g)!;
+  expect(entries).toHaveLength(3);
+  expect(entries[0]).toContain('v2.3.0');
   expect(page).toContain('北京时间 <time datetime="2026-01-02T03:04:00+08:00">2026-01-02 03:04</time>');
   expect(page).toContain('<li>松林 &lt;营火&gt; &amp; 河谷</li><li>赏金 $1</li>');
-  expect(page).not.toMatch(/详细规则|旧版本|v2\.2\.0/);
+  expect(entries[1]).toMatch(/v2\.2\.0[\s\S]*2026-01-01 09:00[\s\S]*<li>草地<\/li>/);
+  expect(entries[2]).toMatch(/v2\.1\.0[\s\S]*2025-12-31 23:59[\s\S]*<li>铁矿脉<\/li>/);
+  expect(page).not.toMatch(/详细规则|被替换的摘要|旧版本|v2\.0\.0/);
+});
+
+it('不足三版时按实际条数展示，只有首条可等待部署写入时间', () => {
+  const page = renderLoginRelease(template, [
+    '## v3.0.0', '待发布', '> - 北二桥',
+    '## v2.9.0', '待发布', '> - 未上线',
+    '## v2.8.0', '2026 年 1 月 1 日 08:00 上线', '> - 野外营火',
+    '## v2.7.0', '2025 年 12 月 31 日 18:00 上线', '- 旧版详文',
+  ].join('\n'));
+  expect(page.match(/class="auth-release-entry"/g)).toHaveLength(2);
+  expect(page.match(/data-release-pending/g)).toHaveLength(1);
+  expect(page).toContain('2026-01-01 08:00');
+  expect(page).not.toMatch(/未上线|旧版详文/);
 });
 
 it('待发布不借用旧时间，缺失或错误的摘要和日期在构建时提示', () => {
@@ -39,13 +64,13 @@ it('待发布不借用旧时间，缺失或错误的摘要和日期在构建时�
 });
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
-it.skipIf(!chromiumPath)('桌面和手机首屏可读版本说明、可点登录，创建角色时隐藏说明', async () => {
+it.skipIf(!chromiumPath)('桌面和手机首屏显示三版摘要、可点登录，短屏可滚动阅读，创建角色时隐藏说明', async () => {
   const { chromium } = createRequire(new URL('../../../tools/models/package.json', import.meta.url))('playwright-core');
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
   try {
     const css = clientStyles();
     const overlay = html.slice(html.indexOf('<div id="overlay">'), html.indexOf('<script type="module"'));
-    for (const [width, height] of [[1366, 768], [390, 844], [844, 390], [320, 568], [568, 320]]) {
+    for (const [width, height] of [[1366, 768], [390, 844], [844, 390], [320, 568], [568, 320], [375, 667], [768, 1024]]) {
       const mobile = width < 1000;
       const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce' });
       await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1">' + overlay);
@@ -53,12 +78,24 @@ it.skipIf(!chromiumPath)('桌面和手机首屏可读版本说明、可点登录
       const visible = await page.evaluate(async () => {
         document.querySelector('#overlay-message')!.textContent = '';
         await document.fonts.ready;
-        return ['.auth-release', '.auth-release-date', '#primary-button'].every(selector => {
-          const el = document.querySelector(selector)!;
+        const visible = (el: Element) => {
           const r = el.getBoundingClientRect();
           return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth
             && el.scrollWidth <= el.clientWidth && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-        });
+        };
+        const list = document.querySelector('.auth-release-list')!;
+        const form = [...document.querySelectorAll('#username-input, #password-input, #primary-button')];
+        const versions = [...list.querySelectorAll('.auth-release-heading')];
+        if (!visible(list) || !form.every(visible) || versions.length !== 3 || !visible(versions[0])) return false;
+        if (Math.min(innerWidth, innerHeight) === 320) {
+          // 三版各写满三条时，滚动说明不应把登录按钮推到屏幕外。
+          for (const ul of list.querySelectorAll('ul')) {
+            while (ul.children.length < 3) ul.append(ul.firstElementChild!.cloneNode(true));
+          }
+          if (list.scrollHeight <= list.clientHeight || getComputedStyle(list).overflowY !== 'auto') return false;
+        }
+        list.scrollTop = list.scrollHeight;
+        return visible(versions[2]) && visible(list.querySelector('article:last-child li:last-child')!) && form.every(visible);
       });
       expect(visible, width + '×' + height).toBe(true);
       await page.evaluate(() => document.querySelector('#overlay')!.classList.add('creating'));

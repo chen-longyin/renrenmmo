@@ -2991,7 +2991,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   margin: auto;
   animation: auth-arrive 320ms ease-out both;
 }
-#overlay:not(.creating) .auth-brand { justify-items: start; margin: 0; gap: 12px; text-align: left; }
+#overlay:not(.creating) .auth-brand { min-width: 0; justify-items: start; margin: 0; gap: 10px; text-align: left; }
 #overlay:not(.creating) .auth-emblem { width: 56px; height: 56px; margin-bottom: 10px; filter: drop-shadow(0 3px 8px #070b0caa); }
 .auth-chapter { font-weight: 700; font-family: var(--font-display); margin: 0; color: #dfc792; font-size: 12px; letter-spacing: .22em; }
 #overlay:not(.creating) .auth-brand h1 {
@@ -3004,26 +3004,35 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
 .auth-release {
   width: min(100%, 408px);
   min-width: 0;
-  margin-top: 12px;
-  padding: 15px 18px 16px;
+  margin-top: 8px;
+  padding: 13px 18px 15px;
   border: 1px solid #c1a06c52;
   border-left: 2px solid #d8b774;
   border-radius: 2px 6px 6px 2px;
   background: linear-gradient(110deg, #111d1cee, #10191bba);
   color: #e8e3d4;
-  font: 14px/1.65 var(--font-ui);
+  font: 14px/1.5 var(--font-ui);
 }
-.auth-release-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
-.auth-release h2 { margin: 0; color: #f5dfb0; font: 700 17px/1.4 var(--font-display); }
+.auth-release h2 {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 9px;
+  color: #f5dfb0; font: 700 17px/1.4 var(--font-display);
+}
+.auth-release h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #c8a66677, transparent); }
+.auth-release-list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #937a50 transparent; }
+.auth-release-entry + .auth-release-entry {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid #bfa57638;
+}
+.auth-release-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin: 0; font: inherit; }
 .auth-release-version {
   padding: 1px 6px; border: 1px solid #bb985e66; border-radius: 3px;
   color: #e9c688; background: #ba934914; font: 500 12px/1.45 var(--font-number);
 }
+.auth-release-entry:first-child .auth-release-version { color: #ffdf9e; border-color: #d9b369ad; background: #ba93492e; }
 .auth-release-date { margin-left: auto; color: #c2c5b9; font-size: 12px; white-space: nowrap; }
-.auth-release ul { display: grid; gap: 3px; margin: 10px 0 0; padding: 0; list-style: none; }
+.auth-release ul { display: grid; gap: 2px; margin: 5px 0 0; padding: 0; list-style: none; }
 .auth-release li { position: relative; padding-left: 15px; overflow-wrap: anywhere; text-wrap: balance; }
 .auth-release li::before {
-  content: ''; position: absolute; top: .825em; left: 1px; width: 5px; height: 5px;
+  content: ''; position: absolute; top: .75em; left: 1px; width: 5px; height: 5px;
   background: #d1ae70; transform: translateY(-50%) rotate(45deg);
 }
 .auth-credit { grid-column: 1 / -1; margin: 0; color: #bcb7a8; text-align: center; font-size: 12px; line-height: 1.7; }
@@ -3121,6 +3130,13 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
     border-color: #d0ac66; background-color: #3c5742; box-shadow: 0 4px 12px #050b0752;
   }
 }
+@media (min-width: 761px) and (max-height: 820px) {
+  #overlay:not(.creating) .auth-ornament { margin: 0; }
+  .auth-story br { display: none; }
+}
+@media (min-width: 761px) and (max-height: 700px) {
+  #overlay:not(.creating) .auth-ornament, .auth-story { display: none; }
+}
 @media (max-width: 760px) {
   #overlay:not(.creating) {
     padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
@@ -3141,11 +3157,11 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .auth-credit { font-size: 11px; }
 }
 @media (max-width: 900px), (max-height: 520px) {
-  .auth-release { margin-top: 8px; padding: 10px 12px; font-size: 13px; }
-  .auth-release-heading { gap: 4px 7px; }
-  .auth-release h2 { font-size: 15px; }
+  .auth-release { padding: 9px 12px; font-size: 13px; }
+  .auth-release h2 { margin-bottom: 5px; font-size: 15px; }
+  .auth-release-entry + .auth-release-entry { margin-top: 5px; padding-top: 5px; }
   .auth-release-version, .auth-release-date { font-size: 11px; }
-  .auth-release ul { gap: 1px; margin-top: 6px; }
+  .auth-release ul { gap: 1px; margin-top: 3px; }
   .auth-release li { padding-left: 12px; }
 }
 @media (min-width: 761px) and (max-width: 900px) {
@@ -3158,7 +3174,7 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   #login-fields input { font-size: 16px; }
   #auth-modes button, .auth-reveal, #auth-reload, .auth-credit a { min-height: 44px; }
 }
-@media (max-width: 760px) and (max-height: 720px), (orientation: landscape) and (max-height: 520px) {
+@media (max-width: 760px) and (max-height: 860px), (orientation: landscape) and (max-height: 520px) {
   #overlay:not(.creating) { padding-block: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-bottom)); }
   #overlay:not(.creating) .login-shell { align-items: start; gap: 12px 28px; }
   #overlay:not(.creating) #auth-form { padding: 16px 20px; gap: 10px; }
@@ -3167,24 +3183,44 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   #auth-title { font-size: 21px; }
   #overlay:not(.creating) #controls-guide { padding-top: 0; }
 }
-@media (orientation: landscape) and (max-height: 520px) and (min-width: 761px) {
-  #overlay:not(.creating) .auth-brand { padding-top: 22px; gap: 8px; }
-  #overlay:not(.creating) .auth-emblem { width: 40px; height: 40px; margin: 0; }
-  #overlay:not(.creating) .auth-brand h1 { font-size: 40px; }
-  #overlay:not(.creating) .auth-ornament, .auth-story { display: none; }
+/* 单栏给账号表单留出空间，更新较多时可在列表内滚动。 */
+@media (max-width: 760px) {
+  .auth-release-list { max-height: max(184px, 100dvh - 520px); }
+}
+@media (max-width: 760px) and (max-height: 735px), (orientation: landscape) and (max-height: 520px) {
+  #overlay:not(.creating) .auth-brand {
+    grid-template: 'emblem chapter' auto 'emblem title' auto 'release release' auto / auto minmax(0, 1fr);
+    gap: 2px 12px;
+  }
+  #overlay:not(.creating) .auth-emblem { grid-area: emblem; align-self: center; width: 42px; height: 42px; margin: 0; }
+  .auth-chapter { grid-area: chapter; font-size: 10px; }
+  #overlay:not(.creating) .auth-brand h1 { grid-area: title; font-size: 30px; }
+  #overlay:not(.creating) :is(.auth-ornament, .auth-genre, .auth-story) { display: none; }
+  .auth-release { grid-area: release; }
+}
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 568px) {
+  .auth-release-list { max-height: calc(100dvh - 130px); }
 }
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 568px) and (max-width: 760px) {
   #overlay:not(.creating) .login-shell { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
   #overlay:not(.creating) .auth-brand { column-gap: 8px; }
   #overlay:not(.creating) .auth-emblem { width: 36px; height: 36px; }
-  #overlay:not(.creating) .auth-brand h1 { font-size: 30px; }
   #overlay:not(.creating) #login-sound { right: calc(50% + 8px); }
 }
-@media (max-height: 350px), (max-width: 567px) and (max-height: 590px) {
+@media (max-height: 350px), (max-width: 760px) and (min-height: 521px) and (max-height: 685px) {
   #overlay:not(.creating) { padding-top: max(10px, env(safe-area-inset-top)); }
   #overlay:not(.creating) #auth-form { padding: 10px 14px; gap: 8px; }
   #overlay:not(.creating) #login-fields { gap: 6px; }
   #login-fields .auth-field { gap: 4px; }
+  .auth-release { padding: 6px 10px; font-size: 12px; line-height: 1.4; }
+  .auth-release-entry + .auth-release-entry { margin-top: 3px; padding-top: 3px; }
+  .auth-release ul { margin-top: 2px; gap: 0; }
+}
+@media (max-width: 760px) and (min-height: 521px) and (max-height: 625px) {
+  #overlay:not(.creating) .login-shell { row-gap: 8px; }
+  #overlay:not(.creating) #auth-form { padding-block: 8px; gap: 6px; }
+  #auth-form:has(#auth-modes:not([hidden])) #auth-heading { display: none; }
+  .auth-release { margin-top: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   #overlay:not(.creating) .login-shell, #auth-form[aria-busy='true'] #primary-button::before { animation: none; }
