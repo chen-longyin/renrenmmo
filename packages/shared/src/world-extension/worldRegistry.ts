@@ -22,7 +22,7 @@ export interface WorldSelection {
 }
 
 const identifier = /^[a-z][a-z0-9-]{0,31}$/;
-const capabilities = new Set(['valley', 'wide', 'space']);
+const capabilities = new Set(['valley', 'wide', 'space', 'encounters']);
 const fields = ['id', 'instance', 'label', 'version', 'sdk', 'seed', 'revision', 'digest', 'required', 'optional'];
 
 function validId(value: unknown): value is string {
@@ -46,6 +46,7 @@ function validate(value: unknown): WorldManifest {
   }
   const all = [...m.required, ...m.optional];
   if (new Set(all).size !== all.length || m.required.includes('valley') === m.required.includes('space') ||
+      (m.required.includes('encounters') && !m.required.includes('space')) ||
       (m.required.includes('space') && !m.required.includes('wide')) ||
       m.required.some(k => !capabilities.has(k))) throw new Error('世界需要未知或重复的能力');
   return Object.freeze({ ...m, sdk: Object.freeze({ ...m.sdk }),

@@ -1,5 +1,6 @@
 import { configuredSpace } from '../../shared/config/world-extension/spaceConfig';
 import { spatialMap, spawnPoint, nearestStand } from '@mmo/shared';
+import { contentFor } from './world-extension/worldContent';
 import { loadMilitary } from './militaryStore';
 import { CHARACTER_CLASSES, type CharacterClass, type ReshapeOffer } from '@mmo/shared';
 import { planReshape, confirmReshape, claimParcel } from './reshape';
@@ -115,6 +116,7 @@ async function main(): Promise<void> {
   const pool = createPool(config.databaseUrl);
   const space = configuredSpace(manifest, process.env.MMO_SPACE);
   const map = space ? spatialMap(manifest.seed, space) : { ...generateMap(manifest.seed), snapshot };
+  const content = contentFor(map);
   const identity = directoryUrl ? createPool(directoryUrl) : undefined;
   let leases: WorldLeases | undefined;
   let namespace: string | undefined;
@@ -178,21 +180,24 @@ async function main(): Promise<void> {
   }, compute);
   world.military.ledger.restore(await loadMilitary(pool));
   const personalNodes = (map.sites?.objects ?? []).filter(o => o.mine && !MINES[o.mine].shared).map(o => o.id);
-  const sharedMines = await loadChestStates(pool, mineWorldKey(map.seed), [...world.interactions.sharedMines.keys()]);
   const relative = (s: import('@mmo/shared').ChestState): import('@mmo/shared').ChestState =>
     s.until <= Date.now() ? { ...s, phase: 'ready', until: 0 } : { ...s, until: s.until - performance.timeOrigin };
-  world.interactions.restoreSharedMines(sharedMines.map(relative), performance.now());
-  const forest = await loadChestStates(pool, forestWorldKey(map.seed), [...world.interactions.forest.keys()]);
-  world.interactions.restoreForest(forest.map(relative), performance.now());
-  const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
-    (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
-  world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
-  const expectedMonsters = space ? 0 : Math.min(MONSTER_COUNT, monsterPopulation(villagePositions(map.size).length));
-  const monsters = space ? 0 : world.spawnMonsters(expectedMonsters);
+  if (content.valley) {
+    const sharedMines = await loadChestStates(pool, mineWorldKey(map.seed), [...world.interactions.sharedMines.keys()]);
+    world.interactions.restoreSharedMines(sharedMines.map(relative), performance.now());
+    const forest = await loadChestStates(pool, forestWorldKey(map.seed), [...world.interactions.forest.keys()]);
+    world.interactions.restoreForest(forest.map(relative), performance.now());
+    const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
+      (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
+    world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
+  }
+  for (const point of content.points) world.spawnMonster(point.x, point.z, point.kind, point.level);
+  const expectedMonsters = space ? content.points.length : Math.min(MONSTER_COUNT, monsterPopulation(villagePositions(map.size).length));
+  const monsters = space ? content.points.length : world.spawnMonsters(expectedMonsters);
   if (monsters < expectedMonsters) console.warn(`[server] 怪物生成缺额：计划 ${expectedMonsters}，实际 ${monsters}，请检查地图可用位置。`);
-  if (map.bridges.length) world.relics.restore(await loadRelics(pool, relicWorldKey(map.seed)));
+  if (content.valley && map.bridges.length) world.relics.restore(await loadRelics(pool, relicWorldKey(map.seed)));
   let boss: ReturnType<World['spawnWorldBoss']>;
-  if (!space) {
+  if (content.valley) {
     const cycle = await loadDragonCycle(pool, dragonWorldKey(map.seed));
     world.restoreDragonRewards(await loadDragonRewards(pool));
     boss = world.spawnWorldBoss(cycle, performance.now());
@@ -468,7 +473,7 @@ async function main(): Promise<void> {
         client.conn.send({ t: 'createCharacter', reshape: { profile: saved.profile, roles } });
         return;
       }
-      const mines = await loadChestStates(pool, mineWorldKey(map.seed, characterId), personalNodes);
+      const mines = content.valley ? await loadChestStates(pool, mineWorldKey(map.seed, characterId), personalNodes) : [];
       if (!canEnter(client, session)) return;
       if (saved.parcel && !creation) await claimParcel(pool, characterId, saved);
       if (!canEnter(client, session)) return;
@@ -563,10 +568,6 @@ async function main(): Promise<void> {
 
   // ---- HTTP 与 WebSocket ----
 
-  // 几何验证场景没有服务 NPC、河谷剧情或战斗奖励，只开放连接、基础动作与背包。
-  const spaceMessages = new Set(['join', 'chooseCharacter', 'confirmProfession', 'moveTo', 'syncReady', 'ping',
-    'reload', 'attack', 'target', 'skill', 'cancelCast', 'changeAppearance', 'use', 'equip', 'unequip',
-    'sortBag', 'swapBag', 'chatSend', 'partySync']);
   const httpServer = createServer(createHttpHandler({ auth, stats: statsSnapshot, staticFiles, world: binding }));
   const wss = new WebSocketServer({ server: httpServer, path: WS_PATH, maxPayload: MAX_PAYLOAD_BYTES });
   const alive = new WeakMap<WebSocket, boolean>();
@@ -593,7 +594,7 @@ async function main(): Promise<void> {
 
       if (isBinary) return;
       const msg = decodeClientMsg(data.toString());
-      if (!msg || (space && !spaceMessages.has(msg.t))) return;
+      if (!msg || !content.accepts(msg.t)) return;
 
       switch (msg.t) {
         case 'duelInvite':

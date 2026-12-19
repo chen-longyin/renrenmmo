@@ -495,7 +495,14 @@ class Bot {
     }
     if (this.dead) return;
     if (map.space && SCENARIO === 'mixed') {
-      // 空间测试服没有河谷商人或任务。轮换出生点，同样经寻路和普通移动跨区。
+      if (map.space.encounters?.length) {
+        this.drink(now);
+        if (this.casting) return;
+        this.arm(now);
+        if (!this.targetId && this.loot(now, map)) return;
+        if (FIGHT && this.fight(now, map)) return;
+      }
+      // 没有目标时轮换出生点，同样经寻路和普通移动跨区。
       if (!finder || now < this.nextMoveAt) return;
       this.nextMoveAt = now + 750 + this.random() * 500;
       const starts = map.space.places.filter(p => p.spawn);

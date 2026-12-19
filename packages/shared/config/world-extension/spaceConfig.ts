@@ -12,12 +12,19 @@ function fields<T extends object>(data: T, names: readonly (keyof T)[]): void {
 }
 
 function checkPublicSpace(space: Space): void {
-  fields(space, ['bounds', 'display', 'scenery', 'slope', 'blocks', 'places']);
+  fields(space, ['bounds', 'display', 'scenery', 'slope', 'blocks', 'places', 'encounters']);
   const rect = ['x', 'z', 'w', 'd'] as const;
   for (const bounds of [space.bounds, space.display, space.scenery]) fields(bounds, rect);
   fields(space.slope, ['start', 'end', 'rise']);
   for (const block of space.blocks) fields(block, [...rect, 'kind']);
   for (const place of space.places) fields(place, ['id', 'label', 'spawn', 'x', 'z']);
+  if (space.encounters === undefined) return;
+  if (!Array.isArray(space.encounters) || space.encounters.length > 64) throw new Error('Invalid encounter budget');
+  for (const row of space.encounters) {
+    fields(row, ['place', 'kind', 'level']);
+    if (typeof row.place !== 'string' || typeof row.kind !== 'string' || !Number.isSafeInteger(row.level))
+      throw new Error('Invalid encounter descriptor');
+  }
 }
 
 export function configuredSpace(m: WorldManifest, json?: string) {
@@ -28,6 +35,8 @@ export function configuredSpace(m: WorldManifest, json?: string) {
   if (!json || !m.required.includes('wide')) throw new Error('Space requires MMO_SPACE and wide snapshots');
   const space = parseSpace(json);
   checkPublicSpace(space);
+  if (m.required.includes('encounters') !== (space.encounters !== undefined))
+    throw new Error('World encounter capability mismatch');
   const digest = createHash('sha256').update(JSON.stringify([m.revision, m.seed, space])).digest('hex');
   if (m.digest !== digest) throw new Error('Space digest mismatch');
   return space;

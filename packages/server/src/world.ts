@@ -968,8 +968,10 @@ export class World {
     this.sendAttributes(p);
     this.sendQuests(p);
     this.sendSkillState(p, now);
-    this.interactions.welcome(p);
-    this.relics.welcome(p);
+    if (!this.map.space) {
+      this.interactions.welcome(p);
+      this.relics.welcome(p);
+    }
     p.conn.send({ t: 'merit', ...p.publishedMerit });
     this.military.publish(p);
     if (this.boss) p.conn.send({ t: 'bossStatus', status: this.dragon.status });
@@ -1600,6 +1602,7 @@ export class World {
 
   /** 推进本周已接任务；巡查按地点去重，其余按次累计。 */
   private creditWeekly(p: Player, kind: WeeklyKind, options: { target?: RegularMonsterKind; site?: PatrolSiteId } = {}): boolean {
+    if (this.map.space) return false;
     let changed = false;
     for (const entry of [...p.quests.weekly.accepted, ...p.quests.weekly.carried]) {
       const offer = entry.offer;
@@ -2211,6 +2214,7 @@ export class World {
   }
 
   private sendQuests(p: Player): void {
+    if (this.map.space) return;
     refreshWeeklyState(p.quests.weekly, p.level);
     refreshWeeklyBoard(p.quests.weekly, p.characterId, p.level);
     if (p.lootWrites) {
@@ -2831,8 +2835,10 @@ export class World {
     }
     for (const p of this.players.values()) if (!p.dead) this.updateCombatMotion(p, now);
     this.processPathQueue(now);
-    this.updateDragonSchedule(now);
-    this.updateBosses(now);
+    if (!this.map.space) {
+      this.updateDragonSchedule(now);
+      this.updateBosses(now);
+    }
     this.ai.update(this.monsters, now);
     if (this.tickCount % 10 === 0) { this.pruneThreat(); this.sendThreatStates(now); }
     this.dropGrid.publishDue(now);
@@ -2899,10 +2905,12 @@ export class World {
       if (p.combatStanceUntil !== undefined && p.combatStanceUntil <= now) this.setCombatStance(p, undefined);
     }
     this.duels.tick(now);
-    this.relics.tick(now);
-    this.interactions.tick(now);
+    if (!this.map.space) {
+      this.relics.tick(now);
+      this.interactions.tick(now);
+    }
     this.expireDrops(now);
-    if (this.tickCount % 60 === 0) {
+    if (!this.map.space && this.tickCount % 60 === 0) {
       const wallNow = Date.now();
       for (const p of this.players.values()) {
         if (!refreshWeeklyState(p.quests.weekly, p.level, wallNow)) continue;
@@ -2942,6 +2950,7 @@ export class World {
   }
 
   private checkPatrols(p: Player, now: number): void {
+    if (this.map.space) return;
     let changed = false;
     for (const [site, point] of Object.entries(this.questSites) as [PatrolSiteId, Point][]) {
       if (Math.hypot(point.x - p.x, point.z - p.z) > QUEST_INTERACTION_RANGE) continue;
@@ -4238,6 +4247,7 @@ export class World {
 
   private creditMonsterQuest(p: Player, kind: RegularMonsterKind | 'ancientDragon', level = 0,
     options: { contract?: boolean; story?: boolean; elite?: boolean } = {}): void {
+    if (this.map.space) return;
     let changed = false;
     if (options.story !== false) {
       const story = STORY_CHAPTERS[p.quests.storyChapter];
@@ -4371,7 +4381,7 @@ export class World {
     if (this.lootRandom() < SWORD_DROP_CHANCE && m.level <= SWORD_DROP_MAX_LEVEL) {
       add('sword', 1, angle + Math.PI / 2);
     }
-    const nearFire = Object.values(this.questSites).some((site) => Math.hypot(site.x - m.x, site.z - m.z) <= FIRE_LOOT_RADIUS);
+    const nearFire = !this.map.space && Object.values(this.questSites).some((site) => Math.hypot(site.x - m.x, site.z - m.z) <= FIRE_LOOT_RADIUS);
     const roll = this.lootRandom();
     const treasureChance = (nearFire ? FIRE_TREASURE_LOOT_ITEM_CHANCE : TREASURE_LOOT_ITEM_CHANCE) * TREASURE_LOOT.length;
     const pool = roll < treasureChance ? TREASURE_LOOT

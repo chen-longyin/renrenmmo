@@ -1,3 +1,4 @@
+import type { RegularMonsterKind } from '../monsters';
 import type { GameMap } from '../map';
 import type { Point } from '../pathfinding';
 
@@ -10,6 +11,8 @@ export interface Space {
   scenery: Rect;
   blocks: (Rect & { kind: 'wall' | 'water' | 'closed' })[];
   places: Place[];
+  /** 仅引用坐标已校验的地点，战斗属性和掉落由宿主决定。 */
+  encounters?: { place: string; kind: RegularMonsterKind; level: number }[];
   slope: { start: number; end: number; rise: number };
 }
 
