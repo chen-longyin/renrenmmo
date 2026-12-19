@@ -53,7 +53,7 @@ export class WorldScene {
     this.landscape = map.space ? spaceSurface(map.space) : createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
     this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles);
     if (map.space) {
-      scene.add(this.landscape.group);
+      scene.add(this.landscape.group, this.footprints.mesh);
       return;
     }
     scene.add(this.landscape.group, createSurroundings(map.size), this.footprints.mesh);

@@ -90,7 +90,7 @@ interface Telegraph {
 export class BossTelegraphs {
   private readonly active = new Map<number, Telegraph>();
 
-  constructor(private readonly scene: THREE.Scene) {}
+  constructor(private readonly scene: THREE.Scene, private readonly ground?: import('./world-extension/ground').TerrainProvider) {}
 
   set(id: number, cast: BossCast | null): void {
     this.remove(id);
@@ -104,7 +104,16 @@ export class BossTelegraphs {
       side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(cast.x, .065, cast.z);
+    const base = this.ground?.height(cast.x, cast.z) ?? 0;
+    if (this.ground) {
+      const positions = geometry.getAttribute('position');
+      const cos = Math.cos(cast.yaw), sin = Math.sin(cast.yaw);
+      for (let i = 0; i < positions.count; i++) {
+        const x = positions.getX(i), z = positions.getZ(i);
+        positions.setY(i, this.ground.height(cast.x + x * cos + z * sin, cast.z - x * sin + z * cos) - base);
+      }
+    }
+    mesh.position.set(cast.x, base + .065, cast.z);
     mesh.rotation.y = cast.yaw;
     this.scene.add(mesh);
     this.active.set(id, { mesh, resolvesAt: cast.resolvesAt, warningMs: ANCIENT_DRAGON[cast.skill].warningMs });

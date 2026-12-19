@@ -71,7 +71,8 @@ export class SkillEffects {
   private readonly anchor = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
 
-  constructor(scene: THREE.Scene, loader?: EffectTextureLoader) {
+  constructor(scene: THREE.Scene, loader?: EffectTextureLoader,
+    private readonly height: import('./world-extension/ground').GroundHeight = () => 0) {
     this.batch = new SkillParticles(scene, loader);
   }
 
@@ -199,7 +200,7 @@ export class SkillEffects {
       }
       const t = (now - trail.motion.until) / 250;
       if (t >= 0 && t < 1) {
-        this.point.set(trail.motion.to.x, .1, trail.motion.to.z);
+        this.point.set(trail.motion.to.x, this.height(trail.motion.to.x, trail.motion.to.z) + .1, trail.motion.to.z);
         this.batch.quad('circle_03', this.point, 1 + t * 2, 1 + t * 2, trail.color, (1 - t) * .7, 0, true);
       }
     }
@@ -253,7 +254,7 @@ export class SkillEffects {
     const color = COLORS[skill];
     const layer = (skill === 'armorBroken' ? SKILL_IDS.length : SKILL_IDS.indexOf(skill));
     // 地面法阵标出水平位置，武器与身体上的光效跟随腾空的模型。
-    this.point.copy(actor.root.position).setY(.055 + layer * .018);
+    this.point.copy(actor.root.position).setY(this.height(actor.root.position.x, actor.root.position.z) + .055 + layer * .018);
     const size = (skill === 'guard' ? 1.95 : skill === 'battleFury' ? 1.55 : 1.2) * Math.max(.8, actor.height / 1.8);
     this.batch.quad(skill === 'guard' && full ? 'magic_02' : 'circle_03', this.point, size, size, color,
       fade * (full ? .55 : .28), time * (skill === 'guard' ? -.35 : .4), true);
@@ -297,7 +298,7 @@ export class SkillEffects {
       this.batch.quad('slash_02', this.point, 1.1, 1.3, color, fade * pulse * .55, -.6);
       this.batch.quad('slash_02', this.point, 1.1, 1.3, color, fade * pulse * .55, .6);
     } else {
-      this.point.copy(actor.root.position).setY(.2);
+      this.point.copy(actor.root.position).setY(this.height(actor.root.position.x, actor.root.position.z) + .2);
       this.batch.quad('circle_03', this.point, size * 1.25, size * 1.25, color, fade * .5, time, true);
     }
   }
@@ -316,7 +317,7 @@ export class SkillEffects {
         for (let i = 0; i < (this.low ? 1 : 2); i++) this.batch.quad('slash_02', this.point,
           size * (.5 + expand), size * (.5 + expand), color, fade * .9, (i ? .65 : -.65), false, direction);
         this.batch.quad('light_01', this.point, 1.2 + expand, 1.2 + expand, 0xffedc5, fade * .7);
-        this.point.y = .15;
+        this.point.y = this.height(this.point.x, this.point.z) + .15;
         this.batch.quad('circle_03', this.point, 1 + expand * 3.5, 1 + expand * 3.5, color, fade * .8, 0, true);
       } else if (skill === 'guard') {
         this.batch.quad('magic_02', this.point, .65 + expand * .7, .65 + expand * .7, color, fade * .9, t);
@@ -327,11 +328,11 @@ export class SkillEffects {
         if (burst.slash) this.batch.quad('slash_02', this.point, 2.1, 2.1, 0xffeaa8, fade, -.65 + expand * .9);
       }
     } else {
-      this.point.y = .07;
+      this.point.y = this.height(this.point.x, this.point.z) + .07;
       const size = .7 + expand * 1.9;
       this.batch.quad('circle_03', this.point, size, size, color, fade * .85, 0, true);
       if (skill === 'guard') this.batch.quad('magic_02', this.point, size * .85, size * .85, color, fade * .8, t, true);
-      this.point.y += actor.root.position.y + actor.height * (skill === 'battleFury' ? .4 + t * .35 : .45);
+      this.point.y = .07 + actor.root.position.y + actor.height * (skill === 'battleFury' ? .4 + t * .35 : .45);
       this.batch.quad(skill === 'battleFury' ? 'flame_05' : 'light_01', this.point,
         .7 + expand * .8, skill === 'battleFury' ? actor.height * (1 + t) : 1 + expand * .6, color, fade * .8);
     }

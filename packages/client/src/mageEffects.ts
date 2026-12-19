@@ -15,12 +15,16 @@ interface SpellActor extends SkillActor {
 
 /** 复用 Kenney 贴图和固定批次，法术与状态均由可靠消息驱动。 */
 export class MageEffects {
-  readonly bows = new BowEffects();
+  readonly bows: BowEffects;
   private readonly batch: SkillParticles;
   private readonly actors = new Map<number, { actor: SpellActor; shield: number; frost: number; cast: MageCast | null }>();
   private readonly releases = Array.from({ length: 32 }, () => ({ owner: 0, until: 0, at: 0, skill: 'fireBolt' as SpellVisual, pendingTip: false, from: new THREE.Vector3(), to: new THREE.Vector3() }));
   private readonly point = new THREE.Vector3();
-  constructor(scene: THREE.Scene, loader?: EffectTextureLoader) { this.batch = new SkillParticles(scene, loader); }
+  constructor(scene: THREE.Scene, loader?: EffectTextureLoader,
+    private readonly height: import('./world-extension/ground').GroundHeight = () => 0) {
+    this.bows = new BowEffects(height);
+    this.batch = new SkillParticles(scene, loader);
+  }
   track(id: number, actor: SpellActor, effects: readonly ActiveEffect[]): void {
     this.actors.set(id, { actor, shield: 0, frost: 0, cast: null }); this.set(id, effects, 0);
   }
@@ -37,7 +41,8 @@ export class MageEffects {
     const pendingTip = staff && (skill === 'star' || skill === 'fireBolt' || skill === 'frostBolt');
     const at = pendingTip ? now + STAFF_RELEASE_MS : now;
     Object.assign(burst, { owner: id, skill, pendingTip, at, until: at + (skill === 'arrowRain' || skill === 'bulletRain' ? 3100 : skill === 'whirlwind' ? 1500 : skill === 'starfall' ? 900 : skill === 'arcaneBurst' ? 700 : 450) });
-    burst.from.set(from.x, 1.2, from.z); burst.to.set(to.x, skill === 'arcaneBurst' ? .12 : 1.1, to.z);
+    burst.from.set(from.x, this.height(from.x, from.z) + 1.2, from.z);
+    burst.to.set(to.x, this.height(to.x, to.z) + (skill === 'arcaneBurst' ? .12 : 1.1), to.z);
   }
   remove(id: number): void {
     this.actors.delete(id);
@@ -54,7 +59,7 @@ export class MageEffects {
       const priority = id === selfId || id === selectedId;
       if (!priority && enhanced++ >= (low ? 6 : 16)) continue;
       if (cast && now < cast.until) {
-        this.point.set(cast.center.x, .09, cast.center.z);
+        this.point.set(cast.center.x, this.height(cast.center.x, cast.center.z) + .09, cast.center.z);
         const radius = cast.skill === 'starfall' ? 5 : MAGE.burstRadius;
         const progress = THREE.MathUtils.clamp((now - cast.start) / (cast.until - cast.start), 0, 1);
         this.batch.quad('circle_03', this.point, radius * 2, radius * 2, 0xb58cff, .55, 0, true);
@@ -94,12 +99,12 @@ export class MageEffects {
       if (b.skill === 'starfall' || b.skill === 'arrowRain' || b.skill === 'bulletRain') {
         const star = b.skill === 'starfall', radius = star ? 5 : 4;
         const tint = star ? 0xb3a0ff : b.skill === 'bulletRain' ? 0xffb95c : 0x75efbd;
-        this.point.copy(b.to).setY(.09);
+        this.point.copy(b.to).setY(this.height(b.to.x, b.to.z) + .09);
         this.batch.quad('magic_02', this.point, radius * 2, radius * 2, tint, .6 * Math.min(1, (1-t)*6), t * 1.5, true);
         for (let i = 0; i < (low ? 6 : 16); ++i) {
           const phase = (t * (star ? 1 : 4) + (i % 4)*.09) % 1;
           const r = radius * Math.sqrt((i * 7 % 16) / 16);
-          this.point.set(b.to.x + r * Math.cos(i * 2.4), .1 + 7 * (1-phase*phase), b.to.z + r * Math.sin(i * 2.4));
+          this.point.set(b.to.x + r * Math.cos(i * 2.4), this.height(b.to.x, b.to.z) + .1 + 7 * (1-phase*phase), b.to.z + r * Math.sin(i * 2.4));
           this.batch.quad('light_01', this.point, star ? .75 : .14, 2, tint, .85 * Math.min(1,(1-t)*9));
         }
       } else if (b.skill === 'whirlwind' || b.skill === 'holyShock' || b.skill === 'taunt' || b.skill === 'bastion') {
@@ -107,11 +112,11 @@ export class MageEffects {
         const pos = this.actors.get(b.owner)?.actor.root.position ?? b.from;
         const radius = spin ? 3 : b.skill === 'taunt' ? 6 : b.skill === 'bastion' ? 8 : 4;
         const size = radius * 2 * (spin ? 1 : Math.sqrt(t));
-        this.point.copy(pos).setY(.09);
+        this.point.copy(pos).setY(this.height(pos.x, pos.z) + .09);
         this.batch.quad(spin ? 'magic_02' : 'circle_03', this.point, size, size, spin ? 0xff7636 : 0xffdc85, .75*(1-t*t), t*18, true);
         if (spin) for (let i = 0; i < (low ? 4 : 12); i++) {
           const angle = t*6*Math.PI-i*.13;
-          this.point.set(pos.x+2.4*Math.sin(angle), .8+.3*Math.cos(angle), pos.z+2.4*Math.cos(angle));
+          this.point.set(pos.x+2.4*Math.sin(angle), this.height(pos.x, pos.z)+.8+.3*Math.cos(angle), pos.z+2.4*Math.cos(angle));
           this.batch.quad('light_01', this.point, .75, .42, 0xff9a3e, (1-t*t)*(1-i/12));
         }
       } else if (b.skill === 'arcaneBurst') {

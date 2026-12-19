@@ -60,6 +60,7 @@ export class BowDraw {
 
 /** 沿用法术批次，箭矢单独使用与骨骼、命中特效相同的单调时钟。 */
 export class BowEffects {
+  constructor(private readonly height?: import('./world-extension/ground').GroundHeight) {}
   private readonly arrows = Array.from({ length: 32 }, () => ({
     start: new Vector3(), end: new Vector3(), hit: undefined as BowImpact | undefined,
     draw: undefined as BowDraw | undefined, actor: undefined as Archer | undefined,
@@ -110,7 +111,7 @@ export class BowEffects {
     arrow.target = target;
     arrow.launched = false;
     arrow.miss = !to;
-    arrow.end.set(aim.x, to ? 1.1 : 0, aim.z);
+    arrow.end.set(aim.x, (this.height?.(aim.x, aim.z) ?? 0) + (to ? 1.1 : 0), aim.z);
     return hit;
   }
 

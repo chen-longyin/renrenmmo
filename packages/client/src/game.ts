@@ -17,7 +17,7 @@ import { StrikeSounds } from './interactionFeedback';
 import { InteractionView } from './interactionView';
 import * as THREE from 'three';
 import { QuestNavigation } from './questNavigation';
-import { heightAt, pickGround } from '@mmo/shared';
+import { groundFor, type TerrainProvider } from './world-extension/ground';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
   ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
@@ -221,6 +221,7 @@ export class Game {
   private runeCount?: number;
   private lastRunes?: RunePouch;
   private readonly map: GameMap;
+  private readonly ground?: TerrainProvider;
   private readonly pathfinder: Pathfinder;
   private readonly travel?: QuestNavigation;
   private readonly villages: Village[];
@@ -349,6 +350,7 @@ export class Game {
     // 用服务器下发的种子生成和服务端完全相同的地图。
     const map = preparedMap ?? generateMap(seed);
     this.map = map;
+    const ground = this.ground = map.space ? groundFor(map.space) : undefined;
     this.dragonPoint = map.expansion?.dragon ?? patrolSites(map).middleBridge;
     this.villages = map.space ? [] : villagePositions(map.size);
     this.local = new LocalPlayer(map);
@@ -370,11 +372,11 @@ export class Game {
     this.floating = new FloatingTexts(this.world.scene);
     this.sparks = new HitSparks(this.world.scene);
     this.firearmEffects = new FirearmEffects(this.world.scene);
-    this.skillEffects = new SkillEffects(this.world.scene);
-    this.mageEffects = new MageEffects(this.world.scene);
+    this.skillEffects = new SkillEffects(this.world.scene, undefined, ground?.height);
+    this.mageEffects = new MageEffects(this.world.scene, undefined, ground?.height);
     this.mageEffects.bows.onRelease = (id, at) => this.playAt('bowString', at.x, at.z, id === this.selfId);
     this.mageEffects.bows.onCancel = hit => this.sound.cancel(hit);
-    this.telegraphs = new BossTelegraphs(this.world.scene);
+    this.telegraphs = new BossTelegraphs(this.world.scene, ground);
     this.appearanceEditor = new AppearanceEditor(assets);
     this.appearanceEditor.onSave = (appearance) => this.net.send({ t: 'changeAppearance', appearance });
     this.appearanceEditor.onClose = () => this.hud.setExternalPanel(false);
@@ -457,7 +459,7 @@ export class Game {
     }, { signal: this.canvasEvents.signal });
     // 只在进场时读取样式中的默认距离，转屏或回正不能覆盖玩家选好的缩放。
     const cameraDistance = parseFloat(getComputedStyle(container).getPropertyValue('--camera-default-distance'));
-    this.rig = new CameraRig(canvas, 1, cameraDistance, map.space ? x => heightAt(map.space!, x) : undefined, this.canvasEvents.signal);
+    this.rig = new CameraRig(canvas, 1, cameraDistance, ground?.height, this.canvasEvents.signal);
     this.rig.snapTo(map.size / 2, map.size / 2);
     this.input = new Input(
       canvas,
@@ -473,7 +475,7 @@ export class Game {
       (slot, px, py) => this.onMouseSkill(slot, px, py),
       (slot) => this.onMouseRelease(slot),
       (slot) => this.onMouseHold(slot),
-      map.space ? ray => pickGround(map.space!, ray.origin, ray.direction) : undefined,
+      ground?.pick,
     );
     this.input.setTouchFallbackJoystick(this.joystick);
     this.landscapeTouchQuery = window.matchMedia('(pointer: coarse) and (orientation: landscape)');
@@ -774,7 +776,7 @@ export class Game {
             this.stopAutomaticMove();
           if (msg.reason === 'evading') {
             this.autoAttack.reject(msg.id, performance.now());
-            this.floating.spawn(this.local.x, 2.3, this.local.z, '怪物已越过活动边界，正在回位', 'loot-text');
+            this.floating.spawn(this.local.x, (this.ground?.height(this.local.x, this.local.z) ?? 0) + 2.3, this.local.z, '怪物已越过活动边界，正在回位', 'loot-text');
           }
           this.clearTarget(false);
         }
@@ -1248,6 +1250,7 @@ export class Game {
   private onDropEnter(info: DropInfo): void {
     if (this.drops.has(info.id)) return;
     const drop = new DropView(info, this.itemAssets, this.world.reflections);
+    if (this.ground) drop.root.position.y = this.ground.height(info.x, info.z);
     this.drops.set(info.id, drop);
     this.world.scene.add(drop.root);
   }
@@ -1384,7 +1387,7 @@ export class Game {
 
   private rangerShot(from: number, actor: EntityView, center: { x: number; z: number }, height: number | undefined,
     skill: SkillId, overcharge?: true, traceOnly = false): void {
-    const y = (height ?? 1.8) * .6;
+    const y = (this.ground?.height(center.x, center.z) ?? 0) + (height ?? 1.8) * .6;
     if (!traceOnly) {
       actor.shoot(center.x, center.z, y, skill === 'flurry' ? 400 : 800);
       this.playAt('gunshot', actor.root.position.x, actor.root.position.z, from === this.selfId);
@@ -1421,7 +1424,7 @@ export class Game {
       this.playAt('spellCast', shot.origin.x, shot.origin.z, from === this.selfId);
     } else if (!secondary && shot) {
       const position = target?.root.position ?? shot.target;
-      const height = target ? target.root.position.y + target.height * .6 : 1.8 * .6;
+      const height = target ? target.root.position.y + target.height * .6 : (this.ground?.height(position.x, position.z) ?? 0) + 1.8 * .6;
       attacker?.shoot(position.x, position.z, height, shot.interval);
       if (attacker?.inForeground && attacker.muzzlePosition(this.muzzle)) {
         this.shotTarget.set(position.x, height, position.z);
@@ -1511,7 +1514,7 @@ export class Game {
       this.mageEffects.release(id, 'star', pos, { x, z }, this.net.serverNow(), true);
       this.playAt('spellCast', pos.x, pos.z, id === this.selfId);
     } else if (shot) {
-      const height = pos.y + view.height * .6;
+      const height = (this.ground?.height(x, z) ?? pos.y) + view.height * .6;
       view.shoot(x, z, height, shot.interval);
       if (!shot.dry && view.inForeground && view.muzzlePosition(this.muzzle)) {
         this.shotTarget.set(x, height, z);
@@ -1532,7 +1535,7 @@ export class Game {
   private playAt(id: Cue, x: number, z: number, own: boolean, group?: SoundGroup, delaySeconds = 0): void {
     const volume = own ? 1 : OTHERS_VOLUME * distanceVolume(Math.hypot(x - this.local.x, z - this.local.z));
     if (volume <= 0) return;
-    const onScreen = this.projected.set(x, 0, z).project(this.rig.camera);
+    const onScreen = this.projected.set(x, this.ground?.height(x, z) ?? 0, z).project(this.rig.camera);
     this.sound.play(id, volume, THREE.MathUtils.clamp(onScreen.x, -1, 1) * PAN_WIDTH, own, group, delaySeconds);
   }
 
@@ -2120,7 +2123,10 @@ export class Game {
     if (!this.moveToward(x, z)) return false;
     this.headingToShop = null;
     this.headingToWarehouse = null;
-    if (this.map.space) this.marker.show(x, z, heightAt(this.map.space, x));
+    if (this.ground) {
+      this.marker.show(x, z, this.ground.height(x, z));
+      this.marker.mesh.rotation.z = this.ground.tilt(x, z);
+    }
     else this.marker.show(x, z);
     return true;
   }
@@ -2195,7 +2201,7 @@ export class Game {
       const pos = remote.view.root.position;
       add(id, pos.x, pos.z, remote.view.height, pos.y);
     }
-    for (const [id, drop] of this.drops) add(id, drop.x, drop.z, drop.height);
+    for (const [id, drop] of this.drops) add(id, drop.x, drop.z, drop.height, this.ground?.height(drop.x, drop.z));
     for (const { id, at, view } of this.merchants) {
       if (view.root.visible) add(id, at.x, at.z, view.height);
     }
@@ -2271,7 +2277,7 @@ export class Game {
     for (const crate of this.relics.crates.values()) if (crate.root.visible) consider(crate.id, crate.x, crate.z, 1.2);
     for (const target of this.interactions.targets) if (target.marker.visible) consider(target.pickId, target.object.x, target.object.z, 1.2);
     if (!nearestId) {
-      this.floating.spawn(this.local.x, 2.1, this.local.z, '附近没有可交互目标', 'loot-text');
+      this.floating.spawn(this.local.x, (this.ground?.height(this.local.x, this.local.z) ?? 0) + 2.1, this.local.z, '附近没有可交互目标', 'loot-text');
       return;
     }
     this.handleScenePick(nearestId);
@@ -2332,7 +2338,7 @@ export class Game {
     const distance = Math.hypot(dx, dz);
     if (distance > profile.range + remote.combatRadius) return false;
     if (!this.pathfinder.lineOfSight(this.local.x, this.local.z, remote.x, remote.z)) {
-      this.floating.spawn(this.local.x, 2.3, this.local.z, '目标被障碍阻挡', 'loot-text');
+      this.floating.spawn(this.local.x, (this.ground?.height(this.local.x, this.local.z) ?? 0) + 2.3, this.local.z, '目标被障碍阻挡', 'loot-text');
       return false;
     }
     this.attackDirection = distance > 1e-6 ? { x: dx / distance, z: dz / distance } : this.attackAim(px, py);
@@ -2346,8 +2352,10 @@ export class Game {
       this.attackNdc.set(px / canvas.clientWidth * 2 - 1, 1 - py / canvas.clientHeight * 2);
       camera.updateMatrixWorld();
       this.attackRay.setFromCamera(this.attackNdc, camera);
-      if (this.attackRay.ray.intersectPlane(this.attackGround, this.attackHit)) {
-        const dx = this.attackHit.x - this.local.x, dz = this.attackHit.z - this.local.z;
+      const hit = this.ground ? this.ground.pick(this.attackRay.ray)
+        : this.attackRay.ray.intersectPlane(this.attackGround, this.attackHit);
+      if (hit) {
+        const dx = hit.x - this.local.x, dz = hit.z - this.local.z;
         const distance = Math.hypot(dx, dz);
         if (distance > 1e-6) return { x: dx / distance, z: dz / distance };
       }
@@ -2617,7 +2625,7 @@ export class Game {
     } else if (remote.kind === 'monster' && isPistol(this.equipment) && villageAt(this.villages, this.local.x, this.local.z)) {
       text = '离开村庄后才能向怪物射击';
     }
-    if (text) this.floating.spawn(this.local.x, 2.3, this.local.z, text, 'loot-text');
+    if (text) this.floating.spawn(this.local.x, (this.ground?.height(this.local.x, this.local.z) ?? 0) + 2.3, this.local.z, text, 'loot-text');
   }
 
   /** 按键取消目标时只停止目标追击，不截断玩家主动走位。 */
@@ -2714,7 +2722,10 @@ export class Game {
       return;
     }
     const pos = remote.view.root.position;
-    if (this.map.space) this.ring.show(pos.x, pos.z, heightAt(this.map.space, pos.x));
+    if (this.ground) {
+      this.ring.show(pos.x, pos.z, this.ground.height(pos.x, pos.z));
+      this.ring.mesh.rotation.z = this.ground.tilt(pos.x, pos.z);
+    }
     else this.ring.show(pos.x, pos.z);
     if (this.movementActive || this.chaseSuspended) return;
     // 自动模式只原地攻击；手动点选才交给追击器，防止射程边缘自动向前挪动。
@@ -2830,7 +2841,7 @@ export class Game {
       if (this.selfRestAt && !this.local.moving && !this.selfDead) {
         this.selfView.setResting(true); this.selfView.turnTo(this.selfRestAt.x, this.selfRestAt.z);
       }
-      if (this.map.space) this.selfView.setGroundHeight(heightAt(this.map.space, display.x));
+      if (this.ground) this.selfView.setGroundHeight(this.ground.height(display.x, display.z));
       this.selfView.update(dt, this.rig.screenUp, now);
     }
 
@@ -2862,7 +2873,10 @@ export class Game {
           remote.view.setResting(true); remote.view.turnTo(remote.restAt.x, remote.restAt.z);
         } else if (!remote.restAt) remote.view.setResting(false);
       }
-      if (this.map.space) remote.view.setGroundHeight(heightAt(this.map.space, remote.view.root.position.x));
+      if (this.ground) {
+        const p = remote.view.root.position;
+        remote.view.setGroundHeight(this.ground.height(p.x, p.z));
+      }
       remote.view.update(dt, this.rig.screenUp, now);
     }
     for (const drop of this.drops.values()) drop.update(dt, renderTime + INTERP_DELAY_MS, this.rig.screenUp);

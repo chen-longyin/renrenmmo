@@ -1,3 +1,4 @@
+import { groundFor } from './world-extension/ground';
 import { Biome, REGEN_DELAY_MS, Terrain, villageAt } from '@mmo/shared';
 import type { BossStatus, GameMap, Point, Village, SkillHitFx, MageSpell } from '@mmo/shared';
 import cues from './assets/audio/cues.json';
@@ -34,6 +35,12 @@ export function rangedImpactCue(fx: SkillHitFx | undefined, staffBolt: boolean):
 }
 
 export function stepCue(map: GameMap, x: number, z: number, boots: boolean): Cue {
+  if (map.space) {
+    const surface = groundFor(map.space).sample(x, z);
+    const material = surface === 'wood' ? 'Wood' : surface === 'stone' ? 'Stone' :
+      surface === 'wet' || surface === 'water' ? 'Wet' : 'Grass';
+    return `${boots ? 'step' : 'bare'}${material}`;
+  }
   const terrain = map.terrain[Math.floor(z)*map.size + Math.floor(x)];
   const material = terrain === Terrain.Bridge
     ? map.bridges.find(b => x >= b.x && x < b.x+b.w && z >= b.z && z < b.z+b.d)?.style === 'timber' ? 'Wood' : 'Stone'

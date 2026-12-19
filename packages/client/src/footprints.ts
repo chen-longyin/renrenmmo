@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundFor } from './world-extension/ground';
 import { Terrain } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { sole } from './assets/landscape/ground.generated';
@@ -54,7 +55,7 @@ export class FootContacts {
     }
   }
 
-  sample(now: number, root: THREE.Object3D, gait: Gait, boots: boolean, emit: Stamp): void {
+  sample(now: number, root: THREE.Object3D, gait: Gait, boots: boolean, emit: Stamp, floor = 0): void {
     const { x, z } = root.position;
     const delta2 = (x - this.x) ** 2 + (z - this.z) ** 2;
     const elapsed = now - this.last;
@@ -63,7 +64,7 @@ export class FootContacts {
     this.x = x;
     this.z = z;
     if (gait === 'jump') this.pending = undefined;
-    this.airborne = gait === 'jump' && (this.airborne || root.position.y > 0);
+    this.airborne = gait === 'jump' && (this.airborne || root.position.y > floor);
     if (this.pending) return this.showLanding(now, boots, emit);
     if (gait !== 'run' || delta2 < 1e-8) {
       for (const foot of this.feet) foot.raised = false;
@@ -71,8 +72,8 @@ export class FootContacts {
     }
     for (const foot of this.feet) {
       const toe = foot.toe.getWorldPosition(this.toe);
-      if (toe.y > .095 * this.scale) foot.raised = true;
-      if (!foot.raised || toe.y > .069 * this.scale) continue;
+      if (toe.y - floor > .095 * this.scale) foot.raised = true;
+      if (!foot.raised || toe.y - floor > .069 * this.scale) continue;
       foot.raised = false;
       if (now - this.steppedAt < 155) continue;
       this.recordFoot(foot, root, root.position);
@@ -103,6 +104,10 @@ export class FootContacts {
 
 /** 地形格和渲染遮罩共同判定，村庄道路包含石板广场，不能一律当泥路。 */
 export function footprintSurface(map: GameMap, layers: Uint8Array, reserved: ReadonlySet<number>, x: number, z: number) {
+  if (map.space) {
+    const type = groundFor(map.space).sample(x, z);
+    return type === 'wet' ? sole.wet : type === 'grass' ? sole.grass : null;
+  }
   if (!(x >= 0 && z >= 0 && x < map.size && z < map.size)) return null;
   const i = Math.floor(z)*map.size + Math.floor(x);
   const type = map.terrain[i];
@@ -128,6 +133,7 @@ export class Footprints {
   private budget = HIGH;
   private now = 0;
   private local = true;
+  private readonly slope = new THREE.Matrix4();
 
   constructor(private readonly map: GameMap, private readonly layers: Uint8Array,
     private readonly reserved: ReadonlySet<number>, private readonly atlas?: THREE.Texture) {
@@ -186,7 +192,10 @@ export class Footprints {
     slot.strength = surface.opacity;
     slot.side = side;
     slot.boots = boots;
-    slot.matrix.makeRotationY(yaw).scale(this.scratch.set(scale, 1, scale)).setPosition(x, .002, z);
+    slot.matrix.makeRotationY(yaw).scale(this.scratch.set(scale, 1, scale));
+    const ground = this.map.space && groundFor(this.map.space);
+    if (ground) slot.matrix.premultiply(this.slope.makeRotationZ(ground.tilt(x, z)));
+    slot.matrix.setPosition(x, (ground?.height(x, z) ?? 0) + .002, z);
   };
 
   update(now: number, camera: THREE.Camera, self: Walker | null, candidates: readonly Walker[]): void {

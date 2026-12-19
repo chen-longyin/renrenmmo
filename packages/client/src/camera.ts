@@ -59,7 +59,7 @@ export class CameraRig {
   private targetDistance: number;
   private scale: number;
 
-  constructor(dom: HTMLElement, aspect: number, initialDistance = DEFAULT_DISTANCE, private readonly ground?: (x: number) => number,
+  constructor(dom: HTMLElement, aspect: number, initialDistance = DEFAULT_DISTANCE, private readonly ground?: (x: number, z: number) => number,
     signal?: AbortSignal) {
     this.camera = new THREE.PerspectiveCamera(FOV, aspect, 1, 500);
     this.scale = narrowScreenScale(aspect);
@@ -163,7 +163,7 @@ export class CameraRig {
   snapTo(x: number, z: number): void {
     this.lastX = x;
     this.lastZ = z;
-    this.target.set(x, this.ground?.(x) ?? 0, z);
+    this.target.set(x, this.ground?.(x, z) ?? 0, z);
     this.apply();
   }
 
@@ -180,7 +180,7 @@ export class CameraRig {
     const k = 1 - Math.exp(-FOLLOW_SHARPNESS * dt);
     this.target.x += (x - this.target.x) * k;
     this.target.z += (z - this.target.z) * k;
-    if (this.ground) this.target.y = this.ground(this.target.x);
+    if (this.ground) this.target.y = this.ground(this.target.x, this.target.z);
     this.distance += (this.targetDistance - this.distance) * (1 - Math.exp(-ZOOM_SHARPNESS * dt));
     this.apply();
   }

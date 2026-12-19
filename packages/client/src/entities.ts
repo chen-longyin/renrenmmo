@@ -410,7 +410,7 @@ export class EntityView {
     this.contacts ??= new FootContacts(this.model, THREE.MathUtils.clamp(this.height / 1.81, .8, 1.15));
     const pose = this.combatPose?.skill;
     const gait = pose === 'jump' ? 'jump' : this.moving && !pose ? 'run' : 'still';
-    this.contacts.sample(now, this.root, gait, this.worn.has('feet'), emit);
+    this.contacts.sample(now, this.root, gait, this.worn.has('feet'), emit, this.groundHeight);
   }
 
   private miningSwing?: MiningSwing;
