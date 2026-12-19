@@ -1,7 +1,8 @@
+import { FACTION_NAMES, VILLAGE_NAMES, theme } from './world-extension/worldTheme';
 import { CharacterPreview } from './characterPreview';
 import {
   CHARACTER_CLASSES, CLASS_NAMES, CLASS_INFO, CLASS_SKILLS, CLASS_SERIES, ARMOR_SERIES, ITEMS, PASSIVES, SKILLS, SKILL_DESCRIPTIONS, STARTING_ITEMS, availableHairstyles, AVATAR_HAIRSTYLES, AVATAR_MODELS, BODY_TYPES, BODY_TYPE_NAMES, bodyAvailable,
-  BASE_ATTRIBUTES, FACTIONS, FACTION_NAMES, MODEL_NAMES, VILLAGE_NAMES,
+  BASE_ATTRIBUTES, FACTIONS, MODEL_NAMES,
   skinToneFor, matchingHairstyle,
 } from '@mmo/shared';
 import type { ReshapeOffer, AvatarModel, CharacterProfile, Faction, CharacterClass } from '@mmo/shared';
@@ -13,6 +14,7 @@ import { DEFAULT_CREATION_SKIN_TONE, defaultCreationAppearance } from './charact
 
 const RESHAPE_CONFIRM_DELAY_MS = 500;
 
+const CREATE_TITLE = theme ? theme.title + ' · 创建角色' : '创建角色';
 const OATHS: Record<Faction, string> = {
   stonewatch: '我们守着山口，也守着身后的家园。',
   tidebound: '渡口连接群村，潮帆之下皆是同盟。',
@@ -104,7 +106,7 @@ export class CharacterEditor {
       if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
     };
     const heading = element('h2');
-    heading.textContent = '创建角色';
+    heading.textContent = CREATE_TITLE;
     const factions = element('div', 'avatar-factions');
     factions.setAttribute('role', 'group');
     factions.setAttribute('aria-label', '阵营');
@@ -116,7 +118,7 @@ export class CharacterEditor {
       title.textContent = FACTION_NAMES[faction];
       const identity = element('span', 'faction-identity');
       identity.append(title, uiText('faction-village', VILLAGE_NAMES[faction]));
-      button.append(factionCrest(faction), identity, uiText('faction-oath', OATHS[faction]));
+      button.append(factionCrest(faction), identity, uiText('faction-oath', theme?.factions?.[faction].oath ?? OATHS[faction]));
       button.addEventListener('click', () => this.selectFaction(faction));
       this.factionButtons.set(faction, button);
       factions.append(button);
@@ -168,7 +170,7 @@ export class CharacterEditor {
     this.root.querySelector('.avatar-note')!.textContent = offer
       ? '升级后可重新选择一次职业。保留等级、阵营、造型和进度。确认前请核对装备变化，试穿仅供预览。'
       : '确认后职业固定，造型可回本村修改。试穿仅供预览，首次向导师接令可领取入门武器。';
-    this.root.querySelector('h2')!.textContent = offer ? '角色重塑 · 选择职业' : '创建角色';
+    this.root.querySelector('h2')!.textContent = offer ? '角色重塑 · 选择职业' : CREATE_TITLE;
     if (offer) {
       this.faction = offer.profile.faction;
       this.appearance = { ...offer.profile.appearance, skinTone: skinToneFor(name, offer.profile.appearance) };

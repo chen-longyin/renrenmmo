@@ -1,4 +1,5 @@
-import { ANCIENT_DRAGON, FACTION_NAMES, MONSTERS, STORY_CHAPTERS, STORY_CONTENT, STORY_ERRORS, STORY_TITLE, storyClue, storyReady } from '@mmo/shared';
+import { FACTION_NAMES } from './world-extension/worldTheme';
+import { ANCIENT_DRAGON, MONSTERS, STORY_CHAPTERS, STORY_CONTENT, STORY_ERRORS, STORY_TITLE, storyClue, storyReady } from '@mmo/shared';
 import type { Faction, QuestSnapshot, StoryErrorReason, StoryRequest, StorySite } from '@mmo/shared';
 import type { Hud } from './hud';
 import { factionCrest, uiIcon } from './ui';

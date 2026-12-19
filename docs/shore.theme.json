@@ -1,0 +1,21 @@
+{
+  "revision": 1,
+  "palette": "estuary",
+  "health": "segments",
+  "title": "两岸行记",
+  "chapter": "人人大陆 · 渡口篇",
+  "story": "渡过长河，去山的另一边。",
+  "note": "两座村庄，共守一方水土。",
+  "factions": {
+    "stonewatch": {
+      "name": "山口守卫",
+      "village": "山前村",
+      "oath": "守住山口，守住归家之路。"
+    },
+    "tidebound": {
+      "name": "渡口同盟",
+      "village": "临江村",
+      "oath": "以舟为家，以两岸为盟。"
+    }
+  }
+}

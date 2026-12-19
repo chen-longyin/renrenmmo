@@ -1,0 +1,62 @@
+/* Every rule is inert outside a themed document. Reuse the shipped landscape at all breakpoints. */
+html[data-world-theme="estuary"] #overlay:not(.creating) {
+  background:
+    linear-gradient(90deg, #041c24cf, #103a432e 49%, #061d28b0),
+    linear-gradient(0deg, #031a20fa, #17505f27 66%, #14484966),
+    url('/ui/login-landscape.webp') center / cover no-repeat, #102f38;
+}
+
+html[data-world-theme="estuary"] #overlay :is(.auth-brand, .avatar-factions, #auth-description) {
+  overflow-wrap: anywhere;
+}
+
+html[data-world-theme="estuary"] #overlay:not(.creating) #auth-form {
+  border-color: #b1996994;
+  background: linear-gradient(148deg, #15383ef7, #071c24fa 70%);
+}
+
+html[data-world-theme="estuary"] #overlay:not(.creating) .auth-chapter {
+  color: #f6ce8d;
+  letter-spacing: .24em;
+}
+
+html[data-world-theme="estuary"] #overlay:not(.creating) #primary-button,
+html[data-world-theme="estuary"] #overlay.creating .avatar-factions button[aria-pressed="true"] {
+  border-color: #ecc587;
+  background: linear-gradient(160deg, #276266, #154249);
+  color: #fff1cc;
+}
+
+html[data-world-theme="estuary"] #overlay #primary-button:enabled:hover {
+  border-color: #ffe2a5;
+  background: #347071;
+}
+
+html[data-world-theme="estuary"] #overlay #primary-button:disabled {
+  opacity: .65;
+}
+
+html[data-world-theme="estuary"] .unit-player:not(.critical) [data-health="segments"] {
+  --health-deep: #146260;
+  --health-mid: #30a999;
+  --health-light: #91e5c2;
+}
+
+html[data-world-theme="estuary"] .unit-player [data-health="segments"]::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), #06232cbd calc(20% - 1px) 20%);
+}
+
+/* 地点选择只在空间地图可见。 */
+.world-map-header select {
+  max-width: calc(100% - 132px); padding: 5px 9px;
+  color: #513518; background: #ead3a4; border: 1px solid #835e35;
+  border-radius: 4px; font: 700 15px/1.2 var(--font-display);
+  text-overflow: ellipsis; cursor: pointer;
+}
+@media (orientation: landscape) and (max-height: 620px) {
+  .world-map-header select { max-width: 120px; justify-self: start; min-height: 40px; }
+}

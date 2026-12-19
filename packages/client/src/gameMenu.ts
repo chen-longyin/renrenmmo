@@ -1,4 +1,5 @@
-import { AVATAR_HAIRSTYLES, BODY_TYPE_NAMES, FACTION_NAMES, MODEL_NAMES, PVP_DISCONNECT_MS, SKIN_TONES, skinToneFor, VILLAGE_NAMES } from '@mmo/shared';
+import { FACTION_NAMES, VILLAGE_NAMES } from './world-extension/worldTheme';
+import { AVATAR_HAIRSTYLES, BODY_TYPE_NAMES, MODEL_NAMES, PVP_DISCONNECT_MS, SKIN_TONES, skinToneFor } from '@mmo/shared';
 import type { CharacterProfile } from '@mmo/shared';
 import type { CameraRig } from './camera';
 import { DEFAULT_SETTINGS, VOLUME_KEYS, VOLUME_LABELS } from './settings';

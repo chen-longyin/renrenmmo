@@ -1,3 +1,4 @@
+import { FACTION_NAMES } from './world-extension/worldTheme';
 import { loadWorkTool } from './drops';
 import { MiningSwing, STRIKE_TIME, strikeNumber, type Contact } from './miningPose';
 import { rankLabel } from './militaryBadge';
@@ -11,7 +12,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import {
   MONSTERS, MINING_MS, MOVE_SPEED, appearanceSeed, sameAppearance, skinToneFor, SKIN_TONES, PISTOL_RELOAD_MS,
   JUMP_AIRBORNE_FROM_MS, JUMP_AIRBORNE_UNTIL_MS, JUMP_HEIGHT, JUMP_REPLY_GRACE_MS, SKILLS,
-  AVATAR_BODY_SCALES, AVATAR_HAIR_ANCHORS, bodyAvailable, defaultAppearance, EQUIP_SLOTS, FACTION_NAMES, ITEMS,
+  AVATAR_BODY_SCALES, AVATAR_HAIR_ANCHORS, bodyAvailable, defaultAppearance, EQUIP_SLOTS, ITEMS,
 } from '@mmo/shared';
 import type {
   ActiveEffect, Appearance, AvatarModel, CharacterKind, Equipment, EquipSlot, Faction,

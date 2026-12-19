@@ -1,3 +1,4 @@
+import { FACTION_NAMES, VILLAGE_NAMES } from './world-extension/worldTheme';
 import { type OwnRank, rankEmblem, rankRequirement, setOwnRank } from './militaryBadge';
 import { canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
 import type { AttributeState, CharacterClass } from '@mmo/shared';
@@ -12,7 +13,6 @@ import {
   prepareEquipFromBag,
   EQUIPMENT_SETS,
   EQUIP_SLOTS,
-  FACTION_NAMES,
   ITEMS,
   QUALITY_NAMES,
   RUNE_ERRORS,
@@ -28,7 +28,6 @@ import {
   SET_IDS,
   SLOT_NAMES,
   socketProblem,
-  VILLAGE_NAMES,
 } from '@mmo/shared';
 import type { Affix, AffixMap, Appearance, Bag, CharacterProfile, EnhanceMap, Equipment, EquipSlot, ItemId, DiscardRequest, DiscardReceipt, DiscardErrorReason, EquipErrorReason, RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
 import { CharacterPreview } from './characterPreview';

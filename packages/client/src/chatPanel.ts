@@ -1,4 +1,5 @@
-import { CHAT_NEARBY_RADIUS, CHAT_TEXT_LIMIT, FACTION_NAMES, isValidUsername } from '@mmo/shared';
+import { FACTION_NAMES } from './world-extension/worldTheme';
+import { CHAT_NEARBY_RADIUS, CHAT_TEXT_LIMIT, isValidUsername } from '@mmo/shared';
 import type { ChatChannel, ChatEntry, ChatError, ChatSend } from '@mmo/shared';
 import { ChatLog } from './chatLog';
 import { ChatSession } from './chatSession';

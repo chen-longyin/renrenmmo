@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import type { ThemeSpec } from '../config/world-extension/themeConfig';
 import type { GameMenu } from '../src/gameMenu';
 import { clientStyles } from './fontFixture';
 
 declare const HudUI: typeof import('../src/hud');
 
-export async function setupHud(chromiumPath: string) {
+export async function setupHud(chromiumPath: string, theme?: ThemeSpec) {
   const { build } = await import('vite');
   const output = await build({
     root: fileURLToPath(new URL('..', import.meta.url)), configFile: false, publicDir: false, logLevel: 'error',
+    define: theme ? { __MMO_THEME__: JSON.stringify(theme) } : {},
     build: { write: false, lib: { entry: 'src/hud.ts', formats: ['iife'], name: 'HudUI' } },
   });
   const bundle = Array.isArray(output) ? output[0] : output;
@@ -23,6 +25,10 @@ export async function setupHud(chromiumPath: string) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile });
     await page.setContent(html.split('<div id="overlay">')[0]);
     await page.addStyleTag({ content: css });
+    if (theme) {
+      await page.addStyleTag({ content: readFileSync(new URL('../src/world-extension/worldTheme.css', import.meta.url), 'utf8') });
+      await page.evaluate((preset: string) => { document.documentElement.dataset.worldTheme = preset; }, theme.palette);
+    }
     await page.addScriptTag({ content: code });
     const handle = await page.evaluateHandle(() => {
       const root = document.querySelector<HTMLElement>('#hud')!;

@@ -1,3 +1,4 @@
+import { theme } from './world-extension/worldTheme';
 import { normalizeUsername, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, USERNAME_MAX_LENGTH } from '@mmo/shared';
 import type { AuthOutcome } from './api';
 import { authProblems, capsLockActive } from './authState';
@@ -10,9 +11,9 @@ const LABELS: Record<AuthView, string> = {
   login: '登录游戏', register: '创建账号', resume: '进入世界', creation: '确认并进入', ended: '重新进入',
 };
 const HEADINGS: Record<AuthView, [string, string]> = {
-  login: ['欢迎归来', '登录账号，继续你的河谷冒险。'],
+  login: ['欢迎归来', theme ? '登录账号，继续你的冒险。' : '登录账号，继续你的河谷冒险。'],
   register: ['开启新的冒险', '创建账号后，即可选择阵营与人物造型。'],
-  resume: ['继续你的旅程', '行囊已备好，河谷正等待你的归来。'],
+  resume: ['继续你的旅程', theme ? `行囊已备好，${theme.title}正等待你的归来。` : '行囊已备好，河谷正等待你的归来。'],
   creation: ['', ''],
   ended: ['旅程暂歇', '处理下方提示后，再次踏入人人大陆。'],
 };

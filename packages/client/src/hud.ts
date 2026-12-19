@@ -1,3 +1,4 @@
+import { FACTION_NAMES, healthVariant, theme } from './world-extension/worldTheme';
 import type { ThreatMeter } from './threatMeter';
 import type { AttributeState, CharacterClass, CharacterInfo, MageCast } from '@mmo/shared';
 import { isMageSpell, isPistol, SPARK_MAX_STACKS } from '@mmo/shared';
@@ -5,7 +6,7 @@ import { ActionBar } from './actionBar';
 import { MouseSkillBar } from './mouseSkills';
 import type { MouseAction, MouseSlot } from './mouseSkills';
 import {
-  attackDamage, bagTotals, canEquip, FACTION_NAMES, GAME_VERSION, ITEM_IDS, ITEMS, levelDamage, PLAYER_MAX_HP,
+  attackDamage, bagTotals, canEquip, GAME_VERSION, ITEM_IDS, ITEMS, levelDamage, PLAYER_MAX_HP,
   totalXpForLevel, xpForNextLevel,
 } from '@mmo/shared';
 import type {
@@ -79,6 +80,8 @@ class UnitFrame {
     this.portrait.setAttribute('aria-hidden', 'true');
     this.details.className = 'unit-details';
     this.bar.className = 'unit-health';
+    const variant = healthVariant(theme, kind);
+    if (variant) this.bar.dataset.health = variant;
     this.bar.setAttribute('role', 'meter');
     this.bar.setAttribute('aria-label', '生命值');
     this.bar.setAttribute('aria-valuemin', '0');

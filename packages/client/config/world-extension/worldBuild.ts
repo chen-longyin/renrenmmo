@@ -1,3 +1,4 @@
+import { configuredTheme } from './themeConfig.ts';
 import { configuredAvatar } from './avatarConfig.ts';
 import { configuredEnvironment } from './environmentConfig.ts';
 import { configuredSpace } from '../../../shared/config/world-extension/spaceConfig.ts';
@@ -12,6 +13,7 @@ export function worldBuild(env: NodeJS.ProcessEnv) {
 
   return {
     define: {
+      __MMO_THEME__: JSON.stringify(configuredTheme(env.MMO_THEME, !!binding)),
       'import.meta.env.WORLD_AVATAR': JSON.stringify(avatar),
       'import.meta.env.WORLD_ENVIRONMENT': JSON.stringify(environment),
       'import.meta.env.WORLD_ENTRY': JSON.stringify(binding ? { binding, snapshot, space, seed: manifest.seed, label: manifest.label } : null),

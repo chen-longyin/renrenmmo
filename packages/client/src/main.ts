@@ -1,5 +1,7 @@
 import './assets/fonts/fonts.css';
 import './style.css';
+import './world-extension/worldTheme.css';
+import { applyWorldTheme, theme } from './world-extension/worldTheme';
 import {
   CHAT_VERSION,
   WorldLifetime,
@@ -37,6 +39,7 @@ import { prepareMap } from './prepareMap';
 
 const app = document.getElementById('app') as HTMLElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
+if (theme) applyWorldTheme(document.documentElement, theme);
 const auth = new AuthScreen(overlay);
 const authAttempt = new AuthAttempt();
 const creationRoot = document.getElementById('character-creation') as HTMLElement;
@@ -76,7 +79,7 @@ let session: AuthSuccess | null = loadSession();
 let assetsPromise: ReturnType<typeof loadAssets> | null = null;
 let creator: CharacterEditor | null = null;
 const lifetime = new WorldLifetime();
-if (import.meta.env.WORLD_ENTRY) document.title = import.meta.env.WORLD_ENTRY.label + ' · ' + document.title;
+if (import.meta.env.WORLD_ENTRY) document.title = (theme?.title ?? import.meta.env.WORLD_ENTRY.label) + ' · ' + document.title;
 let connection: Net | null = null;
 let game: Game | null = null;
 
