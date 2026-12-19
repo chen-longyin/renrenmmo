@@ -1,0 +1,34 @@
+// 仅在 Node（服务端、机器人、构建工具）使用。不要从浏览器的 shared 入口导出。
+import { createHash } from 'node:crypto';
+import { parseSpace, type Space } from '../../src/world-extension/space';
+import type { WorldManifest } from '../../src/world-extension/worldRegistry';
+
+// The complete descriptor is embedded in the client. Digest verification alone cannot
+// protect a descriptor with accidental private fields and a freshly computed digest.
+function fields<T extends object>(data: T, names: readonly (keyof T)[]): void {
+  if (!data || typeof data !== 'object' || Array.isArray(data) ||
+      Object.keys(data).some(key => !names.includes(key as keyof T)))
+    throw new Error('Unexpected MMO_SPACE fields');
+}
+
+function checkPublicSpace(space: Space): void {
+  fields(space, ['bounds', 'display', 'scenery', 'slope', 'blocks', 'places']);
+  const rect = ['x', 'z', 'w', 'd'] as const;
+  for (const bounds of [space.bounds, space.display, space.scenery]) fields(bounds, rect);
+  fields(space.slope, ['start', 'end', 'rise']);
+  for (const block of space.blocks) fields(block, [...rect, 'kind']);
+  for (const place of space.places) fields(place, ['id', 'label', 'spawn', 'x', 'z']);
+}
+
+export function configuredSpace(m: WorldManifest, json?: string) {
+  if (!m.required.includes('space')) {
+    if (json !== undefined) throw new Error('Unexpected MMO_SPACE');
+    return;
+  }
+  if (!json || !m.required.includes('wide')) throw new Error('Space requires MMO_SPACE and wide snapshots');
+  const space = parseSpace(json);
+  checkPublicSpace(space);
+  const digest = createHash('sha256').update(JSON.stringify([m.revision, m.seed, space])).digest('hex');
+  if (m.digest !== digest) throw new Error('Space digest mismatch');
+  return space;
+}

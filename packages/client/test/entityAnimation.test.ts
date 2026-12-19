@@ -310,6 +310,27 @@ describe('角色单次动作衔接', () => {
     expect(steps).toHaveBeenCalledTimes(result === '确认' ? 2 : 0);
   });
 
+  it('坡上连续停留、起跳和落地只叠加一次地面高度', () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { view } = fixture();
+    for (let i = 0; i < 180; i++) {
+      view.setGroundHeight(4);
+      view.update(.016);
+      expect(view.root.position.y).toBe(4);
+    }
+    view.startJumpPrediction(now);
+    now += (JUMP_AIRBORNE_FROM_MS + JUMP_AIRBORNE_UNTIL_MS) / 2;
+    view.setGroundHeight(3);
+    view.update(.016);
+    expect(view.root.position.y).toBeCloseTo(3 + JUMP_HEIGHT);
+    view.cancelJumpPrediction();
+    view.update(.016);
+    expect(view.root.position.y).toBe(3);
+    view.setGroundHeight(0);
+    expect(view.root.position.y).toBe(0);
+  });
+
   it('按键当帧起跳，网络确认不重播已经进行的腾空动作', () => {
     let now = 1000;
     vi.spyOn(performance, 'now').mockImplementation(() => now);

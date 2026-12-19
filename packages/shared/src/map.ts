@@ -1,3 +1,4 @@
+import { canStand, type Space } from './world-extension/space';
 import { islandBridges, islandRoads, paintValleyRiver, placeIronIsle } from './riverNetwork';
 import { bridgeCenter, valleyLayout, VILLAGE_ROAD_OFFSET } from './worldLayout';
 import type { Crossing, Discovery } from './worldLayout';
@@ -115,6 +116,7 @@ export interface Landmark extends Point {
 
 export interface GameMap {
   readonly snapshot?: 4;
+  readonly space?: Space;
   readonly sites?: WorldSites;
   readonly seed: number;
   readonly size: number;
@@ -623,6 +625,7 @@ function keepLandConnected(blocked: Uint8Array, size: number, start: number, obs
 
 /** 世界坐标 (x, z) 是否在地图内且可行走。 */
 export function isWalkable(map: GameMap, x: number, z: number): boolean {
+  if (map.space) return canStand(map.space, x, z);
   const cx = Math.floor(x);
   const cz = Math.floor(z);
   if (!(cx >= 0 && cz >= 0 && cx < map.size && cz < map.size)) return false;

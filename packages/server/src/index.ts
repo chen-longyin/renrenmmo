@@ -1,3 +1,5 @@
+import { configuredSpace } from '../../shared/config/world-extension/spaceConfig';
+import { spatialMap, spawnPoint, nearestStand } from '@mmo/shared';
 import { loadMilitary } from './militaryStore';
 import { CHARACTER_CLASSES, type CharacterClass, type ReshapeOffer } from '@mmo/shared';
 import { planReshape, confirmReshape, claimParcel } from './reshape';
@@ -111,13 +113,14 @@ async function main(): Promise<void> {
   const staticFiles = config.staticDir ? loadStaticFiles(config.staticDir) : undefined;
 
   const pool = createPool(config.databaseUrl);
-  const map = { ...generateMap(manifest.seed), snapshot };
+  const space = configuredSpace(manifest, process.env.MMO_SPACE);
+  const map = space ? spatialMap(manifest.seed, space) : { ...generateMap(manifest.seed), snapshot };
   const identity = directoryUrl ? createPool(directoryUrl) : undefined;
   let leases: WorldLeases | undefined;
   let namespace: string | undefined;
   let directoryId: string | undefined;
   if (identity) {
-    validateRecipe(manifest);
+    if (!space) validateRecipe(manifest);
     await migrate(identity, undefined, { kind: 'directory' });
     leases = await WorldLeases.open(identity, pool, manifest.id + '/' + manifest.instance, err => {
       console.error('[world] Lost exclusive storage connection', errorText(err));
@@ -184,14 +187,17 @@ async function main(): Promise<void> {
   const chestStates = await loadChestStates(pool, chestWorldKey(map.seed),
     (map.sites?.objects ?? []).filter(o => o.kind === 'chest').map(o => o.id));
   world.interactions.restore(chestStates.map(state => ({ ...state, until: state.until - performance.timeOrigin })), performance.now());
-  const expectedMonsters = Math.min(MONSTER_COUNT, monsterPopulation(villagePositions(map.size).length));
-  const monsters = world.spawnMonsters(expectedMonsters);
+  const expectedMonsters = space ? 0 : Math.min(MONSTER_COUNT, monsterPopulation(villagePositions(map.size).length));
+  const monsters = space ? 0 : world.spawnMonsters(expectedMonsters);
   if (monsters < expectedMonsters) console.warn(`[server] 怪物生成缺额：计划 ${expectedMonsters}，实际 ${monsters}，请检查地图可用位置。`);
   if (map.bridges.length) world.relics.restore(await loadRelics(pool, relicWorldKey(map.seed)));
-  const cycle = await loadDragonCycle(pool, dragonWorldKey(map.seed));
-  world.restoreDragonRewards(await loadDragonRewards(pool));
-  const boss = world.spawnWorldBoss(cycle, performance.now());
-  world.scheduleDragonByClock();
+  let boss: ReturnType<World['spawnWorldBoss']>;
+  if (!space) {
+    const cycle = await loadDragonCycle(pool, dragonWorldKey(map.seed));
+    world.restoreDragonRewards(await loadDragonRewards(pool));
+    boss = world.spawnWorldBoss(cycle, performance.now());
+    world.scheduleDragonByClock();
+  }
   for (const stack of await loadLootStacks(pool, Date.now())) {
     const point = relocateLoot(map, stack.x, stack.z);
     if (point.x !== stack.x || point.z !== stack.z) {
@@ -437,7 +443,8 @@ async function main(): Promise<void> {
           await confirmReshape(pool, characterId, client.reshape, choice, rank);
         } else if (!client.reshape && !choice) {
           const home = villagePosition(map.size, profile.faction);
-          await characters.chooseCharacter(characterId, profile, { x: home.x + 0.5, z: home.z + 0.5 });
+          await characters.chooseCharacter(characterId, profile, space ? spawnPoint(space, characterId)
+            : { x: home.x + 0.5, z: home.z + 0.5 });
         } else throw new Error('角色确认方式已变化');
       }
       const saved = await characters.load(characterId, { canClaimParcel: () => !online.has(accountId), flush: flushCharacters });
@@ -477,7 +484,16 @@ async function main(): Promise<void> {
       client.ws.close(CLOSE_SERVER_FULL, 'server full');
       return;
     }
-    const { spawn, hp } = spawnFromSave(saved, (x, z) => isWalkable(map, x, z));
+    const restored = spawnFromSave(saved, (x, z) => isWalkable(map, x, z));
+    const { hp } = restored;
+    let spawn = restored.spawn;
+    if (space && !spawn && (saved.hp === null || saved.hp > 0)) {
+      spawn = nearestStand(space, saved) ?? undefined;
+      if (!spawn) {
+        client.ws.close(CLOSE_MAP_MISMATCH, 'Invalid saved position');
+        return;
+      }
+    }
     // 背包和手里的武器不受死亡和位置的影响，存档里有就原样带进去。
     const playerId = world.join(session.name, client.conn, performance.now(), spawn, hp, saved.items, saved.weapon,
       { characterId: session.characterId, ...profile, assets: saved.assets, slots: saved.slots, equipment: saved.equipment,
@@ -547,6 +563,10 @@ async function main(): Promise<void> {
 
   // ---- HTTP 与 WebSocket ----
 
+  // 几何验证场景没有服务 NPC、河谷剧情或战斗奖励，只开放连接、基础动作与背包。
+  const spaceMessages = new Set(['join', 'chooseCharacter', 'confirmProfession', 'moveTo', 'syncReady', 'ping',
+    'reload', 'attack', 'target', 'skill', 'cancelCast', 'changeAppearance', 'use', 'equip', 'unequip',
+    'sortBag', 'swapBag', 'chatSend', 'partySync']);
   const httpServer = createServer(createHttpHandler({ auth, stats: statsSnapshot, staticFiles, world: binding }));
   const wss = new WebSocketServer({ server: httpServer, path: WS_PATH, maxPayload: MAX_PAYLOAD_BYTES });
   const alive = new WeakMap<WebSocket, boolean>();
@@ -573,7 +593,7 @@ async function main(): Promise<void> {
 
       if (isBinary) return;
       const msg = decodeClientMsg(data.toString());
-      if (!msg) return;
+      if (!msg || (space && !spaceMessages.has(msg.t))) return;
 
       switch (msg.t) {
         case 'duelInvite':

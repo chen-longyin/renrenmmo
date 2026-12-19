@@ -24,6 +24,7 @@ export class DropGrid {
   constructor(
     mapSize: number,
     private readonly cellSize: number,
+    private readonly origin?: { x: number; z: number },
   ) {
     this.cols = Math.ceil(mapSize / cellSize);
   }
@@ -73,10 +74,10 @@ export class DropGrid {
   /** 只返回拾取半径覆盖的小格中已公开或归这个角色的物品。 */
   near(x: number, z: number, radius: number, owner: number, out: Drop[]): Drop[] {
     out.length = 0;
-    const xmin = this.clamp(Math.floor((x - radius) / this.cellSize));
-    const xmax = this.clamp(Math.floor((x + radius) / this.cellSize));
-    const zmin = this.clamp(Math.floor((z - radius) / this.cellSize));
-    const zmax = this.clamp(Math.floor((z + radius) / this.cellSize));
+    const xmin = this.clamp(Math.floor((x - (this.origin?.x ?? 0) - radius) / this.cellSize));
+    const xmax = this.clamp(Math.floor((x - (this.origin?.x ?? 0) + radius) / this.cellSize));
+    const zmin = this.clamp(Math.floor((z - (this.origin?.z ?? 0) - radius) / this.cellSize));
+    const zmax = this.clamp(Math.floor((z - (this.origin?.z ?? 0) + radius) / this.cellSize));
     for (let nz = zmin; nz <= zmax; nz++) {
       for (let nx = xmin; nx <= xmax; nx++) {
         const cell = this.cells.get(nz * this.cols + nx);
@@ -90,7 +91,7 @@ export class DropGrid {
   }
 
   private keyAt(x: number, z: number): number {
-    return this.clamp(Math.floor(z / this.cellSize)) * this.cols + this.clamp(Math.floor(x / this.cellSize));
+    return this.clamp(Math.floor((z - (this.origin?.z ?? 0)) / this.cellSize)) * this.cols + this.clamp(Math.floor((x - (this.origin?.x ?? 0)) / this.cellSize));
   }
 
   private clamp(c: number): number {

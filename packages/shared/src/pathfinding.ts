@@ -1,3 +1,4 @@
+import { clearSegment, SpaceNavigation, type Space } from './world-extension/space';
 import { MAX_PATH_EXPANSIONS } from './constants';
 import type { GameMap } from './map';
 
@@ -29,6 +30,8 @@ interface PathPage {
  * 每个实例复用内部缓冲区，一张地图只需要创建一个。
  */
 export class Pathfinder {
+  private readonly space?: Space;
+  private navigation?: SpaceNavigation;
   private readonly size: number;
   private readonly blocked: Uint8Array;
   private readonly pages: (PathPage | undefined)[];
@@ -39,10 +42,11 @@ export class Pathfinder {
   private readonly heapF: number[] = [];
 
   constructor(map: GameMap) {
+    this.space = map.space;
     this.size = map.size;
     this.blocked = map.blocked;
     this.pagesPerRow = Math.ceil(map.size / PAGE_SIZE);
-    this.pages = new Array(this.pagesPerRow ** 2);
+    this.pages = map.space ? [] : new Array(this.pagesPerRow ** 2);
   }
 
   private page(x: number, z: number): PathPage {
@@ -65,6 +69,10 @@ export class Pathfinder {
    */
   findPath(sx: number, sz: number, tx: number, tz: number, maxExpansions = MAX_PATH_EXPANSIONS): Point[] | null {
     if (!Number.isFinite(sx + sz + tx + tz)) return null;
+    if (this.space) {
+      this.navigation ??= new SpaceNavigation(this.space);
+      return this.navigation.find({ x: sx, z: sz }, { x: tx, z: tz }, maxExpansions);
+    }
     const size = this.size;
     const scx = Math.floor(sx);
     const scz = Math.floor(sz);
@@ -90,6 +98,7 @@ export class Pathfinder {
 
   /** 两点之间能否直线通行（按角色半径留出余量）。 */
   lineOfSight(x0: number, z0: number, x1: number, z1: number): boolean {
+    if (this.space) return clearSegment(this.space, x0, z0, x1, z1);
     const dx = x1 - x0;
     const dz = z1 - z0;
     const len = Math.hypot(dx, dz);

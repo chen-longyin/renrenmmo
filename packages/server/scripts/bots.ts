@@ -9,6 +9,7 @@
  * 机器人用的账号是“机器人1”“机器人2”……，第一次运行时自动注册，之后直接登录。
  * 这些账号的密码是公开的默认值，只适合本地压测；对着公开的服务器跑时请用 --password 换一个。
  */
+import { configuredSpace } from '../../shared/config/world-extension/spaceConfig';
 import { parseArgs } from 'node:util';
 import { WebSocket } from 'ws';
 import {
@@ -19,7 +20,7 @@ import {
   decodeServerPacket, decodeSnapshot, mulberry32, villagePosition, isWalkable, Pathfinder,
   defaultAppearance,
   encode,
-  generateMap,
+  generateMap, spatialMap, spawnPoint,
   isValidMoveTarget,
   ITEM_IDS,
   ITEMS,
@@ -75,6 +76,7 @@ if (!Number.isInteger(COUNT) || COUNT < 1 || COUNT > 1000 || !Number.isSafeInteg
 const DURATION_S = Math.max(0, Number(values.duration) || 0);
 const URL_WS = values.url;
 const { binding, manifest, snapshot } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD);
+const space = configuredSpace(manifest, process.env.MMO_SPACE);
 const api = worldApi(API_PATH, binding);
 const PASSWORD = values.password;
 if (PASSWORD === 'local-bots-only' && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_WS).hostname)) {
@@ -176,6 +178,7 @@ let finder: Pathfinder | undefined;
 let rally: Point | undefined;
 
 function rallyPoint(map: GameMap): Point {
+  if (map.space) return spawnPoint(map.space, 0);
   const a = villagePosition(map.size, 'stonewatch'), b = villagePosition(map.size, 'tidebound');
   if (SCENARIO === 'village') return { x: a.x + 0.5, z: a.z + 0.5 };
   const mid = Math.floor((a.x + b.x) / 2);
@@ -330,7 +333,7 @@ class Bot {
         this.selfId = msg.selfId;
         if (values.chat && msg.chatVersion === CHAT_VERSION && this.index % Math.max(1, Number(values['chat-stride'])) === 0)
           this.nextChatAt = Date.now() + 800 + this.index % 100 * 11;
-        map ??= generateMap(msg.seed);
+        map ??= space ? spatialMap(msg.seed, space) : generateMap(msg.seed);
         finder ??= new Pathfinder(map);
         rally ??= rallyPoint(map);
         this.send({ t: 'syncReady' });
@@ -491,6 +494,23 @@ class Bot {
       this.nextChatAt = now + Math.ceil(CHAT_WINDOW_MS / 4) + 250;
     }
     if (this.dead) return;
+    if (map.space && SCENARIO === 'mixed') {
+      // 空间测试服没有河谷商人或任务。轮换出生点，同样经寻路和普通移动跨区。
+      if (!finder || now < this.nextMoveAt) return;
+      this.nextMoveAt = now + 750 + this.random() * 500;
+      const starts = map.space.places.filter(p => p.spawn);
+      if (!this.destination || Math.hypot(this.x - this.destination.x, this.z - this.destination.z) < .5) {
+        const next = starts.find(p => Math.hypot(this.x - p.x, this.z - p.z) >= .5);
+        if (!next) return;
+        this.destination = next;
+      }
+      const path = finder.findPath(this.x, this.z, this.destination.x, this.destination.z);
+      if (!path?.[1]) { this.destination = null; return; }
+      const dx = path[1].x - this.x, dz = path[1].z - this.z;
+      const t = Math.min(1, (CLIENT_MOVE_DISTANCE - 1) / Math.hypot(dx, dz));
+      this.send({ t: 'moveTo', x: this.x + dx * t, z: this.z + dz * t });
+      return;
+    }
     this.drink(now);
     if (this.casting) return;
     this.arm(now);

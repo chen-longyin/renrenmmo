@@ -23,9 +23,8 @@ export class TargetRing {
   }
 
   /** 把圈放到 (x, z)。 */
-  show(x: number, z: number): void {
-    this.mesh.position.x = x;
-    this.mesh.position.z = z;
+  show(x: number, z: number, groundHeight = 0): void {
+    this.mesh.position.set(x, groundHeight + 0.05, z);
     this.mesh.visible = true;
   }
 

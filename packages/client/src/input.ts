@@ -91,6 +91,7 @@ export class Input {
     private readonly onMouseSkill: (slot: 0 | 1, px: number, py: number) => void = () => {},
     private readonly onMouseRelease: (slot: 0 | 1) => void = () => {},
     private readonly onMouseHold: (slot: 0 | 1) => void = () => {},
+    private readonly groundPick?: (ray: THREE.Ray) => { x: number; z: number } | null,
   ) {
     let pressSource: 'mouse' | 'touch' = 'touch';
     this.gestures = new PointerGestures({
@@ -681,6 +682,11 @@ export class Input {
     this.lastFireAt = now;
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.ndc, this.camera);
+    if (this.groundPick) {
+      const point = this.groundPick(this.raycaster.ray);
+      if (point) this.onMove(point.x, point.z);
+      return;
+    }
     if (this.raycaster.ray.intersectPlane(this.ground, this.hit)) this.onMove(this.hit.x, this.hit.z);
   }
 
@@ -708,9 +714,8 @@ export class MoveMarker {
     this.mesh.visible = false;
   }
 
-  show(x: number, z: number): void {
-    this.mesh.position.x = x;
-    this.mesh.position.z = z;
+  show(x: number, z: number, groundHeight = 0): void {
+    this.mesh.position.set(x, groundHeight + 0.06, z);
     this.mesh.visible = true;
     this.age = 0;
   }

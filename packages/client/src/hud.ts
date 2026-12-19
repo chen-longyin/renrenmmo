@@ -556,6 +556,10 @@ export class Hud {
   flashSetFx(effect: SetFxKind, amount?: number): void { this.setStatus.flash(effect, amount); }
   setTargetHonor(text: string): void { this.targetHonor.textContent = text; this.targetHonor.hidden = !text; }
   private readonly targetHonor = uiText('target-honor', '');
+  setDestination(point?: import('@mmo/shared').Point): void {
+    this.minimap.destination = this.worldMap.destination = point;
+  }
+
   setCarrierMarkers(markers: import('@mmo/shared').CarrierMarker[]): void { this.minimap.setCarriers(markers); }
 
   clearMap(): void {

@@ -244,7 +244,7 @@ function enterWorld(): void {
       assetsPromise = null;
       throw err;
     });
-    void Promise.all([assetsPromise, prepareMap(msg.seed, controller.signal)]).then(([assets, prepared]) => {
+    void Promise.all([assetsPromise, prepareMap(msg.seed, controller.signal, import.meta.env.WORLD_ENTRY?.space)]).then(([assets, prepared]) => {
       if (!active()) return;
       try {
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,

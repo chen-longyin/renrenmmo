@@ -52,7 +52,7 @@ import {
   GOLD_DROP_MAX,
   GOLD_DROP_MIN,
   QUEST_INTERACTION_RANGE,
-  isValidMoveTarget,
+  nearestStand, spawnPoint, isValidMoveTarget,
   isWalkable,
   ITEMS,
   MAP_LAYOUT_VERSION, valleyPhase,
@@ -452,15 +452,15 @@ export class World {
     this.map = map;
     this.dragon = new DragonChallenge(dragonWorldKey(map.seed));
     this.lootRandom = lootRandom;
-    this.villages = villagePositions(map.size);
+    this.villages = map.space ? [] : villagePositions(map.size);
     this.merchants = this.villages.map(({ faction }) => merchantPosition(map.size, faction));
     this.warehouses = this.villages.map(({ faction }) => warehousePosition(map.size, faction));
     this.questSites = patrolSites(map);
     this.storySites = map.sites?.story ?? placeStorySites(map);
     this.pathfinder = new Pathfinder(map);
     this.monsterPathfinder = new Pathfinder(withSafeZonesBlocked(map, this.villages));
-    this.aoi = new AoiGrid(map.size, AOI_CELL_SIZE);
-    this.monsterHomes = new AoiGrid(map.size, AOI_CELL_SIZE);
+    this.aoi = new AoiGrid(map.size, AOI_CELL_SIZE, map.space?.bounds);
+    this.monsterHomes = new AoiGrid(map.size, AOI_CELL_SIZE, map.space?.bounds);
     this.parties = new Parties({
       player: id => this.players.get(id),
       playerByCharacter: characterId => this.characters.get(characterId),
@@ -529,7 +529,7 @@ export class World {
         else confirm();
       },
     });
-    this.dropGrid = new DropGrid(map.size, DROP_CELL_SIZE);
+    this.dropGrid = new DropGrid(map.size, DROP_CELL_SIZE, map.space?.bounds);
     const host: AiHost = {
       pathfinder: this.monsterPathfinder,
       playersNear: (m) => this.playersNear(m),
@@ -2605,6 +2605,7 @@ export class World {
   /** 手动放置时建立局部固定栖息地；世界初始化传入共享的生态区候选表。 */
   spawnMonster(x: number, z: number, monsterKind: RegularMonsterKind = 'wolf', level = 1,
     habitat?: MonsterHabitat, elite = false, relicGuard = false): number {
+    if (this.map.space && !isWalkable(this.map, x, z)) throw new RangeError('Invalid monster position');
     const id = this.nextId++;
     const definition = MONSTERS[monsterKind];
     const safeLevel = Math.max(definition.minLevel, Math.min(elite ? 30 : definition.maxLevel, Math.floor(level)));
@@ -2630,7 +2631,7 @@ export class World {
       stopDistance: MONSTER_STOP_DISTANCE + definition.combatRadius,
       combatRadius: definition.combatRadius,
       separationRadius: definition.separationRadius,
-      habitat: relicGuard ? null : habitat ?? (this.habitatPlanner ??= new MonsterHabitatPlanner(this.map)).local({ x, z }),
+      habitat: relicGuard || this.map.space ? null : habitat ?? (this.habitatPlanner ??= new MonsterHabitatPlanner(this.map)).local({ x, z }),
       // 提前声明，避免首次交战或死亡后给部分怪物动态加字段，拖慢整批 AI 更新。
       recovery: undefined,
       contributions: new Map(),
@@ -2788,6 +2789,7 @@ export class World {
 
   /** 位置规划只在初始化执行；返回实际生成数量，由启动入口报告缺额。 */
   spawnMonsters(count: number, seed: number = this.map.seed): number {
+    if (this.map.space) return 0;
     const { spawns, habitats } = (this.habitatPlanner ??= new MonsterHabitatPlanner(this.map)).plan(count, seed);
     for (const point of spawns) this.spawnMonster(point.x, point.z, point.kind, point.level,
       habitats.get(point.habitatId!), point.elite === true);
@@ -3067,6 +3069,11 @@ export class World {
     for (const result of this.completedPaths) {
       const p = this.players.get(result.id);
       if (!p || p.moveSeq !== result.seq || p.pathJobSeq !== result.seq || p.dead || p.disconnectedUntil !== null) continue;
+      // 异步线程只提供候选路径，跨版本或失效的折线不能绕开服务端碰撞。
+      if (this.map.space && result.path && !this.validRoute(result)) {
+        p.pathJobSeq = null;
+        continue;
+      }
       const next = result.path?.[1];
       if (next && (p.x !== result.from.x || p.z !== result.from.z) && !this.pathfinder.lineOfSight(p.x, p.z, next.x, next.z)) {
         // 原路线已把角色带到墙另一侧。从当前位置重算，保持原命令的等待计时。
@@ -3140,6 +3147,13 @@ export class World {
       if (result) this.completedPaths.push(...result);
       else for (const job of batch) this.retryPath(job);
     });
+  }
+
+  private validRoute({ path, from, to }: PathResult): boolean {
+    if (!path || path.length < 2 || path.length > 258 ||
+        path[0].x !== from.x || path[0].z !== from.z ||
+        path.at(-1)!.x !== to.x || path.at(-1)!.z !== to.z) return false;
+    return path.every((p, i) => !i || this.pathfinder.lineOfSight(path[i - 1].x, path[i - 1].z, p.x, p.z));
   }
 
   private retryPath(job: PathJob): void {
@@ -4912,7 +4926,7 @@ export class World {
     }
     for (const m of this.monsters) if (m.inWorld) actors.push({ snap: snapshot(m, this.map.snapshot), cell: this.aoi.cellOf(m.id)!, player: false });
     this.frameSeq = (this.frameSeq + 1) >>> 0 || 1;
-    const input = { snapshot: this.map.snapshot, seq: this.frameSeq, time: now, cols: this.aoi.cols, actors };
+    const input = { snapshot: this.map.snapshot, seq: this.frameSeq, time: now, cols: this.aoi.cols, rows: this.aoi.rows, actors };
     if (lane?.status === 'idle') {
       lane.run(input, batch => {
         if (batch) this.deliverSnapshots(batch);
@@ -4988,6 +5002,7 @@ export class World {
   }
 
   private randomSpawn(faction: Faction = 'stonewatch'): Point {
+    if (this.map.space) return spawnPoint(this.map.space, 0);
     const center = villagePosition(this.map.size, faction);
     for (let i = 0; i < 50; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -5001,6 +5016,7 @@ export class World {
 
   /** 地图版本更新后，旧存档可能位于新房屋的墙体里；优先移到附近室外。 */
   private restoreWalkableSpawn(saved: Point): Point | null {
+    if (this.map.space) return nearestStand(this.map.space, saved);
     if (isWalkable(this.map, saved.x, saved.z)) return saved;
     if (!Number.isFinite(saved.x) || !Number.isFinite(saved.z)) return null;
     const sx = Math.floor(saved.x), sz = Math.floor(saved.z);

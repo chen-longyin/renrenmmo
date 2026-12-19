@@ -16,6 +16,8 @@ import type { PartyErrorReason } from '@mmo/shared';
 import { StrikeSounds } from './interactionFeedback';
 import { InteractionView } from './interactionView';
 import * as THREE from 'three';
+import { QuestNavigation } from './questNavigation';
+import { heightAt, pickGround } from '@mmo/shared';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
   ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
@@ -220,6 +222,7 @@ export class Game {
   private lastRunes?: RunePouch;
   private readonly map: GameMap;
   private readonly pathfinder: Pathfinder;
+  private readonly travel?: QuestNavigation;
   private readonly villages: Village[];
   private readonly quality = new RenderQuality();
   private readonly rig: CameraRig;
@@ -347,7 +350,7 @@ export class Game {
     const map = preparedMap ?? generateMap(seed);
     this.map = map;
     this.dragonPoint = map.expansion?.dragon ?? patrolSites(map).middleBridge;
-    this.villages = villagePositions(map.size);
+    this.villages = map.space ? [] : villagePositions(map.size);
     this.local = new LocalPlayer(map);
     const pathfinder = this.pathfinder = new Pathfinder(map);
     this.targeting = new Targeting((ax, az, bx, bz) => pathfinder.lineOfSight(ax, az, bx, bz));
@@ -454,7 +457,7 @@ export class Game {
     }, { signal: this.canvasEvents.signal });
     // 只在进场时读取样式中的默认距离，转屏或回正不能覆盖玩家选好的缩放。
     const cameraDistance = parseFloat(getComputedStyle(container).getPropertyValue('--camera-default-distance'));
-    this.rig = new CameraRig(canvas, 1, cameraDistance, this.canvasEvents.signal);
+    this.rig = new CameraRig(canvas, 1, cameraDistance, map.space ? x => heightAt(map.space!, x) : undefined, this.canvasEvents.signal);
     this.rig.snapTo(map.size / 2, map.size / 2);
     this.input = new Input(
       canvas,
@@ -470,6 +473,7 @@ export class Game {
       (slot, px, py) => this.onMouseSkill(slot, px, py),
       (slot) => this.onMouseRelease(slot),
       (slot) => this.onMouseHold(slot),
+      map.space ? ray => pickGround(map.space!, ray.origin, ray.direction) : undefined,
     );
     this.input.setTouchFallbackJoystick(this.joystick);
     this.landscapeTouchQuery = window.matchMedia('(pointer: coarse) and (orientation: landscape)');
@@ -479,6 +483,16 @@ export class Game {
     // 刚进入世界时，服务器那边药水先走一轮冷却。
     this.potionReadyAt = performance.now() + POTION_COOLDOWN_MS;
     this.hud.setMap(map, atlases);
+    if (map.space) {
+      const travel = this.travel = new QuestNavigation(pathfinder);
+      this.hud.worldMap.onDestination = target => {
+        if (this.selfDead || !this.selfView) return false;
+        this.cancelTravel();
+        if (travel.walkTo(this.local, target, (x, z) => this.requestMove(x, z)) !== 'moving') return false;
+        this.hud.setDestination(target);
+        return true;
+      };
+    }
     this.hud.worldMap.onMine = object => {
       this.hud.closeMap();
       if (this.selfDead) return;
@@ -788,7 +802,10 @@ export class Game {
         // 兼容旧服务的提示；主动选敌只看当前状态，迟到的受击通知不再触发战斗。
         break;
       case 'hit':
-        if (msg.to === this.selfId) this.quest?.interrupt();
+        if (msg.to === this.selfId) {
+          this.quest?.interrupt();
+          if (msg.damage > 0) this.cancelTravel();
+        }
         this.onHit(msg.from, msg.to, msg.damage, msg.shot, msg.skillFx);
         break;
       case 'attackMiss':
@@ -1071,6 +1088,7 @@ export class Game {
     this.hud.hideTarget();
     this.hud.hide();
     this.relics.dispose();
+    this.hud.worldMap.onDestination = undefined;
     this.hud.worldMap.onMine = undefined;
     this.hud.clearMap();
     this.interactions.dispose();
@@ -1130,16 +1148,18 @@ export class Game {
         this.hud.enterPlayer(info, this.selfView.portrait);
         if (info.faction && info.appearance) {
           this.hud.setCharacter(info.name, { faction: info.faction, appearance: info.appearance, classId: info.classId }, this.assets, this.itemAssets);
-          this.quest = new QuestView(this.map, info.faction, this.hud, this.world.scene,
-            this.assets, this.itemAssets, this.world.reflections,
-            (message) => this.net.send(message),
-            this.pathfinder, (x, z) => { this.relics.interrupt(); return this.requestMove(x, z); }, () => this.selfView?.interact(),
-            () => this.relics.level);
-          this.quest.mountActivity(this.relics.journal);
-          this.quest.dialog.militaryButton.onclick = () => { this.quest?.dialog.close(); this.relics.onSupply?.(); };
-          this.quest.dialog.meritButton.onclick = () => { this.quest?.dialog.close(); this.relics.mentor('exchange'); };
-          this.quest.dialog.deliverButton.onclick = () => { this.quest?.dialog.close(); this.relics.mentor('deliver'); };
-          if (this.questState) this.quest.setState(this.questState);
+          if (!this.map.space) {
+            this.quest = new QuestView(this.map, info.faction, this.hud, this.world.scene,
+              this.assets, this.itemAssets, this.world.reflections,
+              (message) => this.net.send(message),
+              this.pathfinder, (x, z) => { this.relics.interrupt(); return this.requestMove(x, z); }, () => this.selfView?.interact(),
+              () => this.relics.level);
+            this.quest.mountActivity(this.relics.journal);
+            this.quest.dialog.militaryButton.onclick = () => { this.quest?.dialog.close(); this.relics.onSupply?.(); };
+            this.quest.dialog.meritButton.onclick = () => { this.quest?.dialog.close(); this.relics.mentor('exchange'); };
+            this.quest.dialog.deliverButton.onclick = () => { this.quest?.dialog.close(); this.relics.mentor('deliver'); };
+            if (this.questState) this.quest.setState(this.questState);
+          }
         }
       } else this.selfView.clearSpeech();
       this.selfView.setMilitary(info.military);
@@ -1301,6 +1321,7 @@ export class Game {
     if (hp < this.selfHp || state === STATE_DEAD) {
       this.quest?.interrupt();
       this.interactions.cancelApproach();
+      this.cancelTravel(state !== STATE_DEAD);
     }
     this.selfHp = hp;
     this.selfView?.setHp(hp);
@@ -1720,6 +1741,7 @@ export class Game {
   }
 
   private beginKeyboard(): void {
+    this.cancelTravel();
     this.local.stopMovement();
     this.chaseMoveActive = false;
     this.autoAttack.manual(performance.now());
@@ -1866,6 +1888,7 @@ export class Game {
   }
 
   private handleKeyDown(ev: KeyboardEvent): void {
+    if (ev.key === 'Escape') this.cancelTravel();
     if (this.hud.mapOpen) {
       if (ev.key === 'Escape' || ev.key === 'm' || ev.key === 'M') {
         ev.preventDefault(); this.hud.closeMap();
@@ -1950,6 +1973,7 @@ export class Game {
   private threatExpiresAt = 0;
 
   private useSkill(skill: SkillId): void {
+    this.cancelTravel();
     if (this.selfDead || this.selfName === null || !this.selfView || this.local.inCombatMotion) return;
     // 场景里的鼠标绑定可以绕过动作栏，选敌和交互完成后再拦截不可释放的射击。
     if (isRangerShot(skill) && isPistol(this.equipment)) {
@@ -2072,7 +2096,16 @@ export class Game {
       motion.skill === 'jump' ? { ...motion.to, at: displayedUntil } : undefined);
   }
 
+  private cancelTravel(stop = true): void {
+    if (!this.travel?.active) return;
+    this.travel.clear();
+    this.hud.setDestination();
+    this.marker.hide();
+    if (stop) this.stopAutomaticMove();
+  }
+
   private onMoveInput(x: number, z: number): void {
+    this.cancelTravel();
     if (!this.requestMove(x, z)) return;
     this.relics.interrupt();
     this.interactions.close();
@@ -2087,7 +2120,8 @@ export class Game {
     if (!this.moveToward(x, z)) return false;
     this.headingToShop = null;
     this.headingToWarehouse = null;
-    this.marker.show(x, z);
+    if (this.map.space) this.marker.show(x, z, heightAt(this.map.space, x));
+    else this.marker.show(x, z);
     return true;
   }
 
@@ -2269,6 +2303,7 @@ export class Game {
 
   /** 点中的对象和已有锁定优先。跑动中左键普攻落空时，先尝试锁定射程内的怪物。 */
   private onAttackPick(px: number, py: number, slot: MouseSlot = 0): boolean {
+    this.cancelTravel();
     if (!this.selfView || this.selfDead) return false;
     const picked = this.pickAt(px, py);
     if (picked !== 0 && !this.remotes.has(picked)) {
@@ -2322,6 +2357,7 @@ export class Game {
   }
 
   private sendAttack(pressed: boolean): void {
+    if (pressed) this.cancelTravel();
     this.net.send({ t: 'attack', pressed, ...(pressed && this.attackDirection ? { direction: this.attackDirection } : {}) });
     if (!pressed) this.attackDirection = undefined;
   }
@@ -2678,7 +2714,8 @@ export class Game {
       return;
     }
     const pos = remote.view.root.position;
-    this.ring.show(pos.x, pos.z);
+    if (this.map.space) this.ring.show(pos.x, pos.z, heightAt(this.map.space, pos.x));
+    else this.ring.show(pos.x, pos.z);
     if (this.movementActive || this.chaseSuspended) return;
     // 自动模式只原地攻击；手动点选才交给追击器，防止射程边缘自动向前挪动。
     if (this.autoAttack.active) return;
@@ -2793,6 +2830,7 @@ export class Game {
       if (this.selfRestAt && !this.local.moving && !this.selfDead) {
         this.selfView.setResting(true); this.selfView.turnTo(this.selfRestAt.x, this.selfRestAt.z);
       }
+      if (this.map.space) this.selfView.setGroundHeight(heightAt(this.map.space, display.x));
       this.selfView.update(dt, this.rig.screenUp, now);
     }
 
@@ -2824,6 +2862,7 @@ export class Game {
           remote.view.setResting(true); remote.view.turnTo(remote.restAt.x, remote.restAt.z);
         } else if (!remote.restAt) remote.view.setResting(false);
       }
+      if (this.map.space) remote.view.setGroundHeight(heightAt(this.map.space, remote.view.root.position.x));
       remote.view.update(dt, this.rig.screenUp, now);
     }
     for (const drop of this.drops.values()) drop.update(dt, renderTime + INTERP_DELAY_MS, this.rig.screenUp);
@@ -2839,6 +2878,10 @@ export class Game {
         this.quest.dialog.militaryButton.hidden = away;
         this.quest.dialog.deliverButton.hidden = away || !this.relics.carriedUntil;
       }
+    }
+    if (this.travel?.active) {
+      this.travel.update(this.local, this.local.hasMovement, (x, z) => this.requestMove(x, z));
+      if (!this.travel.active) this.hud.setDestination();
     }
     this.quest?.update(this.local.x, this.local.z, now, this.selfDead, dt, this.local.hasMovement || this.jumpInput === 'pending');
     const phase = this.net.dayPhase();

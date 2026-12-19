@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { merchantPosition, warehousePosition, SAFE_ZONE_RADIUS, villagePositions, valleySky, VALLEY_NOON_MS } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { Footprints } from './footprints';
+import { spaceSurface } from './world-extension/spaceSurface';
 import { createLandscape } from './landscape';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
 import type { NatureAssets } from './natureAssets';
@@ -49,8 +50,12 @@ export class WorldScene {
     sun.shadow.radius = 1.65;
     scene.add(sun, sun.target);
 
-    this.landscape = createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
+    this.landscape = map.space ? spaceSurface(map.space) : createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
     this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles);
+    if (map.space) {
+      scene.add(this.landscape.group);
+      return;
+    }
     scene.add(this.landscape.group, createSurroundings(map.size), this.footprints.mesh);
     for (const village of villagePositions(map.size)) {
       scene.add(createSafeZoneRing(village), createMerchantRug(merchantPosition(map.size, village.faction)));

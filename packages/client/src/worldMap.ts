@@ -1,5 +1,6 @@
 import { loadMapFont, mapFont } from './mapFonts';
-import { MAP_SIZE, type ChestState, type GameMap, type Point, type WorldObject } from '@mmo/shared';
+import { drawSpace } from './world-extension/spaceMap';
+import { MAP_SIZE, SpaceProjection, canStand, type ChestState, type GameMap, type Point, type WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
 import { oreMark, woodlandMark } from './worldMapArt';
@@ -73,6 +74,12 @@ export class WorldMapPanel {
   private lastPlayerPaint = 0;
   private center: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private scale = 1;
+  destination?: Point;
+  onDestination?: (target: Point) => boolean;
+  private placeTap?: Point;
+  private readonly places = document.createElement('select');
+  private readonly title = document.createElement('strong');
+  private readonly legend = mapLegend();
   onMine?: (object: WorldObject) => void;
   private filter: ResourceFilter = 'all';
   private readonly mineralFilter = document.createElement('button');
@@ -98,7 +105,7 @@ export class WorldMapPanel {
     this.element.setAttribute('aria-label', '世界地图');
     const header = document.createElement('div');
     header.className = 'world-map-header';
-    const title = document.createElement('strong'); title.textContent = '七桥河谷';
+    const title = this.title; title.textContent = '七桥河谷';
     const close = mapButton('关闭世界地图', 'M5 5L19 19M5 19L19 5', () => this.onClose?.());
     const filter = this.mineralFilter, forest = this.forestFilter;
     filter.type = forest.type = 'button';
@@ -107,13 +114,26 @@ export class WorldMapPanel {
     forest.className = 'map-forest-filter';
     forest.setAttribute('aria-label', '切换林木和营火显示');
     const cycle = (modes: ResourceFilter[]) => this.selectFilter(modes[modes.indexOf(this.filter) + 1] ?? 'all');
-    filter.onclick = () => cycle(['mines', 'normal', 'rich', 'refined']);
+    filter.onclick = () => {
+      if (!this.map?.space) return cycle(['mines', 'normal', 'rich', 'refined']);
+      this.cancelGesture();
+      const view = SpaceProjection.overview(this.map.space, SIDE);
+      this.center = { ...view.center };
+      this.scale = view.scale;
+      this.draw();
+    };
     forest.onclick = () => cycle(['timber', 'hearth']);
     this.selectFilter('all');
     const filters = document.createElement('div');
     filters.className = 'map-filters';
     filters.append(filter, forest);
-    header.append(filters, title, close);
+    this.places.hidden = true;
+    this.places.setAttribute('aria-label', '查看地点');
+    this.places.onchange = () => {
+      const place = this.map?.space?.places.find(p => p.id === this.places.value);
+      if (place) this.focusPlace(place);
+    };
+    header.append(filters, title, this.places, close);
     new ResizeObserver(() => {
       if (this.gestureBox) this.checkGestureBox(this.canvas.getBoundingClientRect());
       this.draw();
@@ -124,7 +144,7 @@ export class WorldMapPanel {
     const guide = document.createElement('div');
     guide.className = 'world-map-guide';
     this.note.className = 'world-map-note';
-    guide.append(mapLegend(), this.note);
+    guide.append(this.legend, this.note);
     const controls = document.createElement('div'); controls.className = 'world-map-controls';
     for (const [direction, label, path, action] of [
       ['left', '向左移动地图', 'M11 5L4 12 11 19M4 12H21', () => this.pan(-96, 0)],
@@ -134,7 +154,7 @@ export class WorldMapPanel {
       ['out', '缩小地图', 'M4 12H20', () => this.zoom(.8)],
       ['in', '放大地图', 'M4 12H20M12 4V20', () => this.zoom(1.25)],
       ['locate', '定位本人', 'M12 1V6M12 18V23M1 12H6M18 12H23M12 4A8 8 0 1 0 12.01 4M12 11V13',
-        () => { this.center = { ...this.player }; this.clamp(); this.draw(); }],
+        () => { if (this.map?.space) return this.focusPlace(this.player); this.center = { ...this.player }; this.clamp(); this.draw(); }],
     ] as const) {
       const button = mapButton(label, path, () => { this.cancelGesture(); action(); });
       button.className = `world-map-control-${direction}`;
@@ -153,6 +173,7 @@ export class WorldMapPanel {
       event.preventDefault(); this.canvas.setPointerCapture(event.pointerId);
       const start = this.pointer(event, box);
       this.pointers.set(event.pointerId, start);
+      this.placeTap = this.map?.space && this.pointers.size === 1 ? start : undefined;
       // 锁住按下那一帧的资源，角色移动或状态更新重绘时也不会点到旁边的图标。
       const k = this.canvas.clientWidth / SIDE;
       const marker = this.pointers.size === 1 && this.hitResource?.({ x: start.x * k, z: start.z * k });
@@ -164,6 +185,10 @@ export class WorldMapPanel {
       const box = this.canvas.getBoundingClientRect();
       if (!this.checkGestureBox(box)) return;
       const current = this.pointer(event, box);
+      if (this.placeTap) {
+        if (isTap(this.placeTap, current)) return;
+        this.placeTap = undefined;
+      }
       if (this.tap && !isTap(this.tap.start, current)) this.tap = undefined;
       this.pointers.set(event.pointerId, current);
       if (this.pointers.size === 1) {
@@ -191,6 +216,16 @@ export class WorldMapPanel {
       if (!this.pointers.size) this.gestureBox = undefined;
       const tap = this.tap;
       this.tap = undefined;
+      const click = this.placeTap;
+      this.placeTap = undefined;
+      if (this.map?.space) {
+        if (!click || event.type !== 'pointerup' || !isTap(click, this.pointer(event, box))) return;
+        const s = this.map.space;
+        const target = new SpaceProjection(this.center, SIDE, this.scale).unproject(s, click);
+        if (target && canStand(s, target.x, target.z) && this.onDestination?.(target)) this.onClose?.();
+        else this.note.textContent = '无法前往该地点，请重新选择。';
+        return;
+      }
       // 浏览器可能合并移动事件，松开位置也必须在点按范围内。
       if (!tap || event.type !== 'pointerup' || !isTap(tap.start, this.pointer(event, box))) return;
       const { anchor, nodes } = tap.marker;
@@ -236,13 +271,26 @@ export class WorldMapPanel {
     this.mineStates.clear();
     this.filter = 'all';
     this.clock = () => 0;
-    this.tap = undefined;
+    this.destination = this.placeTap = this.tap = undefined;
+    this.places.replaceChildren();
   }
 
   setMap(map: GameMap, atlas: HTMLCanvasElement | null): void {
     this.mineStates.clear();
     this.cancelGesture();
     this.hitResource = undefined;
+    this.destination = undefined;
+    this.places.replaceChildren();
+    this.places.hidden = !map.space;
+    this.forestFilter.hidden = this.title.hidden = this.legend.hidden = !!map.space;
+    if (map.space) {
+      this.mineralFilter.textContent = '全图';
+      this.mineralFilter.setAttribute('aria-label', '显示全图');
+      this.mineralFilter.removeAttribute('aria-pressed');
+      this.places.append(new Option('查看地点', ''), ...map.space.places.map(p => new Option(p.label, p.id)));
+    } else {
+      this.mineralFilter.setAttribute('aria-label', '切换矿脉显示');
+    }
     this.map = map; this.atlas = atlas; this.view = null;
     this.center = { x: map.size / 2, z: map.size / 2 };
     this.scale = SIDE / map.size;
@@ -269,6 +317,12 @@ export class WorldMapPanel {
       loadMapFont('display', () => this.draw());
     }
     // 不支持 Worker 离屏绘制时，只在第一次打开全图时补画。
+    if (this.map.space) {
+      this.element.hidden = false;
+      this.focusPlace(this.player);
+      queueMicrotask(() => this.draw());
+      return;
+    }
     if (!this.atlas) {
       const atlas = document.createElement('canvas');
       atlas.width = atlas.height = this.map.size;
@@ -296,7 +350,7 @@ export class WorldMapPanel {
   private cancelGesture(): void {
     this.pointers.clear();
     this.gestureBox = undefined;
-    this.tap = undefined;
+    this.tap = this.placeTap = undefined;
   }
 
   // 转屏时可能先收到松手、再收到尺寸通知，不能用新画布解释旧触点。
@@ -312,10 +366,21 @@ export class WorldMapPanel {
       z: (event.clientY - box.top) * SIDE / box.height };
   }
 
+  private focusPlace(p: Point) {
+    this.cancelGesture();
+    this.center = { x: p.x, z: p.z };
+    this.scale = SIDE / 90;
+    this.places.value = '';
+    this.note.textContent = '点击地图前往，移动键可停止导航。';
+    this.clamp();
+    this.draw();
+  }
+
   private pan(x: number, z: number): void { this.center.x += x; this.center.z += z; this.clamp(); this.draw(); }
 
   private zoom(factor: number, focus: Point = { x: SIDE / 2, z: SIDE / 2 }): void {
     this.tap = undefined;
+    this.placeTap = undefined;
     this.adjustZoom(factor, focus);
     this.clamp(); this.draw();
   }
@@ -324,13 +389,19 @@ export class WorldMapPanel {
     if (!this.map) return;
     const beforeX = this.center.x + (focus.x - SIDE / 2) / this.scale;
     const beforeZ = this.center.z + (focus.z - SIDE / 2) / this.scale;
-    this.scale = Math.max(SIDE / this.map.size, Math.min(SIDE * 8 / this.map.size, this.scale * factor));
+    this.scale = this.map.space ?
+      Math.max(SpaceProjection.overview(this.map.space, SIDE).scale, Math.min(SIDE / 32, this.scale * factor)) :
+      Math.max(SIDE / this.map.size, Math.min(SIDE * 8 / this.map.size, this.scale * factor));
     this.center.x = beforeX - (focus.x - SIDE / 2) / this.scale;
     this.center.z = beforeZ - (focus.z - SIDE / 2) / this.scale;
   }
 
   private clamp(): void {
     if (!this.map) return;
+    if (this.map.space) {
+      this.center = new SpaceProjection(this.center, SIDE, this.scale).clamp(this.map.space);
+      return;
+    }
     const half = SIDE / (2 * this.scale);
     this.center.x = Math.max(half, Math.min(this.map.size - half, this.center.x));
     this.center.z = Math.max(half, Math.min(this.map.size - half, this.center.z));
@@ -338,12 +409,19 @@ export class WorldMapPanel {
 
   private draw(): void {
     const { ctx, map, atlas } = this;
-    if (!this.open || !ctx || !map || !atlas) return;
+    if (!this.open || !ctx || !map) return;
     const side = this.canvas.clientWidth;
     if (!side) return;
     // 手势使用固定逻辑尺寸，文字按屏幕像素排版，二倍采样保证细线清晰。
     const resolution = Math.min(side * 2, 1440);
     if (this.canvas.width !== resolution) this.canvas.width = this.canvas.height = resolution;
+    if (map.space) {
+      ctx.setTransform(resolution / side, 0, 0, resolution / side, 0, 0);
+      const view = new SpaceProjection(this.center, side, this.scale * side / SIDE);
+      drawSpace(ctx, map.space, view, this.player, this.yaw, this.destination);
+      return;
+    }
+    if (!atlas) return;
     const scale = this.scale * side / SIDE;
     this.view ??= new ParchmentView(map, atlas);
     ctx.resetTransform();

@@ -65,6 +65,15 @@ export class QuestNavigation {
     return this.issue(move);
   }
 
+  /** 地图点击要抵达精确终点，无需像任务交互那样提前停在 NPC 面前。 */
+  walkTo(from: Point, target: Point, move: Move): 'moving' | 'unreachable' | 'rejected' {
+    this.clear();
+    const path = this.pathfinder.findPath(from.x, from.z, target.x, target.z);
+    if (!path) return 'unreachable';
+    this.legs = splitRoute(path);
+    return this.issue(move);
+  }
+
   update(self: Point, moving: boolean, move: Move): NavigationResult {
     if (!this.active) return 'idle';
     if (moving) return 'moving';

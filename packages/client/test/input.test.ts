@@ -888,7 +888,7 @@ it('WASD 鼠标长按普通攻击持续续报，切键、抬起和失焦及时�
 it('退出后旧画布不再处理滚轮、触摸和鼠标，重进时只响应一次', () => {
   const canvas = makeCanvas();
   const abort = new AbortController();
-  const rig = new CameraRig(canvas, 1, 14, abort.signal);
+  const rig = new CameraRig(canvas, 1, 14, undefined, abort.signal);
   const zoom = vi.spyOn(rig, 'zoomBy');
   const rotate = vi.fn();
   const input = new Input(canvas, groundCamera(), vi.fn(), vi.fn(() => false), undefined, rotate);

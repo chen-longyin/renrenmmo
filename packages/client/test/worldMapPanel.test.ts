@@ -30,6 +30,8 @@ describe.skipIf(!chrome)('世界地图资源手势', () => {
     // 从已绘制帧读取实际热区，避免测试另外实现一套避让、缩放和分组。
     const frame = () => handle.evaluate(async (hud: Hud) => {
       await document.fonts.ready;
+      // 转屏后第一帧的布局可能已变，ResizeObserver 尚未按新尺寸重绘热区。
+      await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
       const panel = hud.worldMap, side = panel.canvas.clientWidth;
       const rect = panel.canvas.getBoundingClientRect();

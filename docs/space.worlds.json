@@ -1,0 +1,20 @@
+[
+  {
+    "id": "plain",
+    "instance": "lab",
+    "label": "河岸",
+    "version": "1.0.0",
+    "sdk": {
+      "major": 1,
+      "minMinor": 0
+    },
+    "seed": 20261127,
+    "revision": "test-1",
+    "digest": "7bf9e861bef474f7dda3d87e48fd0a5241b300acb49254fb341124b6816c51da",
+    "required": [
+      "space",
+      "wide"
+    ],
+    "optional": []
+  }
+]

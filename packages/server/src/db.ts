@@ -39,7 +39,7 @@ export async function migrate(pool: Pool, map?: GameMap, scope?: StoreScope): Pr
       try {
         const sql = await readFile(new URL(file, MIGRATIONS_DIR), 'utf8');
         await client.query(sql);
-        if (scope?.kind !== 'directory' && (file === '026_river_valley.sql' || file === '027_compact_valley.sql')) {
+        if (scope?.kind !== 'directory' && !map?.space && (file === '026_river_valley.sql' || file === '027_compact_valley.sql')) {
           if (!map?.expansion) throw new Error('坐标迁移需要配置的完整世界地图');
           // 从旧小图连升时，026 的目标和 027 的来源必须是同一张 1024 格河谷。
           valley12 ??= generateMap(map.seed, VALLEY_V12_SIZE);
@@ -47,7 +47,7 @@ export async function migrate(pool: Pool, map?: GameMap, scope?: StoreScope): Pr
             ? valleyRelocator(valley12) : compactValleyRelocator(valley12, valley14 ??= generateValley14(map.seed));
           await migrateValleyPositions(client, map.seed, relocate);
         }
-        if (scope?.kind !== 'directory' && file === '035_iron_isle.sql') {
+        if (scope?.kind !== 'directory' && !map?.space && file === '035_iron_isle.sql') {
           if (!map?.expansion?.riverSpans) throw new Error('铁心洲迁移需要配置的完整世界地图');
           await migrateValleyPositions(client, map.seed, ironIsleRelocator(valley14 ??= generateValley14(map.seed), map));
         }

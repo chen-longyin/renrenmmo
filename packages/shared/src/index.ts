@@ -17,6 +17,8 @@ export * from './loot';
 export * from './sets';
 export * from './firearms';
 export * from './map';
+export * from './world-extension/space';
+export * from './world-extension/spaceProjection';
 export * from './monsters';
 export * from './movement';
 export * from './pathfinding';

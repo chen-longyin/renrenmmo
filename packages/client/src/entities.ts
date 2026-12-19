@@ -555,6 +555,14 @@ export class EntityView {
   private walk: THREE.AnimationAction | null = null;
   private walking = false;
   private motionDistance = 0;
+  private groundHeight = 0;
+  private motionLift = 0;
+
+  /** 地面是绝对高度，腾空由动作时间决定。低频更新的远端角色也不能逐帧累加。 */
+  setGroundHeight(y: number): void {
+    this.groundHeight = y;
+    this.root.position.y = y + this.motionLift;
+  }
   private motionRatio = 1;
   private dead = false;
   private punching = false;
@@ -1043,7 +1051,8 @@ export class EntityView {
     this.contacts?.reset();
     this.displacedUntil = 0;
     this.motionDistance = 0; this.motionRatio = 1; this.walking = false;
-    this.root.position.set(x, 0, z);
+    this.motionLift = 0;
+    this.root.position.set(x, this.groundHeight, z);
     this.motionPrediction = null;
     if (this.combatPose?.skill === 'jump' || this.combatPose?.skill === 'dodge') {
       this.combatPose = undefined;
@@ -2023,7 +2032,8 @@ export class EntityView {
       }
     } else if (combat) pose = this.combatActions.get(COMBAT_CLIPS[combat.skill]);
     // 三段素材只提供骨骼姿势。即使模型尚未加载、动作未切换，也要同步整个人物的高度。
-    this.root.position.y = lift;
+    this.motionLift = lift;
+    this.root.position.y = this.groundHeight + lift;
     const run = this.runDirection === 'backward' ? this.runBackward ?? this.run :
       this.runDirection === 'left' ? this.runLeft ?? this.run : this.runDirection === 'right' ? this.runRight ?? this.run :
         this.runningTurn < 0 ? this.runTurnLeft ?? this.run : this.runningTurn > 0 ? this.runTurnRight ?? this.run : this.run;

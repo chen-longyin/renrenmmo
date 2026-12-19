@@ -15,16 +15,19 @@ export interface CellChange {
  */
 export class AoiGrid {
   readonly cols: number;
+  readonly rows: number;
   private readonly cellSize: number;
   private readonly cells: Set<number>[] = [];
   private readonly neighborList: number[][] = [];
   private readonly entityCell = new Map<number, number>();
 
-  constructor(mapSize: number, cellSize: number) {
+  constructor(mapSize: number, cellSize: number,
+    private readonly bounds?: { x: number; z: number; w: number; d: number }) {
     this.cellSize = cellSize;
-    this.cols = Math.ceil(mapSize / cellSize);
+    this.cols = Math.ceil((bounds?.w ?? mapSize) / cellSize);
+    this.rows = Math.ceil((bounds?.d ?? mapSize) / cellSize);
     const cols = this.cols;
-    for (let cz = 0; cz < cols; cz++) {
+    for (let cz = 0; cz < this.rows; cz++) {
       for (let cx = 0; cx < cols; cx++) {
         this.cells.push(new Set());
         const neighbors: number[] = [];
@@ -32,7 +35,7 @@ export class AoiGrid {
           for (let dx = -1; dx <= 1; dx++) {
             const nx = cx + dx;
             const nz = cz + dz;
-            if (nx >= 0 && nz >= 0 && nx < cols && nz < cols) neighbors.push(nz * cols + nx);
+            if (nx >= 0 && nz >= 0 && nx < cols && nz < this.rows) neighbors.push(nz * cols + nx);
           }
         }
         this.neighborList.push(neighbors);
@@ -42,8 +45,8 @@ export class AoiGrid {
 
   cellAt(x: number, z: number): number {
     const max = this.cols - 1;
-    const cx = Math.min(max, Math.max(0, Math.floor(x / this.cellSize)));
-    const cz = Math.min(max, Math.max(0, Math.floor(z / this.cellSize)));
+    const cx = Math.min(max, Math.max(0, Math.floor((x - (this.bounds?.x ?? 0)) / this.cellSize)));
+    const cz = Math.min(this.rows - 1, Math.max(0, Math.floor((z - (this.bounds?.z ?? 0)) / this.cellSize)));
     return cz * this.cols + cx;
   }
 

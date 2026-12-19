@@ -1,4 +1,6 @@
 import { loadMapFont, mapFont } from './mapFonts';
+import { SpaceProjection, type Space } from '@mmo/shared';
+import { drawSpace } from './world-extension/spaceMap';
 import { paintAtlas } from './atlas';
 import { dayPeriod, IRON_ISLE, bridgeCenter, merchantPosition, warehousePosition, villagePositions } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
@@ -52,7 +54,15 @@ export class Minimap {
     this.element.append(this.canvas, uiText('minimap-north', '北'), this.period);
   }
 
+  private space?: Space;
+  private goal?: Point;
+  set destination(value: Point | undefined) {
+    this.goal = value;
+    this.lastX = -Infinity;
+  }
+
   clearMap(): void {
+    this.space = this.destination = undefined;
     this.terrain = this.treasureHint = null;
     this.bridges = [];
     this.merchants = [];
@@ -63,12 +73,14 @@ export class Minimap {
 
   setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
     this.carriers = [];
-    this.terrain = atlas ?? terrainImage(map);
+    this.space = map.space;
+    this.destination = undefined;
+    this.terrain = map.space ? null : atlas ?? terrainImage(map);
     loadMapFont('hud', () => { this.lastX = -Infinity; });
     this.bridges = map.bridges.flatMap(b => b.name ? [{ ...bridgeCenter(b), name: b.span?.endsWith('Side') ? '侧桥' : b.name }] : []);
     if (map.expansion?.riverSpans) this.bridges.push(IRON_ISLE);
-    this.merchants = villagePositions(map.size).map(({ faction }) => merchantPosition(map.size, faction));
-    this.warehouses = villagePositions(map.size).map(({ faction }) => warehousePosition(map.size, faction));
+    this.merchants = map.space ? [] : villagePositions(map.size).map(({ faction }) => merchantPosition(map.size, faction));
+    this.warehouses = map.space ? [] : villagePositions(map.size).map(({ faction }) => warehousePosition(map.size, faction));
     this.lastPaint = this.lastX = this.lastZ = this.lastYaw = -Infinity;
   }
 
@@ -94,7 +106,7 @@ export class Minimap {
       this.element.setAttribute('aria-label', time + '。' + DESCRIPTION);
     }
     const { ctx, terrain } = this;
-    if (!ctx || !terrain || now - this.lastPaint < UPDATE_MS) return;
+    if (!ctx || (!this.space && !terrain) || now - this.lastPaint < UPDATE_MS) return;
     if (x === this.lastX && z === this.lastZ && yaw === this.lastYaw &&
       !(this.treasureHint && this.treasureHint.until <= now)) return;
     this.lastPaint = now;
@@ -104,10 +116,13 @@ export class Minimap {
 
     const half = SIDE / 2;
     const scale = half / RADIUS;
-    const side = (terrain.width / TERRAIN_SCALE) * scale;
     ctx.fillStyle = '#182520';
     ctx.fillRect(0, 0, SIDE, SIDE);
-    ctx.drawImage(terrain, half - x * scale, half - z * scale, side, side);
+    if (this.space) drawSpace(ctx, this.space, new SpaceProjection({ x, z }, SIDE, scale), undefined, 0, this.goal);
+    else if (terrain) {
+      const side = (terrain.width / TERRAIN_SCALE) * scale;
+      ctx.drawImage(terrain, half - x * scale, half - z * scale, side, side);
+    }
 
     for (const bridge of this.bridges) {
       const marker = minimapMarker(x, z, bridge);
