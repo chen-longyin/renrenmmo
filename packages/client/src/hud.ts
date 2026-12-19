@@ -558,6 +558,11 @@ export class Hud {
   private readonly targetHonor = uiText('target-honor', '');
   setCarrierMarkers(markers: import('@mmo/shared').CarrierMarker[]): void { this.minimap.setCarriers(markers); }
 
+  clearMap(): void {
+    this.worldMap.clearMap();
+    this.minimap.clearMap();
+  }
+
   setMap(map: GameMap, atlases?: import('./prepareMap').MapAtlases): void {
     this.minimap.setMap(map, atlases?.mini);
     this.worldMap.setMap(map, atlases?.world ?? null);

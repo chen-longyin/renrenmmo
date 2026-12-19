@@ -451,10 +451,10 @@ export class Game {
       // 模式二的鼠标键是技能，不能把正在按住的 WASD 让给指针。
       if (ev.pointerType !== 'mouse' ||
         (this.controlMode === 'mouse' && ev.button === 2 && !ev.altKey)) this.yieldKeyboard();
-    });
+    }, { signal: this.canvasEvents.signal });
     // 只在进场时读取样式中的默认距离，转屏或回正不能覆盖玩家选好的缩放。
     const cameraDistance = parseFloat(getComputedStyle(container).getPropertyValue('--camera-default-distance'));
-    this.rig = new CameraRig(canvas, 1, cameraDistance);
+    this.rig = new CameraRig(canvas, 1, cameraDistance, this.canvasEvents.signal);
     this.rig.snapTo(map.size / 2, map.size / 2);
     this.input = new Input(
       canvas,
@@ -1022,6 +1022,7 @@ export class Game {
     }
   }
 
+  private readonly canvasEvents = new AbortController();
   stop(): void {
     this.strikeSounds.clear();
     this.sound.leaveWorld();
@@ -1036,6 +1037,7 @@ export class Game {
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.landscapeTouchQuery.removeEventListener('change', this.onLandscapeTouchChange);
+    this.canvasEvents.abort();
     this.input.dispose();
     this.joystick.dispose();
     this.input.enabled = false;
@@ -1050,6 +1052,7 @@ export class Game {
     this.hud.resetBagRequests();
     this.hud.onUsePotion = null;
     this.hud.onSkill = null;
+    this.hud.onMouseAttack = null;
     this.hud.onEquip = null;
     this.hud.onUnequip = null;
     this.hud.onRuneSocket = null;
@@ -1069,6 +1072,7 @@ export class Game {
     this.hud.hide();
     this.relics.dispose();
     this.hud.worldMap.onMine = undefined;
+    this.hud.clearMap();
     this.interactions.dispose();
     this.quest?.dispose();
     for (const remote of this.remotes.values()) remote.view.dispose();

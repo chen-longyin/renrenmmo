@@ -1,4 +1,5 @@
 import { WebGLRenderer } from 'three';
+import { trackRendererMaterials } from './rendererMaterials';
 
 export class WebGLContextError extends Error {
   constructor() {
@@ -24,7 +25,9 @@ export function createGameRenderer(alpha: boolean): WebGLRenderer {
   const canvas = document.createElement('canvas');
   const context = getGameContext(canvas, alpha);
   try {
-    return new WebGLRenderer({ canvas, context, alpha, antialias: context.getContextAttributes()?.antialias });
+    const renderer = new WebGLRenderer({ canvas, context, alpha, antialias: context.getContextAttributes()?.antialias });
+    trackRendererMaterials(renderer);
+    return renderer;
   } catch (error) {
     context.getExtension('WEBGL_lose_context')?.loseContext();
     throw error;

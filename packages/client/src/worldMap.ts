@@ -228,6 +228,17 @@ export class WorldMapPanel {
 
   get open(): boolean { return !this.element.hidden; }
 
+  /** 面板常驻，退回选角后不再持有上一局的几何、图集和服务器时钟。 */
+  clearMap(): void {
+    this.hide();
+    this.map = this.atlas = this.view = null;
+    this.questMarkers = [];
+    this.mineStates.clear();
+    this.filter = 'all';
+    this.clock = () => 0;
+    this.tap = undefined;
+  }
+
   setMap(map: GameMap, atlas: HTMLCanvasElement | null): void {
     this.mineStates.clear();
     this.cancelGesture();

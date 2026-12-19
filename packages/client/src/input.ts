@@ -75,6 +75,8 @@ export class Input {
    * @param onZoom 双指捏合时调用，参数是镜头距离要乘的倍数。角色死亡时也照常调用。
    * @param onHover 鼠标无按键移动时按游戏帧合并调用；离开、按键或旋转时传 null。
    */
+  private readonly canvasEvents = new AbortController();
+
   constructor(
     private readonly dom: HTMLElement,
     private readonly camera: THREE.Camera,
@@ -189,6 +191,7 @@ export class Input {
       const rect = dom.getBoundingClientRect();
       this.gestures.down(ev.pointerId, false, ev.clientX - rect.left, ev.clientY - rect.top, performance.now());
     };
+    const options = { signal: this.canvasEvents.signal };
     dom.addEventListener('pointerdown', (ev) => {
       this.clearHover();
       this.clearAltTap();
@@ -247,7 +250,7 @@ export class Input {
       }
       if (touch && this.landscapeTouch) this.touchTapPointers.set(ev.pointerId, !joiningGesture);
       if (!lookAlreadyStarted) this.gestures.down(ev.pointerId, touch, x, y, performance.now());
-    });
+    }, options);
     dom.addEventListener('pointermove', (ev) => {
       const touchLook = this.touchLookPointers.get(ev.pointerId);
       if (touchLook && ev.pointerType === 'touch') {
@@ -338,7 +341,7 @@ export class Input {
       if (!this.gestures.has(ev.pointerId)) return;
       const rect = dom.getBoundingClientRect();
       this.gestures.move(ev.pointerId, ev.clientX - rect.left, ev.clientY - rect.top);
-    });
+    }, options);
     dom.addEventListener('pointerup', (ev) => {
       if (ev.pointerType === 'mouse') {
         if (ev.button === 1 && this.rotation?.id === ev.pointerId && this.rotation.button === 1) this.finishRotation(ev);
@@ -364,7 +367,7 @@ export class Input {
           this.tapTouch(ev.clientX - rect.left, ev.clientY - rect.top);
         }
       }
-    });
+    }, options);
     const cancel = (ev: PointerEvent) => {
       this.touchLookPointers.delete(ev.pointerId);
       this.touchTapPointers.delete(ev.pointerId);
@@ -373,15 +376,15 @@ export class Input {
       this.releaseMouseSlots();
       this.gestures.cancel(ev.pointerId);
     };
-    dom.addEventListener('pointercancel', cancel);
+    dom.addEventListener('pointercancel', cancel, options);
     // 正常情况下它跟在抬起、打断之后，那时已经没东西可清。这里是兜底：万一抬起的事件没送到，
     // 那根手指会一直被当成按着，之后每次单指点击都会被当成“第二根手指”，再也走不了路。
     dom.addEventListener('lostpointercapture', (ev) => {
       // 指针锁定会接管事件，即使原来的捕获被释放，中键拖动仍在继续。
       if (this.rotation?.id !== ev.pointerId || dom.ownerDocument.pointerLockElement !== dom) cancel(ev);
-    });
-    dom.addEventListener('pointerleave', () => this.clearHover());
-    dom.addEventListener('wheel', () => this.clearHover());
+    }, options);
+    dom.addEventListener('pointerleave', () => this.clearHover(), options);
+    dom.addEventListener('wheel', () => this.clearHover(), options);
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
       dom.addEventListener(type, (ev) => {
         // 阻止抬指后补发的兼容点击落到刚打开的商店商品上。
@@ -443,9 +446,9 @@ export class Input {
           }
         }
         if (ev.targetTouches.length === 0) touchSource = 'idle';
-      }, { passive: false });
+      }, { ...options, passive: false });
     }
-    dom.addEventListener('auxclick', (ev) => { if (ev.button === 1) ev.preventDefault(); });
+    dom.addEventListener('auxclick', (ev) => { if (ev.button === 1) ev.preventDefault(); }, options);
   }
 
   /** 横屏轻点在抬手时确认；点空地只发送一次普通移动指令。 */
@@ -548,6 +551,7 @@ export class Input {
   };
 
   dispose(): void {
+    this.canvasEvents.abort();
     this.releaseAttack();
     this.releaseMouseSlots();
     this.cancelRotation();

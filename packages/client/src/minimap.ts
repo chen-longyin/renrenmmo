@@ -52,6 +52,15 @@ export class Minimap {
     this.element.append(this.canvas, uiText('minimap-north', '北'), this.period);
   }
 
+  clearMap(): void {
+    this.terrain = this.treasureHint = null;
+    this.bridges = [];
+    this.merchants = [];
+    this.warehouses = [];
+    this.carriers = [];
+    this.questMarkers = [];
+  }
+
   setMap(map: GameMap, atlas?: HTMLCanvasElement | ImageBitmap | null): void {
     this.carriers = [];
     this.terrain = atlas ?? terrainImage(map);

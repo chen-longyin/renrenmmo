@@ -59,7 +59,8 @@ export class CameraRig {
   private targetDistance: number;
   private scale: number;
 
-  constructor(dom: HTMLElement, aspect: number, initialDistance = DEFAULT_DISTANCE) {
+  constructor(dom: HTMLElement, aspect: number, initialDistance = DEFAULT_DISTANCE,
+    signal?: AbortSignal) {
     this.camera = new THREE.PerspectiveCamera(FOV, aspect, 1, 500);
     this.scale = narrowScreenScale(aspect);
     this.distance = this.targetDistance = THREE.MathUtils.clamp(
@@ -72,7 +73,7 @@ export class CameraRig {
         ev.preventDefault();
         this.zoomBy(Math.exp(ev.deltaY * 0.001));
       },
-      { passive: false },
+      { passive: false, signal },
     );
     this.apply();
   }

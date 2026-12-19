@@ -884,3 +884,39 @@ it('WASD 鼠标长按普通攻击持续续报，切键、抬起和失焦及时�
   expect(send).toHaveBeenLastCalledWith({ t: 'attack', pressed: false });
   input.dispose();
 });
+
+it('退出后旧画布不再处理滚轮、触摸和鼠标，重进时只响应一次', () => {
+  const canvas = makeCanvas();
+  const abort = new AbortController();
+  const rig = new CameraRig(canvas, 1, 14, abort.signal);
+  const zoom = vi.spyOn(rig, 'zoomBy');
+  const rotate = vi.fn();
+  const input = new Input(canvas, groundCamera(), vi.fn(), vi.fn(() => false), undefined, rotate);
+  input.setLandscapeTouchMode(true);
+  const wheel = () => canvas.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { deltaY: 30 }));
+  const touch = () => {
+    const data = { pointerType: 'touch', pointerId: 12, clientX: 70, clientY: 55, button: 0, buttons: 1 };
+    canvas.dispatchEvent(Object.assign(new Event('pointerdown', { cancelable: true }), data));
+    canvas.dispatchEvent(Object.assign(new Event('pointermove', { cancelable: true }), { ...data, clientX: 88, clientY: 43 }));
+    canvas.dispatchEvent(Object.assign(new Event('pointerup', { cancelable: true }), data));
+  };
+  expect(wheel()).toBe(false);
+  touch();
+  expect(rotate).toHaveBeenCalled();
+  rotate.mockClear();
+  abort.abort();
+  input.dispose();
+  input.dispose();
+  touch();
+  expect(rotate).not.toHaveBeenCalled();
+  expect(wheel()).toBe(true);
+  expect(zoom).toHaveBeenCalledOnce();
+  const click = new Event('auxclick', { cancelable: true });
+  Object.assign(click, { button: 1 });
+  expect(canvas.dispatchEvent(click)).toBe(true);
+  const second = new CameraRig(canvas, 1);
+  const resumed = vi.spyOn(second, 'zoomBy');
+  wheel();
+  expect(resumed).toHaveBeenCalledOnce();
+  expect(zoom).toHaveBeenCalledOnce();
+});
