@@ -134,6 +134,71 @@ describe.each([false, true])('键盘起停的有效时间（后台寻路 %s）',
     expect(acks()).toHaveLength(1);
   });
 
+  function roll() {
+    const s = setup(threaded);
+    // 第 17 毫秒翻滚，467 毫秒到达 (103, 100)，状态到第 500 毫秒才清理。
+    expect(s.world.useSkill(s.id, 'dodge', 17, { x: 1, z: 0 })).toBe(true);
+    for (let t = TICK_MS; t <= 400; t += TICK_MS) s.world.tick(t);
+    return s;
+  }
+
+  it.each([417, 466, 467, 481, 499])('翻滚末段 %i 毫秒续跑，只结算落地后的按键时间', start => {
+    const { world, move, stop, player, acks } = roll();
+    if (start <= 450) expect(move(start, 103, 104)).toBe(true);
+    world.tick(450);
+    expect(player().z).toBe(100);
+    if (start > 450) expect(move(start, 103, 104)).toBe(true);
+    world.tick(500);
+    expect(player().x).toBeCloseTo(103, 8);
+    expect(player().z).toBeCloseTo(100 + (500 - Math.max(start, 467)) * MOVE_SPEED / 1000, 8);
+    stop(528);
+    world.tick(550);
+    world.tick(600);
+    expect(acks()).toHaveLength(1);
+    expect(acks()[0].z).toBeCloseTo(100 + (528 - Math.max(start, 467)) * MOVE_SPEED / 1000, 8);
+  });
+
+  it('翻滚不提前走路，只接收最后一个模拟步内的键盘意图，松键可撤销', () => {
+    const { world, id, move, stop, player, acks } = roll();
+    expect(move(416)).toBe(false);
+    world.tick(450);
+    expect(world.moveTo(id, 107, 100, 451)).toBe(false);
+    expect(move(452, 107)).toBe(true);
+    stop(460);
+    expect(acks()).toHaveLength(0);
+    world.tick(500);
+    expect(acks()).toMatchObject([{ seq: 2, x: 103, z: 100 }]);
+    world.tick(550);
+    expect(player()).toMatchObject({ x: 103, z: 100, moving: false });
+  });
+
+  it('翻滚后首步内改向再松手，分段结算且仅确认最后一次松键', () => {
+    const { world, move, stop, acks, player } = roll();
+    world.tick(450);
+    move(451, 107);
+    move(459, 103, 104);
+    move(477, 107, 100.06);
+    stop(497, 9);
+    world.tick(500);
+    world.tick(550);
+    expect(acks()).toHaveLength(1);
+    expect(acks()[0].seq).toBe(9);
+    expect(player().x).toBeCloseTo(103.12, 8);
+    expect(player().z).toBeCloseTo(100.06, 8);
+  });
+
+  it('翻滚中的续跑不能跨断线重放', () => {
+    const { world, id, move, player } = roll();
+    world.tick(450);
+    expect(move(460, 107)).toBe(true);
+    world.disconnect(id);
+    world.reconnect(id, { send() {} }, 465);
+    world.tick(500);
+    const x = player().x;
+    world.tick(550);
+    expect(player().x).toBe(x);
+  });
+
   it.each([790, 835])('落地在两个模拟步之间，%i 毫秒按下只结算落地后的按键时间', start => {
     const { world, id, move, stop, player, acks, messages } = setup(threaded);
     expect(world.useSkill(id, 'jump', 25, { x: 1, z: 0 })).toBe(true);

@@ -359,7 +359,7 @@ describe('跑跳和落地续行', () => {
     }
     if (reason === '倒地') { s.p.hp = 1; s.damage(25); }
     s.advance(1000);
-    expect(s.p.jumpMoveTarget).toBeUndefined();
+    expect(s.p.landingMoveTarget).toBeUndefined();
     expect(s.p.path).toBeNull();
     if (reason !== '倒地') expect(s.p.x).toBeCloseTo(landing.x);
     else expect(s.p.dead).toBe(true);

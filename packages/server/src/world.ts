@@ -864,7 +864,7 @@ export class World {
   private stopPlayer(p: Player, reason: 'reset' | 'motion' | 'input' = 'reset'): void {
     this.cancelCast(p.id, this.clock);
     p.moveSeq++;
-    p.jumpMoveTarget = undefined;
+    p.landingMoveTarget = undefined;
     p.jumpLandedAt = undefined;
     p.keyboardAt = undefined;
     p.keyboardRemainingMs = undefined;
@@ -1007,7 +1007,11 @@ export class World {
    */
   moveTo(id: number, x: number, z: number, now = this.clock, keyboard = false): boolean {
     const p = this.players.get(id);
-    if (!p || p.dead || p.disconnectedUntil !== null || (p.motion && p.motion.skill !== 'jump')) return false;
+    if (!p || p.dead || p.disconnectedUntil !== null) return false;
+    // 客户端可能已恢复按键，服务端要到下一步才清掉翻滚。只缓存末步的键盘意图，
+    // 落点和起算时间仍由服务器决定。震退、点地和追击不能借此提前续行。
+    if (p.motion && p.motion.skill !== 'jump' &&
+        !(keyboard && p.motion.skill === 'dodge' && now >= p.motion.until - TICK_MS)) return false;
     const from = p.motion?.to ?? p;
     if (!isValidMoveTarget(this.map, from.x, from.z, x, z)) {
       this.stats.rejectedMoves++;
@@ -1016,7 +1020,7 @@ export class World {
     if (keyboard) this.closeKeyboardSegment(p, now);
     else this.keyboardSteps.delete(p);
     if (p.motion) {
-      p.jumpMoveTarget = { x, z, keyboardAt: keyboard ? Math.max(now, p.motion.until) : undefined };
+      p.landingMoveTarget = { x, z, keyboardAt: keyboard ? Math.max(now, p.motion.until) : undefined };
       return true;
     }
     p.keyboardAt = keyboard ? now : undefined;
@@ -1046,7 +1050,7 @@ export class World {
     // 指令按发送顺序到达。点选时要求停步，即使已落地或寻路仍在后台也应撤销。
     if (stopMove) {
       this.closeKeyboardSegment(p, now, seq);
-      if (p.motion) p.jumpMoveTarget = undefined;
+      if (p.motion) p.landingMoveTarget = undefined;
       else this.stopPlayer(p, 'input');
     }
     p.targetSeq = seq;
@@ -2115,11 +2119,11 @@ export class World {
       if (e.kind === 'monster') e.nextThinkAt = 0;
     }
     this.afterMove(e);
-    if (!e.moving && e.kind === 'player' && motion.skill === 'jump') {
-      const target = e.jumpMoveTarget;
-      e.jumpMoveTarget = undefined;
+    if (!e.moving && e.kind === 'player' && (motion.skill === 'jump' || motion.skill === 'dodge')) {
+      const target = e.landingMoveTarget;
+      e.landingMoveTarget = undefined;
       if (target && this.moveTo(e.id, target.x, target.z, now, target.keyboardAt !== undefined)) {
-        e.jumpLandedAt = motion.until;
+        if (motion.skill === 'jump') e.jumpLandedAt = motion.until;
         e.keyboardAt = target.keyboardAt;
       }
     }
@@ -2988,7 +2992,7 @@ export class World {
       from + Math.max(0, Math.min(resume, until) - Math.max(this.clock, from));
     for (const p of this.players.values()) {
       if (p.keyboardAt !== undefined) p.keyboardAt = skip(p.keyboardAt);
-      if (p.jumpMoveTarget?.keyboardAt !== undefined) p.jumpMoveTarget.keyboardAt = skip(p.jumpMoveTarget.keyboardAt);
+      if (p.landingMoveTarget?.keyboardAt !== undefined) p.landingMoveTarget.keyboardAt = skip(p.landingMoveTarget.keyboardAt);
     }
     for (const step of this.keyboardSteps.values()) {
       for (const segment of step.segments) segment.from = skip(segment.from, segment.until);
@@ -2998,15 +3002,17 @@ export class World {
 
   /** 换向或松键前记下还没走完的时间。不能把不到一个 tick 的轻点随 pendingTarget 一起丢掉。 */
   private closeKeyboardSegment(p: Player, now: number, stopSeq?: number): void {
-    // 收包时跳跃可能已经结束，但主循环还没推进到落地的那一步。
-    const start = p.jumpMoveTarget?.keyboardAt ?? p.keyboardAt;
-    if (start === undefined || (p.motion && now < p.motion.until)) return;
+    // 收包时跳跃或翻滚可能已经结束，但主循环还没推进到落地的那一步。
+    const start = p.landingMoveTarget?.keyboardAt ?? p.keyboardAt;
+    if (start === undefined) return;
+    // 翻滚缓冲期间松键只需在落地时确认位置，尚未产生可结算的步行时间。
+    if (p.motion && now < p.motion.until && !(p.motion.skill === 'dodge' && stopSeq !== undefined)) return;
     let step = this.keyboardSteps.get(p);
     if (!step) {
       step = { segments: [], until: now };
       this.keyboardSteps.set(p, step);
     }
-    const goal = p.jumpMoveTarget ?? p.pendingTarget ?? p.path?.[p.pathIndex];
+    const goal = p.landingMoveTarget ?? p.pendingTarget ?? p.path?.[p.pathIndex];
     if (goal && now > start) step.segments.push({ from: start, until: now, goal });
     step.until = now;
     step.stopSeq = stopSeq;
@@ -3020,7 +3026,7 @@ export class World {
         this.keyboardSteps.delete(p);
         continue;
       }
-      if (p.motion) continue; // 跳跃续行只在落地后结算。新技能和断线均已由 stopPlayer 清理。
+      if (p.motion) continue; // 续行只在技能位移结束后结算。新技能和断线均已由 stopPlayer 清理。
       const { segments, stopSeq } = step;
       let remaining = TICK_MS;
       if (segments.length && segments[0].from < now) {
