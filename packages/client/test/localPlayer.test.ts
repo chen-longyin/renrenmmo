@@ -149,6 +149,21 @@ describe('键盘停步确认', () => {
     expect(local.display.x).toBe(end);
   });
 
+  it('120 帧下的小幅停步校正不会在对齐尾段时突跳', () => {
+    const { local, time } = tap(300);
+    local.update(1 / 120, 300);
+    time.mockReturnValue(450);
+    const end = local.x - .12;
+    local.confirmStop(2, 500, end, 80);
+    for (let i = 1; i <= 30; i++) {
+      const before = local.display.x;
+      local.update(1 / 120, 450 + i * 1000 / 120);
+      expect(before - local.display.x).toBeLessThan(.015);
+      expect(local.display.x).toBeGreaterThanOrEqual(local.x - 1e-8);
+    }
+    expect(local.display.x).toBe(end);
+  });
+
   it('停步缓动遇到新路线立即交还显示控制权', () => {
     const { local, time } = tap(300);
     local.update(FRAME, 300);

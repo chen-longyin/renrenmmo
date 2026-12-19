@@ -6,7 +6,7 @@ type PredictedSkill = 'jump' | 'dodge';
 type MotionDisplayState =
   | { phase: 'prepare'; skill: PredictedSkill; start: number; last: number; until: number; run?: Route }
   | { phase: 'travel'; route: Route | null; firstFrame?: number; until: number }
-  | { phase: 'stop'; from: Point; start: number; until: number }
+  | { phase: 'stop'; from: Point; distance: number; start: number; until: number }
   | { phase: 'recover'; last: number; until: number };
 
 const RECOVERY_MS = 150;
@@ -89,7 +89,7 @@ export class LocalMotionDisplay implements Point {
     const distance = Math.hypot(x - this.x, z - this.z);
     if (distance > .6 || !this.finder.lineOfSight(this.x, this.z, x, z)) return;
     const duration = Math.min(240, 100 + 360 * distance);
-    this.state = { phase: 'stop', from: { x: this.x, z: this.z }, start: now, until: now + duration };
+    this.state = { phase: 'stop', from: { x: this.x, z: this.z }, distance, start: now, until: now + duration };
   }
 
   cancelStop(): void {
@@ -101,9 +101,14 @@ export class LocalMotionDisplay implements Point {
     if (!state) this.yaw = undefined;
     if (state?.phase === 'stop' && now < state.until) {
       const t = Math.max(0, (now - state.start) / (state.until - state.start));
-      const k = t * t * (3 - 2 * t);
-      this.x = state.from.x + (simulated.x - state.from.x) * k;
-      this.z = state.from.z + (simulated.z - state.from.z) * k;
+      // 按整段长度安排显示进度，避免模拟位置对齐最后两厘米时产生第二次跳变。
+      // 若慢帧使模拟落后，显示最多走到本帧已校正的位置。
+      const dx = simulated.x - state.from.x, dz = simulated.z - state.from.z;
+      const available = Math.hypot(dx, dz);
+      const travel = state.distance * t * t * (3 - 2 * t);
+      const k = available > travel ? travel / available : 1;
+      this.x = state.from.x + dx * k;
+      this.z = state.from.z + dz * k;
       return;
     }
     if (state?.phase === 'prepare') {
