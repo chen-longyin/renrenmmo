@@ -112,6 +112,7 @@ v1.17.0 使用地图布局 16、游戏协议 49、快照版本 3 和宝箱布局
 
 ## 实现与验证
 
+- 草地上的浅杏和淡紫花丛分别使用 `Flower_1_Group` 和 `Flower_2_Group`。它们与五款单株花卉共用[花卉清单](../packages/client/src/meadowFlowers.json)，只作装饰，不占用通行格。林下灌木和岸边水草独立选取。
 - 世界地图和小地图独立着色。羊皮纸和笔触贴图从客户端本地加载。[水彩地形与插画](../packages/client/src/parchmentAtlas.ts)根据地表、河岸、高度和树石位置绘制。Worker 预先生成水彩层，无法使用离屏画布时在首次打开全图时补画。山林插画随视口缩放重新落笔，角色转向时复用当前视口。地名、方向和任务图标由[标注层](../packages/client/src/worldMapLabels.ts)根据屏幕尺寸排布。
 - 共享层的 [worldLayout.ts](../packages/shared/src/worldLayout.ts) 定义桥 ID、村庄、练级区与地标。[map.ts](../packages/shared/src/map.ts) 铺设道路和聚落，[geography.ts](../packages/shared/src/geography.ts) 生成地貌和高度。独立小图继续使用原生成器。
 - 服务器和客户端按同一种子生成地图。高地以 1/8 米记录格点高度，任何抬高的顶点都会阻挡四个相邻格。客户端按 64 米区块载入树石、地被和山体，按 16 米分组裁剪实例。末行和末列按剩余 20 米加载，区块边界共用高度和法线采样。[河道生成](../packages/shared/src/riverNetwork.ts)逐行记录每条支流的起止格，桥下也保留河心。水纹分别沿两股水流推进，湖泊和水塘采用缓慢波纹。水草与石群按水域位置成簇布置，浅滩石头下游的尾流共用一张遮罩。

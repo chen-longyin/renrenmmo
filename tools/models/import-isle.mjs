@@ -10,6 +10,7 @@ for (const [file, destination] of [
   ['harvestFx.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['valleyLight.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['ecology.ts', new URL('../../packages/client/src/', import.meta.url)],
+  ['meadowFlowers.json', new URL('../../packages/client/src/', import.meta.url)],
   ['isleSurface.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['isleOre.ts', new URL('../../packages/client/src/', import.meta.url)],
   ['valleyClock.ts', new URL('../../packages/shared/src/', import.meta.url)],

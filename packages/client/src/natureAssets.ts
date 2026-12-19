@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import meadowFlowers from './meadowFlowers.json';
 
 export const NATURE_TREES = [
   'CommonTree_3', 'CommonTree_4', 'CommonTree_5',
@@ -20,8 +21,7 @@ export const NATURE_PLANTS = [
   'Bush_Common', 'Bush_Common_Flowers', 'Bush_Large', 'Bush_Large_Flowers', 'Bush_Long_1',
   'Fern_1', 'Fern_2',
   'Mushroom_Common', 'Mushroom_Laetiporus', 'Mushroom_Oyster', 'Mushroom_RedCap',
-  'Flower_1_Single', 'Flower_2_Single', 'Flower_3_Single', 'Flower_4_Single',
-  'Flower_6', 'Flower_6_2', 'Flower_7_Single',
+  ...meadowFlowers,
   'Plant_1', 'Plant_2', 'Plant_3', 'Plant_4', 'Plant_5', 'Plant_6', 'Plant_7',
   'Grass_Common_Short', 'Grass_Common_Tall', 'Grass_Wide_Short', 'Grass_Wispy_Short',
 ] as const;

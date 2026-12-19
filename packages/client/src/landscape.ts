@@ -1,5 +1,6 @@
 import type { ValleyLight } from './valleyLight';
 import { treeGrowth } from './ecology';
+import meadowFlowers from './meadowFlowers.json';
 import { mountainGeometry } from './relief';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -40,10 +41,7 @@ const FOREST_PLANTS = [
   'Fern_1', 'Fern_2', 'Mushroom_Common', 'Mushroom_Laetiporus', 'Mushroom_Oyster', 'Mushroom_RedCap',
   'Plant_1', 'Plant_2', 'Plant_3', 'Plant_4', 'Plant_5', 'Plant_6', 'Plant_7',
 ] as const;
-const MEADOW_PLANTS = [
-  'Flower_1_Single', 'Flower_2_Single', 'Flower_3_Single', 'Flower_4_Single',
-  'Flower_6', 'Flower_6_2', 'Flower_7_Single', 'Plant_2', 'Plant_4', 'Plant_6',
-] as const;
+const MEADOW_PLANTS = [...meadowFlowers, 'Plant_2', 'Plant_4', 'Plant_6'] as const;
 const BANK_PLANTS = ['Grass_Common_Short', 'Grass_Common_Tall', 'Grass_Wide_Short', 'Grass_Wispy_Short'] as const;
 
 function pick<T>(palette: readonly T[], random: () => number): T {

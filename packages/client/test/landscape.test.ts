@@ -28,6 +28,32 @@ function useModelFiles(missing?: string) {
 }
 
 describe('地图精细模型', () => {
+  it('同一种子的两处大红花改种浅杏和淡紫花丛，相邻的单株位置不变', async () => {
+    useModelFiles();
+    vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+    const nature = (await loadNatureAssets())!;
+    const texture = new THREE.Texture();
+    const landscape = createLandscape(emptyMap(96, 42), { wood: texture, dirt: texture, stone: texture, grass: texture }, nature);
+    const matrix = new THREE.Matrix4();
+    const cells = new Map<string, string>();
+    const flowers = new Map([...nature.plants].filter(([name]) => name.startsWith('Flower_'))
+      .map(([name, model]) => [model.parts[0].geometry, name]));
+    landscape.group.traverse(mesh => {
+      if (!(mesh instanceof THREE.InstancedMesh)) return;
+      const name = flowers.get(mesh.geometry);
+      if (!name) return;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        const { x, z } = new THREE.Vector3().setFromMatrixPosition(matrix).floor();
+        cells.set(`${x},${z}`, name);
+      }
+    });
+    landscape.dispose();
+    expect(cells.get('89,68')).toBe('Flower_1_Group');
+    expect(cells.get('94,54')).toBe('Flower_2_Group');
+    expect(cells.get('22,77')).toBe('Flower_7_Single');
+  });
+
   it('拉远镜头和降低画质都保留同一套真实树木、岩石和花草实例', async () => {
     useModelFiles();
     vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());

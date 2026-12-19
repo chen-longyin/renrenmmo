@@ -494,6 +494,8 @@ Quaternius 的人物、基础动作、怪物、自然模型、三维道具和装
 
 自然世界使用图鉴的 `src/lib/ecology.ts` 维护湿度、树冠、草丛、车辙、风和近岸反射数据。固定视角对照使用图鉴铁心洲预览的「林间浅滩」。游戏地图线程和不支持离屏画布的设备走同一份生成规则。
 
+草地花卉由图鉴 `src/lib/meadowFlowers.json` 维护。游戏运行 `node tools/models/import-isle.mjs` 同步[花卉清单](packages/client/src/meadowFlowers.json)，再用 `node tools/models/build-nature.mjs` 重建自然模型。合包、加载和地图选花共用清单。替换花型时保留原来的顺序和数量，让相同种子的其他植物保持原位。浅杏和淡紫花丛可在图鉴「村屋灯火」的右窗下查看。
+
 铁心洲的河岸、水流、精铁矿脉、矿场和营地组合规则由图鉴 `src/lib/isleSurface.ts`、`isleOre.ts`、`isleScenery.ts` 维护。在游戏运行 `node tools/models/import-isle.mjs` 同步到客户端和共享包，追加 `--check` 逐字节核对。场景复用自然、营地与精铁矿模型。组合预览和原件追溯见[铁心洲验收](docs/acceptance/iron-isle/README.md)。
 
 采矿素材使用 Quaternius 的 Fantasy Props MegaKit [Pro] 与 Ultimate RPG Items Pack，两个素材包的原件均为 CC0 1.0。按图鉴 `scripts/mining.mjs` 选取两把镐、青铜伐木斧、木段、矿石、金属锭、水晶及符文，`src/lib/miningPose.ts` 维护六种体型的双手挥镐与挥斧动作。`isleOre.ts` 取真实矿晶顶点，`forestScene.ts` 管理树桩、劈柴木墩和支护木，`campEffects.ts` 管理火光，`harvestFx.ts` 控制碎屑，这些规则随 `node tools/models/import-isle.mjs` 导入。四类凿击、伐木、劈柴和倒树的声音配方与音量由图鉴 `scripts/audio/foley.json` 维护。运行 `node tools/models/build-mining.mjs` 导入游戏侧 27 份 GLB、27 张物品图标、动作代码及 `models/mining-manifest.json`。该清单记录分类路径、原件、配方和摘要。预览与同步步骤见图鉴仓库的 `新增素材记录.md`。
@@ -615,7 +617,7 @@ node tools/models/build.mjs "$VIEWER/material-store" "$WORK" --accept-hair
 
 写入前工具会检查目录和文件的实际路径，拒绝经符号链接写回基础库或覆盖有多个硬链接的文件。项目和输出路径可含中文、空格和 `#`，在命令行中请用引号包住路径。
 
-人物与法师动作、怪物、建筑、场景道具、普通物品、武器和职业预览工具会将单次运行的写入和旧文件清理放在同一批次。来源、产物和目标路径全部通过校验后才开始写盘。写入过程中捕获到错误时会尝试还原这一批文件，若还原失败会明确报错。
+人物与法师动作、怪物、自然模型、建筑、场景道具、普通物品、武器和职业预览工具会将单次运行的写入和旧文件清理放在同一批次。来源、产物和目标路径全部通过校验后才开始写盘。写入过程中捕获到错误时会尝试还原这一批文件，若还原失败会明确报错。
 
 ```bash
 npm --prefix tools/models install --no-package-lock
