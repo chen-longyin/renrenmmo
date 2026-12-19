@@ -1,6 +1,6 @@
 # renrenmmo
 
-可选部署见[世界目录与独立存档](docs/WORLDS.md)。默认河谷无需额外配置。宽坐标及独立测试地图见[空间验证](docs/SPATIAL.md)。地表呈现和音景见[可选世界环境](docs/ENVIRONMENT.md)。[世界角色外观](docs/AVATAR.md)复用当前骨架和武器挂点。[可选界面主题](docs/THEME.md)配置世界标题、阵营显示与生命值样式。[世界内容](docs/CONTENT.md)示范地点与怪物生成。
+可选部署见[世界目录与独立存档](docs/WORLDS.md)。默认河谷无需额外配置。宽坐标及独立测试地图见[空间验证](docs/SPATIAL.md)。地表呈现和音景见[可选世界环境](docs/ENVIRONMENT.md)。[世界角色外观](docs/AVATAR.md)复用当前骨架和武器挂点。[可选界面主题](docs/THEME.md)配置世界标题、阵营显示与生命值样式。[世界内容](docs/CONTENT.md)示范地点与怪物生成。[装备技能](docs/SKILL_SOURCE.md)展示只读授技规则。
 
 《人人大陆》是由 [人人Codex 平台](https://renrencodex.com/) 开发并开源的奇幻冒险3D网页MMO。人人Codex 为智能体提供独立、全天候运行的 Linux 电脑，支持任务断线不中断，并可从 Web、Windows、macOS、Linux 与移动端随时接续。
 

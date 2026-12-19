@@ -1,3 +1,4 @@
+import type { SkillPolicy } from './skillSource';
 import type { RegularMonsterKind } from '../monsters';
 import type { GameMap } from '../map';
 import type { Point } from '../pathfinding';
@@ -11,6 +12,7 @@ export interface Space {
   scenery: Rect;
   blocks: (Rect & { kind: 'wall' | 'water' | 'closed' })[];
   places: Place[];
+  skillPolicy?: SkillPolicy;
   /** 仅引用坐标已校验的地点，战斗属性和掉落由宿主决定。 */
   encounters?: { place: string; kind: RegularMonsterKind; level: number }[];
   slope: { start: number; end: number; rise: number };
@@ -43,6 +45,7 @@ export function validateSpace(s: Space): Space {
     if (!valid(r) || !contains(s.bounds, r) || !['wall', 'water', 'closed'].includes(r.kind))
       throw new Error('Invalid obstacle');
   }
+  if (s.skillPolicy !== undefined && s.skillPolicy !== 'blade-v1') throw new Error('Unsupported skill policy');
   const ids = new Set<string>();
   for (const p of s.places) {
     if (typeof p?.id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(p.id) || ids.has(p.id) ||

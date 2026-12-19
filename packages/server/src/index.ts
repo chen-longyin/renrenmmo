@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   CHAT_VERSION,
+  trainingKit,
   CLOSE_AUTH_FAILED,
   CLOSE_MAP_MISMATCH,
   CLOSE_PASSWORD_CHANGED,
@@ -449,7 +450,7 @@ async function main(): Promise<void> {
         } else if (!client.reshape && !choice) {
           const home = villagePosition(map.size, profile.faction);
           await characters.chooseCharacter(characterId, profile, space ? spawnPoint(space, characterId)
-            : { x: home.x + 0.5, z: home.z + 0.5 });
+            : { x: home.x + 0.5, z: home.z + 0.5 }, trainingKit(space?.skillPolicy, profile.classId ?? 'adventurer'));
         } else throw new Error('角色确认方式已变化');
       }
       const saved = await characters.load(characterId, { canClaimParcel: () => !online.has(accountId), flush: flushCharacters });

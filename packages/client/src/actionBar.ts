@@ -1,4 +1,4 @@
-import { PASSIVES, firearmProblem, skillForClass, isRangerShot, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
+import { missingSkillSource, type SkillPolicy, PASSIVES, firearmProblem, skillForClass, isRangerShot, isMageSpell, ITEMS, ITEM_IDS, SKILLS, SKILL_IDS, SKILL_DESCRIPTIONS, POTION_COOLDOWN_MS } from '@mmo/shared';
 import type { FirearmState, Inventory, ItemId, SkillId, CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE, ACTION_SLOT_COUNT, defaultBindings, readBinding, readBindings, swapBindings } from './actionBindings';
 import type { ActionBinding } from './actionBindings';
@@ -40,6 +40,7 @@ export const actionIcons = {
 } as const;
 const bindingIcon = (binding: ActionBinding) => binding.kind === 'item' ? itemIcon(binding.id) : uiIcon(actionIcons[binding.id]);
 export interface ActionAvailability {
+  policy?: SkillPolicy; mainHand?: ItemId | null;
   classId?: CharacterClass; mana?: number; maxMana?: number; spellReadyAt?: number; casting?: boolean;
   hp: number; maxHp: number; level: number; items: Inventory;
   /** 仅在已装备枪械时传入，切回弓后不能沿用空弹匣限制。 */
@@ -57,6 +58,7 @@ export function unavailableSkill(id: SkillId, classId: CharacterClass, s: Action
     if ((s.mana ?? 0) < (skill.manaCost ?? 0)) return '法力不足';
     if (id === 'manaFlow' && s.maxMana && s.mana === s.maxMana) return '法力已满';
   }
+  if (missingSkillSource(s.policy, id, s.mainHand)) return '需要装备剑';
   if (s.level < skill.level) return `${skill.level} 级解锁`;
   if ((s.cooldowns[id] ?? 0) > now) return '冷却中';
   if ((s.items.battle_sigil ?? 0) < skill.cost) return '战技徽记不足';

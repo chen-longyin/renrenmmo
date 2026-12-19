@@ -5,7 +5,7 @@ import { MilitaryService } from './militaryService';
 import type { Results } from './military';
 import { militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/shared';
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
-import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
+import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, missingSkillSource, canEquipClass, frostSpeedFactor } from '@mmo/shared';
 import { equipmentAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
 import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
@@ -1651,6 +1651,7 @@ export class World {
     if (!skillForClass(p.classId, skill)) return reject('class');
     if (!definition || p.level < definition.level) return reject('locked');
     if (p.lootWrites) return this.skillBusy(p, skill, now - (p.lootPendingSince ?? now) >= 5000 ? 'delayed' : 'saving');
+    if (missingSkillSource(this.map.space?.skillPolicy, skill, p.publishedEquipment.mainHand)) return reject('weapon');
     if (p.motion) return this.skillBusy(p, skill, 'motion');
     if (skill === 'dodge' || skill === 'jump') this.cancelCast(p.id, now);
     if (p.mageCast) return this.skillBusy(p, skill, 'casting');
@@ -2339,6 +2340,10 @@ export class World {
 
   /** 换装成功时立即打断余段，不能等到下一段再比较物品编号，同款也可能是另一件。 */
   private mainHandChanged(p: Player): void {
+    if (this.map.space?.skillPolicy && p.chargedStrikeUntil) {
+      p.chargedStrikeUntil = 0;
+      this.broadcastEffects(p, this.clock);
+    }
     this.cancelTechnique(p, this.clock);
     p.firearm.charge = 0;
     p.firearm.chargeUntil = null;
@@ -4550,6 +4555,10 @@ export class World {
       }
       if (gearChanged || EQUIP_SLOTS.some(slot => !sameAffixes(p.equipmentAffixes[slot], p.publishedAffixes[slot])
         || (p.equipmentEnhance[slot] ?? 0) !== (p.publishedEnhance[slot] ?? 0))) {
+        if (p.chargedStrikeUntil && missingSkillSource(this.map.space?.skillPolicy, 'chargedStrike', p.publishedEquipment.mainHand)) {
+          p.chargedStrikeUntil = 0;
+          this.broadcastEffects(p, this.clock);
+        }
         p.publishedAffixes = { ...p.equipmentAffixes };
         p.publishedEnhance = { ...p.equipmentEnhance };
         p.stats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level);

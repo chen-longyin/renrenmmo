@@ -256,7 +256,19 @@ export class CharacterStore {
   }
 
   /** 两处同时确认也只有第一处能写入，出生位置与造型一起生效。 */
-  async chooseCharacter(characterId: number, { faction, appearance, classId = 'adventurer' }: CharacterProfile, spawn: Point): Promise<void> {
+  async chooseCharacter(characterId: number, { faction, appearance, classId = 'adventurer' }: CharacterProfile, spawn: Point,
+    starter: readonly ItemId[] = []): Promise<void> {
+    if (starter.length) {
+      // Only initialize a pristine row once, in the same statement as the confirmed profile.
+      const slots = starter.map(item => ({ item, count: 1 }));
+      await this.db.query(
+        `UPDATE characters SET faction=$2, appearance=$3::jsonb, x=$4, z=$5, hp=NULL, class_id=$6, mana=$7,
+          items=$8::jsonb, bag_slots=$9::jsonb, updated_at=now()
+         WHERE id=$1 AND faction IS NULL AND appearance IS NULL AND items='{}'::jsonb AND bag_slots IS NULL`,
+        [characterId, faction, JSON.stringify(appearance), spawn.x, spawn.z, classId, maxMana(classId, 1),
+          JSON.stringify(bagTotals({ gold: 0, slots })), JSON.stringify(slots)]);
+      return;
+    }
     await this.db.query(
       `UPDATE characters SET faction = $2, appearance = $3::jsonb, x = $4, z = $5, hp = NULL, class_id = $6, mana = $7, updated_at = now()
        WHERE id = $1 AND faction IS NULL AND appearance IS NULL`,

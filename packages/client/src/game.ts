@@ -20,7 +20,7 @@ import { QuestNavigation } from './questNavigation';
 import { groundFor, type TerrainProvider } from './world-extension/ground';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
-  ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
+  missingSkillSource, ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
   CLIENT_SHOP_RANGE, CLIENT_WAREHOUSE_RANGE, dragonLegendaryPercent,
   generateMap,
   INTERP_DELAY_MS,
@@ -1992,6 +1992,10 @@ export class Game {
   private useSkill(skill: SkillId): void {
     this.cancelTravel();
     if (this.selfDead || this.selfName === null || !this.selfView || this.local.inCombatMotion) return;
+    if (this.map?.space?.skillPolicy && missingSkillSource(this.map.space.skillPolicy, skill, this.equipment.mainHand)) {
+      this.showSkillError('weapon');
+      return;
+    }
     // 场景里的鼠标绑定可以绕过动作栏，选敌和交互完成后再拦截不可释放的射击。
     if (isRangerShot(skill) && isPistol(this.equipment)) {
       const problem = firearmProblem(this.firearm);

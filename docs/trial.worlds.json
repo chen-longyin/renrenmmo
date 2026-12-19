@@ -1,0 +1,22 @@
+[
+  {
+    "id": "trial",
+    "instance": "lab",
+    "label": "河岸",
+    "version": "1.0.0",
+    "sdk": {
+      "major": 1,
+      "minMinor": 0
+    },
+    "seed": 20261127,
+    "revision": "test-1",
+    "digest": "29072f0928d415e67c047ec30f00f02403530e02bdeff774d3b13a0f22a87e9a",
+    "required": [
+      "space",
+      "wide",
+      "encounters",
+      "blade-v1"
+    ],
+    "optional": []
+  }
+]

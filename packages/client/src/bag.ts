@@ -1,6 +1,6 @@
 import { FACTION_NAMES, VILLAGE_NAMES } from './world-extension/worldTheme';
 import { type OwnRank, rankEmblem, rankRequirement, setOwnRank } from './militaryBadge';
-import { canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
+import { suppliesStrike, type SkillPolicy, canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
 import type { AttributeState, CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE } from './actionBindings';
 import {
@@ -61,6 +61,7 @@ function button(className: string, label: string, click: () => void): HTMLButton
 }
 
 export class BagPanel {
+  skillPolicy?: SkillPolicy;
   readonly element = block('bag game-panel armory');
   readonly attributes = new AttributePanel();
   private readonly attributeButton = button('armory-action attribute-open', '基础属性', () =>
@@ -864,7 +865,8 @@ export class BagPanel {
       uiText(
         'detail-note',
         [QUALITY_NAMES[def.quality], def.slot ? SLOT_NAMES[def.slot] : def.usable ? '补给' : '战利品',
-          itemNote(id, enhance, this.level, this.classId)].join(' · '),
+          itemNote(id, enhance, this.level, this.classId),
+          ...(this.skillPolicy && suppliesStrike(id) ? ['装备后可用蓄力重击'] : [])].join(' · '),
       ),
     );
     if (def.weapon) {

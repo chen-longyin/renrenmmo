@@ -44,3 +44,4 @@ export { IRON_ISLE, CORE_VEIN_ID } from './riverNetwork';
 export { mineDebris, quarryRim, QUARRY_TINT } from './isleScenery';
 
 export * from './world-extension/worldRegistry';
+export * from './world-extension/skillSource';

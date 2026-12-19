@@ -240,6 +240,7 @@ export class Hud {
   private maxHp = PLAYER_MAX_HP;
   private goldCount = 0;
   private level = 1;
+  private skillPolicy?: import('@mmo/shared').SkillPolicy;
   private currentWeapon: ItemId | null = null;
   private currentEnhances: EnhanceMap = {};
   private skillCooldowns: Partial<Record<SkillId, number>> = {};
@@ -568,9 +569,11 @@ export class Hud {
   clearMap(): void {
     this.worldMap.clearMap();
     this.minimap.clearMap();
+    this.bag.skillPolicy = this.skillPolicy = undefined;
   }
 
   setMap(map: GameMap, atlases?: import('./prepareMap').MapAtlases): void {
+    this.bag.skillPolicy = this.skillPolicy = map.space?.skillPolicy;
     this.minimap.setMap(map, atlases?.mini);
     this.worldMap.setMap(map, atlases?.world ?? null);
   }
@@ -939,6 +942,7 @@ export class Hud {
     this.bag.setUsability(alive, canHeal, reason, now >= this.potionReadyAt,
       this.classId === 'mage' && this.mana < this.maxMana);
     const state = {
+      policy: this.skillPolicy, mainHand: this.currentWeapon,
       classId: this.classId, mana: this.mana, maxMana: this.maxMana, spellReadyAt: this.spellReadyAt,
       casting: !!this.mageCast, hp: this.currentHp, maxHp: this.maxHp, level: this.level, items: this.currentItems,
       cooldowns: this.skillCooldowns, potionReadyAt: this.potionReadyAt,
