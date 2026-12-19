@@ -99,6 +99,11 @@ export class LocalPlayer implements Mover {
     this.confirmedThrough = time;
     this.serverSampleAt = -Infinity;
     this.reconcile(x, z, false, true);
+    // 绕墙要保留每个折点。未显示到松键位置时也不要延后最后一步。
+    if (this.following && this.correctionPath?.length === 2 &&
+        Math.hypot(this.display.x - this.x, this.display.z - this.z) <= STOP_SNAP_DISTANCE) {
+      this.display.easeStop(x, z, performance.now());
+    }
   }
 
   /** 确认腾空后从权威落点寻路。试探新目的地时保留当前路线。 */
@@ -109,6 +114,7 @@ export class LocalPlayer implements Mover {
   readonly display: LocalMotionDisplay;
 
   setCombatMotion(motion: CombatMotion, now = performance.now()): void {
+    this.display.cancelStop();
     this.display.accept(motion, now);
     this.serverSampleAt = -Infinity;
     this.keyboardAt = undefined;
@@ -198,6 +204,7 @@ export class LocalPlayer implements Mover {
 
   followMovePath(path: Point[], jumpRun = false, keyboardAt?: number): void {
     setPath(this, path);
+    this.display.cancelStop();
     // moveTo 在下一次服务器步进才处理。一帧就能走完的短路段也不能接受起步时在途的站定快照。
     if (this.path) this.stanceAfter = performance.now() + TICK_MS;
     this.keyboardAt = keyboardAt;
@@ -231,6 +238,7 @@ export class LocalPlayer implements Mover {
   }
 
   private reconcile(x: number, z: number, moving: boolean, stopped: boolean): void {
+    this.display.cancelStop();
     const changed = x !== this.serverX || z !== this.serverZ;
     this.serverX = x;
     this.serverZ = z;

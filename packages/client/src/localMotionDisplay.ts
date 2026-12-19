@@ -6,6 +6,7 @@ type PredictedSkill = 'jump' | 'dodge';
 type MotionDisplayState =
   | { phase: 'prepare'; skill: PredictedSkill; start: number; last: number; until: number; run?: Route }
   | { phase: 'travel'; route: Route | null; firstFrame?: number; until: number }
+  | { phase: 'stop'; from: Point; start: number; until: number }
   | { phase: 'recover'; last: number; until: number };
 
 const RECOVERY_MS = 150;
@@ -82,9 +83,29 @@ export class LocalMotionDisplay implements Point {
     this.state = { phase: 'travel', route: this.routeTo(motion.to, limit), firstFrame, until: motion.until };
   }
 
+  /** 只平滑可靠停步确认的短直线差值。仍跟随模拟位置，不另外保存一个待抵达的目标。 */
+  easeStop(x: number, z: number, now: number): void {
+    if (this.state || this.pendingSkill) return;
+    const distance = Math.hypot(x - this.x, z - this.z);
+    if (distance > .6 || !this.finder.lineOfSight(this.x, this.z, x, z)) return;
+    const duration = Math.min(240, 100 + 360 * distance);
+    this.state = { phase: 'stop', from: { x: this.x, z: this.z }, start: now, until: now + duration };
+  }
+
+  cancelStop(): void {
+    if (this.state?.phase === 'stop') this.state = undefined;
+  }
+
   update(simulated: Point, now: number): void {
     const state = this.state;
     if (!state) this.yaw = undefined;
+    if (state?.phase === 'stop' && now < state.until) {
+      const t = Math.max(0, (now - state.start) / (state.until - state.start));
+      const k = t * t * (3 - 2 * t);
+      this.x = state.from.x + (simulated.x - state.from.x) * k;
+      this.z = state.from.z + (simulated.z - state.from.z) * k;
+      return;
+    }
     if (state?.phase === 'prepare') {
       if (state.run) {
         this.sample(state.run, Math.max(0, Math.min(1, (now - state.start) / SKILLS[state.skill].durationMs)));

@@ -130,6 +130,61 @@ describe('键盘停步确认', () => {
     expect(local.x).toBe(80.35);
   });
 
+  it.each([-1, 1])('收包间隔相差 60 毫秒，停步画面平稳收敛且不改变模拟位置（方向 %i）', sign => {
+    const { local, time } = tap(300);
+    local.update(FRAME, 300);
+    const start = local.x, end = start + sign * .36;
+    time.mockReturnValue(450);
+    local.confirmStop(2, 500, end, 80);
+    for (let i = 1; i <= 18; i++) {
+      const before = local.display.x;
+      local.update(FRAME, 450 + i * FRAME * 1000);
+      if (i === 1) expect(local.x).toBeCloseTo(start + (end - start) * (1 - Math.exp(-16 * FRAME)), 7);
+      const step = (local.display.x - before) * sign;
+      expect(step).toBeGreaterThanOrEqual(-1e-8);
+      expect(step).toBeLessThan(.05);
+      expect(local.moving).toBe(false);
+    }
+    expect(local.x).toBe(end);
+    expect(local.display.x).toBe(end);
+  });
+
+  it('停步缓动遇到新路线立即交还显示控制权', () => {
+    const { local, time } = tap(300);
+    local.update(FRAME, 300);
+    time.mockReturnValue(400);
+    local.confirmStop(2, 500, local.x - .36, 80);
+    local.update(FRAME, 417);
+    expect(local.display.x).toBeGreaterThan(local.x);
+    expect(local.requestMove(84, 80)).toBe(true);
+    local.update(FRAME, 434);
+    expect(local.display.x).toBe(local.x);
+  });
+
+  it.each(['place', 'dodge', 'snapshot'])('新位置来源 %s 不受上一次停步缓动影响', action => {
+    const { local, time } = tap(300);
+    local.update(FRAME, 300);
+    time.mockReturnValue(400);
+    local.confirmStop(2, 500, 81.44, 80);
+    local.update(FRAME, 417);
+    if (action === 'place') local.place(82, 80);
+    if (action === 'snapshot') local.onServerState(82, 80, true, 425, 550);
+    if (action === 'dodge') local.setCombatMotion({ skill: 'dodge', start: 420, until: 870,
+      from: { x: 81.44, z: 80 }, to: { x: 84.44, z: 80 } }, 420);
+    local.update(FRAME, 434);
+    expect(local.display.x).toBe(local.x);
+    expect(local.display.z).toBe(local.z);
+  });
+
+  it('停步回执出现大偏差时仍由原有路线处理', () => {
+    const { local, time } = tap(300);
+    local.update(FRAME, 300);
+    time.mockReturnValue(400);
+    local.confirmStop(2, 500, 80, 80);
+    local.update(FRAME, 417);
+    expect(local.display.x).toBe(local.x);
+  });
+
   it('停步校正中，两个轴都取整的静止快照不会改写精确落点', () => {
     const { local } = tap();
     local.confirmStop(2, 300, 80.3455, 80.0055);
