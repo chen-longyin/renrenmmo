@@ -7,7 +7,7 @@ export interface SyncActor {
   player: boolean;
   viewer?: { revision: number; base: number; stable?: boolean; target: number; attacker: number; duel?: number };
 }
-export interface SyncInput { seq: number; time: number; cols: number; actors: SyncActor[] }
+export interface SyncInput { snapshot?: 4; seq: number; time: number; cols: number; actors: SyncActor[] }
 interface Recipient { id: number; revision: number; offset: number; length: number; first: number; count: number; keep: boolean }
 export interface SyncBatch { seq: number; time: number; recipients: Recipient[]; ids: Uint32Array; bytes: Uint8Array }
 
@@ -20,7 +20,7 @@ export class SnapshotPlanner {
   private members = new Map<number, Set<number>>();
   private seq = 0;
 
-  build({ seq, time, cols, actors }: SyncInput): SyncBatch {
+  build({ snapshot, seq, time, cols, actors }: SyncInput): SyncBatch {
     const cells = new Map<number, SyncActor[]>(), byId = new Map<number, SyncActor>();
     const snapshots = new Map<number, SnapEntity>(), changed = new Set<number>();
     for (const actor of actors) {
@@ -108,7 +108,7 @@ export class SnapshotPlanner {
       }
       if (!keep) for (const other of selected) ids.push(other);
       for (const a of near.monsters) if (!base || changed.has(a.snap[0])) entities.push(a.snap);
-      const bytes = encodeSnapshot({ seq, base, time, entities });
+      const bytes = encodeSnapshot({ seq, base, time, entities }, snapshot);
       recipients.push({ id, revision: viewer.revision, offset, length: bytes.length, first, count: keep ? 0 : selected.size, keep });
       offset += bytes.length;
       parts.push(bytes);

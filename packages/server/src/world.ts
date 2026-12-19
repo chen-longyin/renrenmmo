@@ -4901,7 +4901,7 @@ export class World {
     }
     const actors: SyncActor[] = [];
     for (const p of this.players.values()) {
-      const actor: SyncActor = { snap: snapshot(p), cell: this.aoi.cellOf(p.id)!, player: true };
+      const actor: SyncActor = { snap: snapshot(p, this.map.snapshot), cell: this.aoi.cellOf(p.id)!, player: true };
       if (p.disconnectedUntil === null) actor.viewer = {
         revision: p.viewRevision, base: p.conn.sendSnapshot && now < p.nextKeyframe ? p.lastFrame : 0,
         stable: p.lastFrame !== 0 && p.sentViewRevision === p.viewRevision,
@@ -4910,9 +4910,9 @@ export class World {
       };
       actors.push(actor);
     }
-    for (const m of this.monsters) if (m.inWorld) actors.push({ snap: snapshot(m), cell: this.aoi.cellOf(m.id)!, player: false });
+    for (const m of this.monsters) if (m.inWorld) actors.push({ snap: snapshot(m, this.map.snapshot), cell: this.aoi.cellOf(m.id)!, player: false });
     this.frameSeq = (this.frameSeq + 1) >>> 0 || 1;
-    const input = { seq: this.frameSeq, time: now, cols: this.aoi.cols, actors };
+    const input = { snapshot: this.map.snapshot, seq: this.frameSeq, time: now, cols: this.aoi.cols, actors };
     if (lane?.status === 'idle') {
       lane.run(input, batch => {
         if (batch) this.deliverSnapshots(batch);
@@ -4929,7 +4929,7 @@ export class World {
     const current = new Map<number, SnapEntity>(), monsters = new Map<number, SnapEntity[]>();
     const read = (e: Character) => {
       let s = current.get(e.id);
-      if (!s) { s = snapshot(e); current.set(e.id, s); }
+      if (!s) { s = snapshot(e, this.map.snapshot); current.set(e.id, s); }
       return s;
     };
     for (const r of batch.recipients) {
@@ -4955,7 +4955,7 @@ export class World {
         }
         const entities = [read(p), ...nearby];
         for (const id of p.visiblePlayers) entities.push(read(this.players.get(id)!));
-        bytes = encodeSnapshot({ seq: batch.seq, base: 0, time: this.clock, entities });
+        bytes = encodeSnapshot({ seq: batch.seq, base: 0, time: this.clock, entities }, this.map.snapshot);
         this.syncStats.repairedFrames++;
       } else if (!r.keep) {
         const next = new Set(selected), entered: EntityInfo[] = [], left: number[] = [];
@@ -4975,7 +4975,7 @@ export class World {
       if (p.conn.sendSnapshot) {
         if (!p.conn.sendSnapshot(bytes)) { p.lastFrame = 0; continue; }
       } else {
-        const frame = decodeSnapshot(bytes)!;
+        const frame = decodeSnapshot(bytes, this.map.snapshot)!;
         p.conn.send({ t: 'snap', time: frame.time, entities: frame.entities });
       }
       p.lastFrame = stale ? 0 : batch.seq;
@@ -5049,7 +5049,9 @@ function publishedHp(e: Character): number {
   return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, e.activePoints)));
 }
 
-function snapshot(e: Character): SnapEntity {
+function snapshot(e: Character, version?: 4): SnapEntity {
+  // 大图只量化一次，先取整到厘米再编码会使部分误差达到 1.5 厘米。
+  if (version) return [e.id, e.x, e.z, stateOf(e), publishedHp(e)];
   return [e.id, round2(e.x), round2(e.z), stateOf(e), publishedHp(e)];
 }
 

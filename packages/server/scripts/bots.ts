@@ -74,7 +74,7 @@ if (!Number.isInteger(COUNT) || COUNT < 1 || COUNT > 1000 || !Number.isSafeInteg
     !['mixed', 'village', 'battle'].includes(SCENARIO)) throw new Error('人数范围 1–1000，场景可选 mixed、village、battle。');
 const DURATION_S = Math.max(0, Number(values.duration) || 0);
 const URL_WS = values.url;
-const { binding, manifest } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD);
+const { binding, manifest, snapshot } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD);
 const api = worldApi(API_PATH, binding);
 const PASSWORD = values.password;
 if (PASSWORD === 'local-bots-only' && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_WS).hostname)) {
@@ -276,13 +276,13 @@ class Bot {
     this.random = mulberry32(Number(values.seed) ^ Math.imul(index, 2654435761));
     this.faction = SCENARIO === 'village' || index % 2 ? 'stonewatch' : 'tidebound';
     this.ws = new WebSocket(URL_WS);
-    this.ws.on('open', () => this.send({ t: 'join', token, ...(binding && { world: binding }), mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION,
+    this.ws.on('open', () => this.send({ t: 'join', token, ...(binding && { world: binding, snapshot }), mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION,
       ...(values.chat ? { chatVersion: CHAT_VERSION } : {}) }));
     this.ws.on('message', (data, binary) => {
       if (binary) {
         const bytes = Array.isArray(data) ? Buffer.concat(data) : data instanceof ArrayBuffer ? new Uint8Array(data) : data;
         this.bytes += bytes.byteLength;
-        const frame = decodeSnapshot(bytes);
+        const frame = decodeSnapshot(bytes, snapshot);
         if (!frame || (frame.base && frame.base !== this.lastFrame)) {
           this.brokenFrames++;
           this.lastFrame = 0;
@@ -322,7 +322,7 @@ class Bot {
         this.send({ t: 'chooseCharacter', classId: botClass(this.index), faction: this.faction, appearance: defaultAppearance(this.index % 3 ? 'male' : 'female') });
         break;
       case 'welcome':
-        if (msg.world !== binding || (binding && msg.seed !== manifest.seed) ||
+        if (msg.snapshot !== snapshot || msg.world !== binding || (binding && msg.seed !== manifest.seed) ||
             msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION) {
           this.ws.close(CLOSE_MAP_MISMATCH, '地图版本不一致');
           return;

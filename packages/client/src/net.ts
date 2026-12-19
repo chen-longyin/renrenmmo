@@ -44,16 +44,17 @@ export class Net {
     this.pingsSent = 0;
     clearTimeout(this.pingTimer);
 
+    const snapshot = import.meta.env.WORLD_ENTRY?.snapshot;
     ws.onopen = () => {
       if (this.ws !== ws) return;
       const world = import.meta.env.WORLD_ENTRY?.binding;
-      this.send({ t: 'join', token, ...(world && { world }), mapVersion: MAP_LAYOUT_VERSION, chatVersion: CHAT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION });
+      this.send({ t: 'join', token, ...(world && { world, snapshot }), mapVersion: MAP_LAYOUT_VERSION, chatVersion: CHAT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION });
       this.ping();
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
       if (ev.data instanceof ArrayBuffer) {
-        const frame = decodeSnapshot(new Uint8Array(ev.data));
+        const frame = decodeSnapshot(new Uint8Array(ev.data), snapshot);
         if (!frame || (frame.base !== 0 && frame.base !== lastFrame)) {
           if (!awaitingKeyframe) this.send({ t: 'syncReady' });
           awaitingKeyframe = true;
@@ -70,7 +71,7 @@ export class Net {
         if (msg.t === 'pong') { this.onPong(msg.c, msg.s); continue; }
         if (msg.t === 'welcome') {
           const entry = import.meta.env.WORLD_ENTRY;
-          if (msg.world !== entry?.binding || (entry && msg.seed !== entry.seed) ||
+          if (msg.snapshot !== snapshot || msg.world !== entry?.binding || (entry && msg.seed !== entry.seed) ||
               msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION ||
               !Number.isFinite(msg.serverTime) || !Number.isFinite(msg.dayPhaseMs) ||
               msg.dayPhaseMs < 0 || msg.dayPhaseMs >= VALLEY_DAY_MS) {

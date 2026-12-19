@@ -174,40 +174,69 @@ export interface SnapshotFrame {
 }
 
 const HEADER_BYTES = 20;
-const ENTITY_BYTES = 13;
+/** 协商结果固定到本次会话。省略时保持原版 v3，不根据网络数据自动切换。 */
+export const WIDE_SNAPSHOT_VERSION = 4;
+export type SnapshotVersion = typeof SNAPSHOT_VERSION | typeof WIDE_SNAPSHOT_VERSION;
 
-/** 坐标用 2 厘米精度的 16 位整数。巨龙生命超过 65,535，血量独立使用 32 位。 */
-export function encodeSnapshot(frame: SnapshotFrame): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(HEADER_BYTES + frame.entities.length * ENTITY_BYTES);
+function coordinate(metres: number, wide: boolean): number {
+  if (!Number.isFinite(metres) ||
+      (wide ? metres < -2147483648 / 50 || metres > 2147483647 / 50 : metres < 0 || metres > 65535 / 50))
+    throw new RangeError('Snapshot position out of range');
+  return Math.round(metres * 50);
+}
+
+function validSequence(seq: number, base: number, time: number): boolean {
+  return Number.isFinite(time) && (seq >>> 0) === seq && seq > 0 && (base >>> 0) === base && base < seq;
+}
+
+/** 两种格式的头部均为 20 字节，坐标步长 2 厘米。生命始终为独立的 uint32。 */
+export function encodeSnapshot(frame: SnapshotFrame, version: SnapshotVersion = SNAPSHOT_VERSION): Uint8Array<ArrayBuffer> {
+  const wide = version === WIDE_SNAPSHOT_VERSION;
+  if (!wide && version !== SNAPSHOT_VERSION)
+    throw new RangeError('Invalid snapshot header');
+  const stride = wide ? 17 : 13;
+  const bytes = new Uint8Array(HEADER_BYTES + frame.entities.length * stride);
   const view = new DataView(bytes.buffer);
   view.setUint8(0, 0x53);
-  view.setUint8(1, SNAPSHOT_VERSION);
+  view.setUint8(1, version);
   view.setUint32(4, frame.seq, true);
   view.setUint32(8, frame.base, true);
   view.setFloat64(12, frame.time, true);
   let at = HEADER_BYTES;
   for (const [id, x, z, state, hp] of frame.entities) {
+    if (!id || (id >>> 0) !== id || (hp >>> 0) !== hp ||
+        (state !== STATE_IDLE && state !== STATE_MOVING && state !== STATE_DEAD))
+      throw new RangeError('Invalid snapshot entity');
     view.setUint32(at, id, true);
-    view.setUint16(at + 4, Math.round(x * 50), true);
-    view.setUint16(at + 6, Math.round(z * 50), true);
-    view.setUint8(at + 8, state);
-    view.setUint32(at + 9, hp, true);
-    at += ENTITY_BYTES;
+    if (wide) {
+      view.setInt32(at + 4, coordinate(x, true), true);
+      view.setInt32(at + 8, coordinate(z, true), true);
+    } else {
+      view.setUint16(at + 4, coordinate(x, false), true);
+      view.setUint16(at + 6, coordinate(z, false), true);
+    }
+    at += stride;
+    view.setUint8(at - 5, state);
+    view.setUint32(at - 4, hp, true);
   }
   return bytes;
 }
 
-export function decodeSnapshot(bytes: Uint8Array): SnapshotFrame | null {
-  if (bytes.byteLength < HEADER_BYTES || (bytes.byteLength - HEADER_BYTES) % ENTITY_BYTES !== 0 ||
-      bytes[0] !== 0x53 || bytes[1] !== SNAPSHOT_VERSION || bytes[2] !== 0 || bytes[3] !== 0) return null;
+export function decodeSnapshot(bytes: Uint8Array, version: SnapshotVersion = SNAPSHOT_VERSION): SnapshotFrame | null {
+  const wide = version === WIDE_SNAPSHOT_VERSION, stride = wide ? 17 : 13;
+  if ((!wide && version !== SNAPSHOT_VERSION) || bytes.byteLength < HEADER_BYTES ||
+      (bytes.byteLength - HEADER_BYTES) % stride !== 0 ||
+      bytes[0] !== 0x53 || bytes[1] !== version || bytes[2] !== 0 || bytes[3] !== 0) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const time = view.getFloat64(12, true), seq = view.getUint32(4, true), base = view.getUint32(8, true);
-  if (!Number.isFinite(time) || !seq || (base && base >= seq)) return null;
+  if (!validSequence(seq, base, time)) return null;
   const entities: SnapEntity[] = [];
-  for (let at = HEADER_BYTES; at < bytes.byteLength; at += ENTITY_BYTES) {
-    const state = view.getUint8(at + 8), id = view.getUint32(at, true);
+  for (let at = HEADER_BYTES; at < bytes.byteLength; at += stride) {
+    const state = view.getUint8(at + stride - 5), id = view.getUint32(at, true);
     if (!id || (state !== STATE_IDLE && state !== STATE_MOVING && state !== STATE_DEAD)) return null;
-    entities.push([id, view.getUint16(at + 4, true) / 50, view.getUint16(at + 6, true) / 50, state, view.getUint32(at + 9, true)]);
+    const x = wide ? view.getInt32(at + 4, true) : view.getUint16(at + 4, true);
+    const z = wide ? view.getInt32(at + 8, true) : view.getUint16(at + 6, true);
+    entities.push([id, x / 50, z / 50, state, view.getUint32(at + stride - 4, true)]);
   }
   return { time, seq, base, entities };
 }
@@ -263,7 +292,7 @@ export type ClientMsg =
   | { t: 'runeSocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
   /** token 是登录接口返回的会话令牌，服务端用它确定是哪个角色。 */
-  | { t: 'join'; token: string; world?: string; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number }
+  | { t: 'join'; token: string; world?: string; snapshot?: 4; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number }
   | { t: 'syncReady' }
   | ChatSend
   | { t: 'partySync' }
@@ -358,7 +387,7 @@ export type ServerMsg =
   | { t: 'enhanceResult'; index: number; item: ItemId; from: number; to: number; success: boolean;
       downgraded: boolean; gold: number; ingots?: number; requestId: number }
   | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
-  | { t: 'welcome'; world?: string; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION }
+  | { t: 'welcome'; world?: string; snapshot?: 4; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION }
   | ChatMessage | ChatError
   | { t: 'focusState'; focus: number }
   | { t: 'technique'; id: number; skill: SkillId; target?: number; center: Point; at: number;
@@ -483,9 +512,11 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       if (m.mapVersion === undefined) return { t: 'join', token: m.token };
       if (typeof m.mapVersion !== 'number' || !Number.isSafeInteger(m.mapVersion) || m.mapVersion < 1) return null;
       if (m.chatVersion !== undefined && !(typeof m.chatVersion === 'number' && Number.isSafeInteger(m.chatVersion) && m.chatVersion > 0)) return null;
+      if (m.snapshot !== undefined && (m.snapshot !== 4 || !m.world)) return null;
       if (m.world !== undefined && (typeof m.world !== 'string' || !/^[a-z0-9.-]{1,224}$/.test(m.world))) return null;
       return { t: 'join', token: m.token, mapVersion: m.mapVersion,
         ...(typeof m.world === 'string' && { world: m.world }),
+        ...(m.snapshot === 4 && { snapshot: 4 as const }),
         ...(m.protocolVersion !== undefined ? { protocolVersion: m.protocolVersion as number } : {}),
         ...(m.chatVersion === CHAT_VERSION ? { chatVersion: CHAT_VERSION } : {}) };
     case 'cancelCast':

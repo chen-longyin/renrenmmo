@@ -18,10 +18,11 @@ export interface WorldSelection {
   readonly manifest: WorldManifest;
   /** 旧河谷不增加消息字段，也不改变 API 路由。 */
   readonly binding?: string;
+  readonly snapshot?: 4;
 }
 
 const identifier = /^[a-z][a-z0-9-]{0,31}$/;
-const capabilities = new Set(['valley']);
+const capabilities = new Set(['valley', 'wide']);
 const fields = ['id', 'instance', 'label', 'version', 'sdk', 'seed', 'revision', 'digest', 'required', 'optional'];
 
 function validId(value: unknown): value is string {
@@ -73,8 +74,10 @@ export function registerWorlds<T>(json: string, open: (world: WorldSelection) =>
   for (const raw of entries) {
     const m = validate(raw);
     if (catalog.has(m.id)) throw new Error('重复的世界 ID');
-    const binding = ['v1', m.id, m.instance, m.version, m.seed, m.revision, m.digest, MAP_LAYOUT_VERSION].join('.');
-    catalog.set(m.id, Object.freeze({ manifest: m, binding }));
+    const snapshot = m.required.includes('wide') ? 4 as const : undefined;
+    const binding = [ 'v1', m.id, m.instance, m.version, m.seed, m.revision, m.digest, MAP_LAYOUT_VERSION,
+      ...(snapshot ? ['i32'] : []) ].join('.');
+    catalog.set(m.id, Object.freeze({ manifest: m, binding, snapshot }));
   }
   return Object.freeze({
     entries: Object.freeze([...catalog.values()]),

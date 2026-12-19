@@ -114,6 +114,7 @@ export interface Landmark extends Point {
 }
 
 export interface GameMap {
+  readonly snapshot?: 4;
   readonly sites?: WorldSites;
   readonly seed: number;
   readonly size: number;

@@ -104,14 +104,14 @@ function toSave(state: PlayerState): CharacterState {
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const { binding, manifest } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD, config.mapSeed);
+  const { binding, manifest, snapshot } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD, config.mapSeed);
   const directoryUrl = process.env.MMO_DIRECTORY_URL;
   if (!!binding !== !!directoryUrl) throw new Error('Named worlds require a dedicated MMO_DIRECTORY_URL');
   // 配置了客户端目录时，页面也由这个进程提供。目录不对的话在连数据库之前就报错。
   const staticFiles = config.staticDir ? loadStaticFiles(config.staticDir) : undefined;
 
   const pool = createPool(config.databaseUrl);
-  const map = generateMap(manifest.seed);
+  const map = { ...generateMap(manifest.seed), snapshot };
   const identity = directoryUrl ? createPool(directoryUrl) : undefined;
   let leases: WorldLeases | undefined;
   let namespace: string | undefined;
@@ -552,7 +552,7 @@ async function main(): Promise<void> {
   const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on('connection', (ws) => {
-    const client: Client = { ws, conn: createConnection(ws, undefined, wire, true, binding), joining: false, session: null, creation: null, choosing: false, player: null, allowKeyframeAt: 0 };
+    const client: Client = { ws, conn: createConnection(ws, undefined, wire, true, binding, snapshot), joining: false, session: null, creation: null, choosing: false, player: null, allowKeyframeAt: 0 };
     clients.add(client);
     let tokens = MESSAGE_BURST;
     let lastMessageAt = performance.now();
@@ -586,7 +586,7 @@ async function main(): Promise<void> {
           // 每个连接只处理一次 join，不管成功还是失败。
           if (client.joining) return;
           client.joining = true;
-          if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.world !== binding) {
+          if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.world !== binding || msg.snapshot !== snapshot) {
             ws.close(CLOSE_MAP_MISMATCH, '游戏版本不一致，请刷新页面');
             break;
           }
@@ -594,7 +594,7 @@ async function main(): Promise<void> {
             ws.close(CLOSE_MAP_MISMATCH, '游戏版本不一致，请刷新页面');
             break;
           }
-          if (msg.chatVersion === CHAT_VERSION) client.conn = createConnection(ws, CHAT_VERSION, wire, true, binding);
+          if (msg.chatVersion === CHAT_VERSION) client.conn = createConnection(ws, CHAT_VERSION, wire, true, binding, snapshot);
           void enter(client, msg.token);
           break;
         case 'confirmProfession':

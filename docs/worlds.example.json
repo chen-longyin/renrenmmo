@@ -29,7 +29,8 @@
     "revision": "valley-16",
     "digest": "f61404305e663f7fe660817722244ad172284a93f4cb8244bd74fc9336a91382",
     "required": [
-      "valley"
+      "valley",
+      "wide"
     ],
     "optional": []
   }
