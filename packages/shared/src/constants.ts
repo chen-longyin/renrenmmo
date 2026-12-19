@@ -355,3 +355,5 @@ export const CLOSE_PASSWORD_CHANGED = 4004;
 export const CLOSE_PASSWORD_UNCERTAIN = 4005;
 /** 管理员禁用了账号，当前连接需要退出。 */
 export const CLOSE_ACCOUNT_DISABLED = 4006;
+/** 同一账号仍在另一个世界内，或尚未完成退出保存。 */
+export const CLOSE_WORLD_BUSY = 4007;

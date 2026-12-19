@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { API_PATH, MAX_TOKEN_LENGTH } from '@mmo/shared';
+import { API_PATH, MAX_TOKEN_LENGTH, worldApi } from '@mmo/shared';
 import type { ApiError } from '@mmo/shared';
 import type { Auth, AuthResult } from './auth';
 import { errorText } from './errors';
@@ -23,6 +23,7 @@ export interface HttpDeps {
   stats: (histograms: boolean) => unknown;
   /** 构建好的客户端页面。不提供时（比如开发时页面由 Vite 提供）只有接口可用。 */
   staticFiles?: StaticFiles;
+  world?: string;
 }
 
 /** 游戏服务器的 HTTP 接口：/stats 和 /api 下的注册、登录、改密、退出；配置了的话还提供客户端页面。 */
@@ -47,30 +48,36 @@ export function createHttpHandler(deps: HttpDeps): (req: IncomingMessage, res: S
 }
 
 async function handle(deps: HttpDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const api = worldApi(API_PATH, deps.world);
   const path = (req.url ?? '').split('?', 1)[0];
 
   if (req.method === 'GET' && path === '/stats') {
     sendJson(res, 200, deps.stats(new URLSearchParams(req.url?.split('?')[1]).get('hist') === '1'));
     return;
   }
-  if (req.method === 'POST' && path === `${API_PATH}/register`) {
+  if (req.method === 'POST' && path.startsWith(API_PATH + '/') &&
+      (deps.world ? !path.startsWith(api + '/') : path.startsWith(API_PATH + '/worlds/'))) {
+    sendJson(res, 409, { error: 'bad_request', message: '游戏已更新，请刷新页面后进入游戏。' } satisfies ApiError);
+    return;
+  }
+  if (req.method === 'POST' && path === `${api}/register`) {
     const body = await readJsonBody(req);
     sendAuthResult(res, await deps.auth.register(body.username, body.password));
     return;
   }
-  if (req.method === 'POST' && path === `${API_PATH}/login`) {
+  if (req.method === 'POST' && path === `${api}/login`) {
     const body = await readJsonBody(req);
     sendAuthResult(res, await deps.auth.login(body.username, body.password));
     return;
   }
-  if (req.method === 'POST' && path === `${API_PATH}/logout`) {
+  if (req.method === 'POST' && path === `${api}/logout`) {
     const token = bearerToken(req);
     if (token) await deps.auth.logout(token);
     res.writeHead(204);
     res.end();
     return;
   }
-  if (req.method === 'POST' && path === `${API_PATH}/password`) {
+  if (req.method === 'POST' && path === `${api}/password`) {
     const token = bearerToken(req);
     if (!token) {
       sendJson(res, 401, { error: 'invalid_session', message: '请先登录。' } satisfies ApiError);

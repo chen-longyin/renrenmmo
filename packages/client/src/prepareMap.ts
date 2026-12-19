@@ -23,24 +23,44 @@ function copyAtlas(bitmap: ImageBitmap | ImageData): HTMLCanvasElement | null {
   }
 }
 
-export function prepareMap(seed: number): Promise<PreparedMap> {
+export function prepareMap(seed: number, signal?: AbortSignal): Promise<PreparedMap> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
   if (cached?.seed === seed) return cached.promise;
-  const promise = new Promise<PreparedMap>((resolve) => {
+  const promise = new Promise<PreparedMap>((resolve, reject) => {
     let finished = false;
-    const finish = (value: PreparedMap) => { if (!finished) { finished = true; resolve(value); } };
+    let worker: Worker | null = null;
+    const cancel = () => {
+      finished = true;
+      cached = cached?.seed === seed ? null : cached;
+      worker?.terminate();
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
+    const finish = (value: PreparedMap) => {
+      if (finished) return;
+      signal?.removeEventListener('abort', cancel);
+      finished = true;
+      resolve(value);
+    };
     const fallback = () => {
       if (finished) return;
-      const map = generateMap(seed);
-      finish({ map, atlases: { mini: null, world: null }, terrainData: terrainLayers(map) });
+      try {
+        const map = generateMap(seed);
+        finish({ map, atlases: { mini: null, world: null }, terrainData: terrainLayers(map) });
+      } catch (err) {
+        signal?.removeEventListener('abort', cancel);
+        finished = true;
+        reject(err);
+      }
     };
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
       fallback(); return;
     }
-    let worker: Worker | null = null;
     try {
       worker = new Worker(new URL('./mapWorker.ts', import.meta.url), { type: 'module' });
       worker.onmessage = (event: MessageEvent<{ map: GameMap; mini: ImageBitmap; world: ImageData; terrainData: TerrainLayerData }>) => {
         const { map, mini, world, terrainData } = event.data;
+        if (finished) { mini.close(); return; }
         finish({ map, atlases: { mini: copyAtlas(mini), world: copyAtlas(world) }, terrainData });
         worker?.terminate();
       };
@@ -53,5 +73,6 @@ export function prepareMap(seed: number): Promise<PreparedMap> {
     }
   });
   cached = { seed, promise };
+  void promise.catch(() => { if (cached?.promise === promise) cached = null; });
   return promise;
 }

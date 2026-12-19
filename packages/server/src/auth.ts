@@ -45,8 +45,8 @@ function fail(status: number, error: ApiErrorCode, message: string): { ok: false
 }
 
 /** Redis 里只存令牌的哈希：即使 Redis 的数据泄露，也拿不到能直接用的令牌。 */
-function sessionKey(token: string): string {
-  return `${KEY_PREFIX}session:${createHash('sha256').update(token).digest('hex')}`;
+function sessionKey(token: string, prefix: string): string {
+  return `${prefix}session:${createHash('sha256').update(token).digest('hex')}`;
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -68,6 +68,8 @@ export class Auth {
   constructor(
     private readonly db: Pool,
     private readonly redis: Redis,
+    private readonly prefix = KEY_PREFIX,
+    private readonly accountPrefix = KEY_PREFIX,
   ) {}
 
   async register(usernameInput: unknown, password: unknown): Promise<AuthResult> {
@@ -126,7 +128,7 @@ export class Auth {
     if (!isValidUsername(username) || !isValidPassword(password)) return badCredentials;
 
     // 先计数再校验：并发的大量尝试也只有前几次能真正走到密码校验。
-    const attemptsKey = `${KEY_PREFIX}login-attempts:${username.toLowerCase()}`;
+    const attemptsKey = `${this.accountPrefix}login-attempts:${username.toLowerCase()}`;
     const [attempts] = await this.redis
       .multi()
       .incr(attemptsKey)
@@ -177,7 +179,7 @@ export class Auth {
 
   /** 进入世界时区分禁用账号与普通失效会话，给浏览器准确的断开提示。 */
   async resolveSessionForEntry(token: string): Promise<SessionResolution> {
-    const raw = await this.redis.getEx(sessionKey(token), { type: 'EX', value: SESSION_TTL_S });
+    const raw = await this.redis.getEx(sessionKey(token, this.prefix), { type: 'EX', value: SESSION_TTL_S });
     if (raw === null) return { session: null, disabled: false };
     let session: Session;
     try {
@@ -271,7 +273,7 @@ export class Auth {
     const problem = passwordChangeProblem(body);
     if (problem) return fail(400, 'invalid_password', problem);
 
-    const attemptsKey = `${KEY_PREFIX}password-attempts:${session.accountId}`;
+    const attemptsKey = `${this.accountPrefix}password-attempts:${session.accountId}`;
     const [attempts] = await this.redis.multi().incr(attemptsKey).expire(attemptsKey, LOGIN_ATTEMPT_WINDOW_S, 'NX').exec();
     if (Number(attempts) > MAX_PASSWORD_ATTEMPTS) return fail(429, 'too_many_attempts', '修改密码尝试过多，请 15 分钟后再试。');
     const res = await this.db.query<{ password_hash: string; auth_version: number; disabled_at: Date | null }>(
@@ -313,12 +315,12 @@ export class Auth {
   }
 
   async logout(token: string): Promise<void> {
-    await this.redis.del(sessionKey(token));
+    await this.redis.del(sessionKey(token, this.prefix));
   }
 
   private async createSession(session: Session): Promise<string> {
     const token = randomBytes(32).toString('base64url');
-    await this.redis.set(sessionKey(token), JSON.stringify(session), {
+    await this.redis.set(sessionKey(token, this.prefix), JSON.stringify(session), {
       expiration: { type: 'EX', value: SESSION_TTL_S },
     });
     return token;

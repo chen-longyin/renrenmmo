@@ -2,6 +2,7 @@ import './assets/fonts/fonts.css';
 import './style.css';
 import {
   CHAT_VERSION,
+  WorldLifetime,
   CLOSE_AUTH_FAILED,
   CLOSE_PASSWORD_CHANGED,
   CLOSE_PASSWORD_UNCERTAIN,
@@ -9,6 +10,7 @@ import {
   CLOSE_MAP_MISMATCH,
   CLOSE_REPLACED,
   CLOSE_SERVER_FULL,
+  CLOSE_WORLD_BUSY,
   defaultAppearance,
   PASSWORD_CHANGE_UNCERTAIN_MESSAGE,
 } from '@mmo/shared';
@@ -73,6 +75,8 @@ hud.onPanelSound = () => sound.play('click');
 let session: AuthSuccess | null = loadSession();
 let assetsPromise: ReturnType<typeof loadAssets> | null = null;
 let creator: CharacterEditor | null = null;
+const lifetime = new WorldLifetime();
+if (import.meta.env.WORLD_ENTRY) document.title = import.meta.env.WORLD_ENTRY.label + ' · ' + document.title;
 let connection: Net | null = null;
 let game: Game | null = null;
 
@@ -148,12 +152,7 @@ function switchAccount(): void {
 function returnToLogin(text?: string, name = '', tone: 'info' | 'error' = 'error'): void {
   authAttempt.reset();
   forgetSession();
-  const previous = connection;
-  connection = null;
-  previous?.close();
-  hud.chat.reset();
-  game?.stop();
-  game = null;
+  lifetime.leave();
   menu.password.reset();
   auth.resetCredentials(name);
   show('login', text, tone);
@@ -181,13 +180,22 @@ function enterWorld(): void {
   show('resume');
   setBusy(true, '正在连接服务器…', true);
   const net = new Net();
+  const controller = new AbortController();
+  const active = lifetime.enter(() => {
+    controller.abort();
+    connection = null;
+    net.close();
+    hud.chat.reset();
+    game?.stop();
+    game = null;
+  });
   connection = net;
   let startupFailed = false;
   let loading = false;
   const buffered: ServerMsg[] = [];
 
   function failStartup(error: unknown, explanation: string): void {
-    if (connection !== net) return;
+    if (!active()) return;
     console.error(explanation, error);
     startupFailed = true;
     net.close();
@@ -195,10 +203,10 @@ function enterWorld(): void {
   }
 
   net.onMessage = (msg) => {
-    if (connection !== net) return;
+    if (!active()) return;
     if (msg.t === 'createCharacter') {
       void import('./characterEditor').then(({ CharacterEditor }) => {
-        if (connection !== net) return;
+        if (!active()) return;
         creator ??= new CharacterEditor(creationRoot, characters);
         auth.show('creation', { reshaping: !!msg.reshape });
         creator.open(session?.name ?? '冒险者', msg.reshape);
@@ -236,8 +244,8 @@ function enterWorld(): void {
       assetsPromise = null;
       throw err;
     });
-    void Promise.all([assetsPromise, prepareMap(msg.seed)]).then(([assets, prepared]) => {
-      if (connection !== net) return;
+    void Promise.all([assetsPromise, prepareMap(msg.seed, controller.signal)]).then(([assets, prepared]) => {
+      if (!active()) return;
       try {
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,
           msg.selfId, msg.seed, settings.quality, prepared.map, prepared.atlases, prepared.terrainData);
@@ -257,12 +265,9 @@ function enterWorld(): void {
 
   net.onClose = (code) => {
     // 切换账号后旧连接可能才收到关闭事件，不能清掉新账号的会话或画面。
-    if (connection !== net) return;
-    connection = null;
+    if (!active()) return;
     const entered = game !== null;
-    hud.chat.reset();
-    game?.stop();
-    game = null;
+    lifetime.leave();
     if (startupFailed) return;
     if (code === CLOSE_PASSWORD_CHANGED) {
       returnToLogin('密码已修改，请使用新密码重新登录。', name, 'info');
@@ -278,6 +283,8 @@ function enterWorld(): void {
       show('ended', '游戏已更新，请刷新页面后进入游戏。');
     } else if (entered) {
       show('ended', '和服务器的连接断开了。');
+    } else if (code === CLOSE_WORLD_BUSY) {
+      show('resume', '账号已在其他世界，请退出后再试。');
     } else if (code === CLOSE_SERVER_FULL) {
       show('resume', '服务器人数已满，请稍后再试。');
     } else {

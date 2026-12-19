@@ -18,6 +18,8 @@ import {
   CLOSE_SERVER_FULL,
   decodeClientMsg,
   generateMap,
+  selectWorld,
+  CLOSE_WORLD_BUSY,
   isWalkable,
   MAP_LAYOUT_VERSION,
   chestWorldKey, forestWorldKey, mineWorldKey, MINES,
@@ -39,6 +41,7 @@ import type { Vitals, CharacterState, SavedCharacter } from './characters';
 import { ComputePool } from './compute';
 import { Durations } from './metrics';
 import { loadConfig } from './config';
+import { checkStorage, localSession, registerStorage, storeId, storeOwner, validateRecipe, WorldLeases } from './world-extension/worldStorage';
 import { createConnection } from './connection';
 import { createPool, migrate } from './db';
 import { dragonWorldKey } from './dragonChallenge';
@@ -101,18 +104,41 @@ function toSave(state: PlayerState): CharacterState {
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  const { binding, manifest } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD, config.mapSeed);
+  const directoryUrl = process.env.MMO_DIRECTORY_URL;
+  if (!!binding !== !!directoryUrl) throw new Error('Named worlds require a dedicated MMO_DIRECTORY_URL');
   // 配置了客户端目录时，页面也由这个进程提供。目录不对的话在连数据库之前就报错。
   const staticFiles = config.staticDir ? loadStaticFiles(config.staticDir) : undefined;
 
   const pool = createPool(config.databaseUrl);
-  const map = generateMap(config.mapSeed);
-  const migrated = await migrate(pool, map).catch((err: unknown) => {
+  const map = generateMap(manifest.seed);
+  const identity = directoryUrl ? createPool(directoryUrl) : undefined;
+  let leases: WorldLeases | undefined;
+  let namespace: string | undefined;
+  let directoryId: string | undefined;
+  if (identity) {
+    validateRecipe(manifest);
+    await migrate(identity, undefined, { kind: 'directory' });
+    leases = await WorldLeases.open(identity, pool, manifest.id + '/' + manifest.instance, err => {
+      console.error('[world] Lost exclusive storage connection', errorText(err));
+      process.exit(1);
+    });
+    await checkStorage(identity, manifest, pool);
+    directoryId = await storeId(identity);
+  }
+  const scope = directoryId ? { kind: 'world' as const, owner: storeOwner(manifest, directoryId) } : undefined;
+  const migrated = await migrate(pool, map, scope).catch((err: unknown) => {
     throw new Error(`PostgreSQL 初始化失败：${errorText(err)}`, { cause: err });
   });
   if (migrated.length > 0) console.log(`[db] 执行了迁移：${migrated.join(', ')}`);
+  if (identity) {
+    const uid = await storeId(pool);
+    await registerStorage(identity, manifest, uid);
+    namespace = 'mmo:' + uid + ':' + binding + ':';
+  }
   const redis = await connectRedis(config.redisUrl);
 
-  const auth = new Auth(pool, redis);
+  const auth = new Auth(identity ?? pool, redis, namespace, directoryId ? 'mmo:' + directoryId + ':' : undefined);
   const characters = new CharacterStore(pool);
   const findChatCharacter = (name: string) => characters.findChatCharacterId(name);
   /** 在线玩家，按账号索引。同一个账号同一时间只能有一个连接在世界里。 */
@@ -263,6 +289,18 @@ async function main(): Promise<void> {
     if (player.client) player.client.player = null;
     player.client = null;
     scheduleSave(LEAVE_FLUSH_DELAY_MS);
+    if (leases && !shuttingDown) releaseAfterSave(player.accountId);
+  }
+
+  // 离场和重连共用账号队列。刷盘失败时锁仍保留，避免另一个世界提前接手。
+  function releaseAfterSave(accountId: number): void {
+    void entries.run(accountId, () => {}, async () => {
+      await characters.flush();
+      await leases?.release(accountId);
+    }).catch(err => {
+      console.error('[world] Could not release account', errorText(err));
+      if (!shuttingDown) setTimeout(() => releaseAfterSave(accountId), 1000).unref();
+    });
   }
 
   let nextBucket = 0;
@@ -374,9 +412,24 @@ async function main(): Promise<void> {
 
   // 普通登录、建角和重塑确认都从这里入场，避免其他连接在两次读取之间进场再退出。
   function enterAccount(client: Client, session: Session, creation?: { profile: CharacterProfile; choice?: CharacterClass }) {
-    const { accountId, characterId } = session;
+    const { accountId } = session;
     return entries.run(accountId, existing => resume(client, session, existing), async () => {
       if (!canEnter(client, session)) return;
+      if (!leases) return readCharacter(session);
+      if (!await leases.acquire(accountId)) {
+        client.ws.close(CLOSE_WORLD_BUSY, 'account playing another world');
+        return;
+      }
+      try {
+        if (canEnter(client, session)) await readCharacter(await localSession(pool, session));
+      } finally {
+        if (!online.has(accountId) && !shuttingDown) releaseAfterSave(accountId);
+      }
+    });
+
+    async function readCharacter(session: Session): Promise<void> {
+      if (!canEnter(client, session)) return;
+      const { characterId } = session;
       if (creation) {
         const { profile, choice } = creation;
         if (client.reshape && choice) {
@@ -416,7 +469,7 @@ async function main(): Promise<void> {
       client.creation = null;
       client.reshape = undefined;
       attach(client, session, saved, saved.profile);
-    });
+    }
   }
 
   function attach(client: Client, session: Session, saved: SavedCharacter, profile: CharacterProfile): void {
@@ -494,12 +547,12 @@ async function main(): Promise<void> {
 
   // ---- HTTP 与 WebSocket ----
 
-  const httpServer = createServer(createHttpHandler({ auth, stats: statsSnapshot, staticFiles }));
+  const httpServer = createServer(createHttpHandler({ auth, stats: statsSnapshot, staticFiles, world: binding }));
   const wss = new WebSocketServer({ server: httpServer, path: WS_PATH, maxPayload: MAX_PAYLOAD_BYTES });
   const alive = new WeakMap<WebSocket, boolean>();
 
   wss.on('connection', (ws) => {
-    const client: Client = { ws, conn: createConnection(ws, undefined, wire, true), joining: false, session: null, creation: null, choosing: false, player: null, allowKeyframeAt: 0 };
+    const client: Client = { ws, conn: createConnection(ws, undefined, wire, true, binding), joining: false, session: null, creation: null, choosing: false, player: null, allowKeyframeAt: 0 };
     clients.add(client);
     let tokens = MESSAGE_BURST;
     let lastMessageAt = performance.now();
@@ -533,7 +586,7 @@ async function main(): Promise<void> {
           // 每个连接只处理一次 join，不管成功还是失败。
           if (client.joining) return;
           client.joining = true;
-          if (msg.mapVersion !== MAP_LAYOUT_VERSION) {
+          if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.world !== binding) {
             ws.close(CLOSE_MAP_MISMATCH, '游戏版本不一致，请刷新页面');
             break;
           }
@@ -541,7 +594,7 @@ async function main(): Promise<void> {
             ws.close(CLOSE_MAP_MISMATCH, '游戏版本不一致，请刷新页面');
             break;
           }
-          if (msg.chatVersion === CHAT_VERSION) client.conn = createConnection(ws, CHAT_VERSION, wire, true);
+          if (msg.chatVersion === CHAT_VERSION) client.conn = createConnection(ws, CHAT_VERSION, wire, true, binding);
           void enter(client, msg.token);
           break;
         case 'confirmProfession':
@@ -810,7 +863,8 @@ async function main(): Promise<void> {
       console.error(`[db] 关服写入失败，${characters.pendingCount} 项存档待确认：${errorText(err)}`);
     }
     clearTimeout(timeout);
-    await Promise.allSettled([pool.end(), redis.close()]);
+    leases?.close();
+    await Promise.allSettled([pool.end(), identity?.end(), redis.close()]);
     process.exit(0);
   }
 
@@ -836,7 +890,7 @@ async function main(): Promise<void> {
     const host = config.host?.includes(':') ? `[${config.host}]` : (config.host ?? 'localhost');
     console.log(
       `[server] listening on http://${host}:${config.port} (WebSocket path ${WS_PATH}), ` +
-        `map seed ${config.mapSeed}, ${monsters} monsters${boss ? ' + world boss' : ''}` +
+        `map seed ${manifest.seed}, ${monsters} monsters${boss ? ' + world boss' : ''}` +
         (staticFiles ? `, serving client from ${config.staticDir}` : ''),
     );
     loop();

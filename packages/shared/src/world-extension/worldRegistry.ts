@@ -58,18 +58,32 @@ export function selectWorld(json?: string, id?: string, defaultSeed = 20261127):
       required: ['valley'], optional: [] } };
   }
   if (!json || json.length > 65536 || !id) throw new Error('必须同时配置世界目录与目标世界');
+  return registerWorlds(json, entry => entry).open(id);
+}
+
+/**
+ * 前端、服务端可以给同一份目录注册各自的本地工厂。
+ * 只返回已校验的数据与显式选择的资源，不从清单加载代码。
+ */
+export function registerWorlds<T>(json: string, open: (world: WorldSelection) => T) {
+  if (!json || json.length > 65536) throw new Error('世界目录为空或过大');
   const entries: unknown = JSON.parse(json);
   if (!Array.isArray(entries) || !entries.length || entries.length > 64) throw new Error('世界目录为空或过大');
-  const catalog = new Map<string, WorldManifest>();
+  const catalog = new Map<string, WorldSelection>();
   for (const raw of entries) {
-    const item = validate(raw);
-    if (catalog.has(item.id)) throw new Error('重复的世界 ID');
-    catalog.set(item.id, item);
+    const m = validate(raw);
+    if (catalog.has(m.id)) throw new Error('重复的世界 ID');
+    const binding = ['v1', m.id, m.instance, m.version, m.seed, m.revision, m.digest, MAP_LAYOUT_VERSION].join('.');
+    catalog.set(m.id, Object.freeze({ manifest: m, binding }));
   }
-  const m = catalog.get(id);
-  if (!m) throw new Error('目标世界未注册');
-  const binding = ['v1', m.id, m.instance, m.version, m.seed, m.revision, m.digest, MAP_LAYOUT_VERSION].join('.');
-  return Object.freeze({ manifest: m, binding });
+  return Object.freeze({
+    entries: Object.freeze([...catalog.values()]),
+    open(id: string) {
+      const entry = catalog.get(id);
+      if (!entry) throw new Error('目标世界未注册');
+      return open(entry);
+    },
+  });
 }
 
 export function worldApi(api: string, binding?: string): string {

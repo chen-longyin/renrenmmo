@@ -46,7 +46,8 @@ export class Net {
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
-      this.send({ t: 'join', token, mapVersion: MAP_LAYOUT_VERSION, chatVersion: CHAT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION });
+      const world = import.meta.env.WORLD_ENTRY?.binding;
+      this.send({ t: 'join', token, ...(world && { world }), mapVersion: MAP_LAYOUT_VERSION, chatVersion: CHAT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION });
       this.ping();
     };
     ws.onmessage = (ev) => {
@@ -68,7 +69,9 @@ export class Net {
       for (const msg of decodeServerPacket(ev.data)) {
         if (msg.t === 'pong') { this.onPong(msg.c, msg.s); continue; }
         if (msg.t === 'welcome') {
-          if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION ||
+          const entry = import.meta.env.WORLD_ENTRY;
+          if (msg.world !== entry?.binding || (entry && msg.seed !== entry.seed) ||
+              msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION ||
               !Number.isFinite(msg.serverTime) || !Number.isFinite(msg.dayPhaseMs) ||
               msg.dayPhaseMs < 0 || msg.dayPhaseMs >= VALLEY_DAY_MS) {
             ws.close(CLOSE_MAP_MISMATCH, '游戏版本不一致，请刷新');

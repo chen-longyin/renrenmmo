@@ -12,7 +12,7 @@
 import { parseArgs } from 'node:util';
 import { WebSocket } from 'ws';
 import {
-  SKILLS, canEquipClass, API_PATH, bagTotals, CHAT_VERSION, CHAT_WINDOW_MS, GAME_PROTOCOL_VERSION, attackProfile, isPistol, villageAt, villagePositions,
+  SKILLS, canEquipClass, API_PATH, selectWorld, worldApi, bagTotals, CHAT_VERSION, CHAT_WINDOW_MS, GAME_PROTOCOL_VERSION, attackProfile, isPistol, villageAt, villagePositions,
   CLIENT_MOVE_DISTANCE,
   CLIENT_SHOP_RANGE,
   CLOSE_MAP_MISMATCH,
@@ -74,6 +74,8 @@ if (!Number.isInteger(COUNT) || COUNT < 1 || COUNT > 1000 || !Number.isSafeInteg
     !['mixed', 'village', 'battle'].includes(SCENARIO)) throw new Error('人数范围 1–1000，场景可选 mixed、village、battle。');
 const DURATION_S = Math.max(0, Number(values.duration) || 0);
 const URL_WS = values.url;
+const { binding, manifest } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD);
+const api = worldApi(API_PATH, binding);
 const PASSWORD = values.password;
 if (PASSWORD === 'local-bots-only' && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_WS).hostname)) {
   throw new Error('默认测试密码只用于本机。');
@@ -124,7 +126,7 @@ function httpUrl(path: string): URL {
 }
 
 async function postAuth(action: 'register' | 'login', body: AuthRequest): Promise<{ status: number; data: Partial<AuthSuccess & ApiError> }> {
-  const res = await fetch(httpUrl(`${API_PATH}/${action}`), {
+  const res = await fetch(httpUrl(`${api}/${action}`), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -274,7 +276,7 @@ class Bot {
     this.random = mulberry32(Number(values.seed) ^ Math.imul(index, 2654435761));
     this.faction = SCENARIO === 'village' || index % 2 ? 'stonewatch' : 'tidebound';
     this.ws = new WebSocket(URL_WS);
-    this.ws.on('open', () => this.send({ t: 'join', token, mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION,
+    this.ws.on('open', () => this.send({ t: 'join', token, ...(binding && { world: binding }), mapVersion: MAP_LAYOUT_VERSION, protocolVersion: GAME_PROTOCOL_VERSION,
       ...(values.chat ? { chatVersion: CHAT_VERSION } : {}) }));
     this.ws.on('message', (data, binary) => {
       if (binary) {
@@ -320,7 +322,8 @@ class Bot {
         this.send({ t: 'chooseCharacter', classId: botClass(this.index), faction: this.faction, appearance: defaultAppearance(this.index % 3 ? 'male' : 'female') });
         break;
       case 'welcome':
-        if (msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION) {
+        if (msg.world !== binding || (binding && msg.seed !== manifest.seed) ||
+            msg.mapVersion !== MAP_LAYOUT_VERSION || msg.protocolVersion !== GAME_PROTOCOL_VERSION) {
           this.ws.close(CLOSE_MAP_MISMATCH, '地图版本不一致');
           return;
         }
@@ -887,7 +890,7 @@ async function finish(failed = false): Promise<void> {
   }
   for (const bot of bots) bot.close();
   for (let i = 0; i < tokens.length; i += 12) await Promise.allSettled(tokens.slice(i, i + 12).map(token =>
-    fetch(httpUrl(`${API_PATH}/logout`), { method: 'POST', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) })));
+    fetch(httpUrl(`${api}/logout`), { method: 'POST', headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) })));
   process.exitCode = failed || result.online !== COUNT || result.unknown || result.brokenFrames ? 1 : 0;
   process.disconnect?.();
 }

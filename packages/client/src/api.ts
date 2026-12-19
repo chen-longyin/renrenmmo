@@ -1,10 +1,12 @@
-import { API_PATH } from '@mmo/shared';
+import { API_PATH, worldApi } from '@mmo/shared';
 import type { ApiError, ApiErrorCode, AuthRequest, AuthSuccess, ChangePasswordRequest } from '@mmo/shared';
 
 export type AuthOutcome = ({ ok: true } & AuthSuccess) | { ok: false; message: string; error?: ApiErrorCode };
 export type PasswordOutcome = { ok: true } | { ok: false; message: string; error?: ApiErrorCode };
 
-const SESSION_KEY = 'mmo25d.session';
+const binding = import.meta.env.WORLD_ENTRY?.binding;
+const SESSION_KEY = binding ? 'mmo25d.session.' + binding : 'mmo25d.session';
+const api = worldApi(API_PATH, binding);
 export const AUTH_TIMEOUT_MS = 20_000;
 
 // 接口和页面同源：开发时由 Vite 代理到游戏服务器，上线时由反向代理转发。
@@ -19,14 +21,14 @@ export function login(username: string, password: string): Promise<AuthOutcome> 
 
 /** 让服务端的会话失效。失败也没关系，本地的令牌已经清掉了。 */
 export function logout(token: string): void {
-  fetch(`${API_PATH}/logout`, { method: 'POST', keepalive: true, headers: { authorization: `Bearer ${token}` } }).catch(() => {});
+  fetch(`${api}/logout`, { method: 'POST', keepalive: true, headers: { authorization: `Bearer ${token}` } }).catch(() => {});
 }
 
 export async function changePassword(token: string, body: ChangePasswordRequest): Promise<PasswordOutcome> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
-    const res = await fetch(`${API_PATH}/password`, {
+    const res = await fetch(`${api}/password`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
@@ -46,7 +48,7 @@ async function postAuth(action: 'register' | 'login', body: AuthRequest): Promis
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_PATH}/${action}`, {
+    const res = await fetch(`${api}/${action}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

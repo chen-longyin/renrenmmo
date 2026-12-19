@@ -1,12 +1,14 @@
+import { worldBuild } from './config/world-extension/worldBuild.ts';
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
 import { readCombatPack } from './combatPack.ts';
 import { renderLoginRelease } from './loginRelease.ts';
 
 const combat = readCombatPack();
+const world = worldBuild(process.env);
 
 export default defineConfig({
-  define: { 'import.meta.env.HAS_COMBAT_PACK': JSON.stringify(combat.size > 0) },
+  define: { ...world.define, 'import.meta.env.HAS_COMBAT_PACK': JSON.stringify(combat.size > 0) },
   plugins: [{
     name: 'renrenmmo-login-release',
     transformIndexHtml(html) {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { selectWorld, worldApi, WorldLifetime } from '../src/world-extension/worldRegistry';
+import { registerWorlds, selectWorld, worldApi, WorldLifetime } from '../src/world-extension/worldRegistry';
 
 const a = { id: 'a', instance: 'one', label: 'A', seed: 77, version: '1.0.0',
   sdk: { major: 1, minMinor: 0 }, required: ['valley'], optional: ['later'],
@@ -47,4 +47,19 @@ it('退出后旧加载失效，失败重试和重复退出只清理一次', asyn
   life.leave();
   expect(second()).toBe(false);
   expect(closed).toEqual([1, 2]);
+});
+
+it('目录发现不加载资源，只有被选中的工厂运行，启动失败可重试', async () => {
+  const seen: string[] = [];
+  const registry = registerWorlds(JSON.stringify([a, b]), async entry => {
+    seen.push(entry.manifest.id);
+    if (seen.length === 1) throw new Error('load failed');
+    return entry.binding;
+  });
+  expect(registry.entries.map(x => x.manifest.id)).toEqual(['a', 'b']);
+  expect(() => registry.open('other')).toThrow();
+  expect(seen).toEqual([]);
+  await expect(registry.open('b')).rejects.toThrow('load failed');
+  await expect(registry.open('b')).resolves.toEqual(registry.entries[1].binding);
+  expect(seen).toEqual(['b', 'b']);
 });

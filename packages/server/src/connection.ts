@@ -37,6 +37,7 @@ export function createConnection(
   chatVersion?: typeof CHAT_VERSION,
   stats?: WireStats,
   batchControls = false,
+  world?: string,
 ): Connection {
   const pending: string[] = [];
   let queued = 0;
@@ -76,6 +77,7 @@ export function createConnection(
     },
     send(msg) {
       if (!canSend()) return;
+      if (world && msg.t === 'welcome') msg = { ...msg, world };
       // 积压时只丢快照和瞬时战斗表现。聊天回执、实体进出视野和装备等消息需要可靠投递。
       if ((msg.t === 'snap' || msg.t === 'threatState' || msg.t === 'hit' || msg.t === 'heal' || msg.t === 'attackMiss') &&
         ws.bufferedAmount + queued > SNAPSHOT_DROP_BYTES) return;

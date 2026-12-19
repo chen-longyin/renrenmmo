@@ -263,7 +263,7 @@ export type ClientMsg =
   | { t: 'runeSocket'; target: RuneTarget; rune: Affix }
   | { t: 'runeUnsocket'; target: RuneTarget; rune: Affix }
   /** token 是登录接口返回的会话令牌，服务端用它确定是哪个角色。 */
-  | { t: 'join'; token: string; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number }
+  | { t: 'join'; token: string; world?: string; mapVersion: number; chatVersion?: typeof CHAT_VERSION; protocolVersion?: number }
   | { t: 'syncReady' }
   | ChatSend
   | { t: 'partySync' }
@@ -358,7 +358,7 @@ export type ServerMsg =
   | { t: 'enhanceResult'; index: number; item: ItemId; from: number; to: number; success: boolean;
       downgraded: boolean; gold: number; ingots?: number; requestId: number }
   | { t: 'enhanceError'; reason: EnhanceProblem; requestId: number }
-  | { t: 'welcome'; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION }
+  | { t: 'welcome'; world?: string; selfId: number; seed: number; mapVersion: number; protocolVersion?: number; serverTime: number; dayPhaseMs: number; chatVersion?: typeof CHAT_VERSION }
   | ChatMessage | ChatError
   | { t: 'focusState'; focus: number }
   | { t: 'technique'; id: number; skill: SkillId; target?: number; center: Point; at: number;
@@ -483,7 +483,9 @@ export function decodeClientMsg(raw: string): DecodedClientMsg | null {
       if (m.mapVersion === undefined) return { t: 'join', token: m.token };
       if (typeof m.mapVersion !== 'number' || !Number.isSafeInteger(m.mapVersion) || m.mapVersion < 1) return null;
       if (m.chatVersion !== undefined && !(typeof m.chatVersion === 'number' && Number.isSafeInteger(m.chatVersion) && m.chatVersion > 0)) return null;
+      if (m.world !== undefined && (typeof m.world !== 'string' || !/^[a-z0-9.-]{1,224}$/.test(m.world))) return null;
       return { t: 'join', token: m.token, mapVersion: m.mapVersion,
+        ...(typeof m.world === 'string' && { world: m.world }),
         ...(m.protocolVersion !== undefined ? { protocolVersion: m.protocolVersion as number } : {}),
         ...(m.chatVersion === CHAT_VERSION ? { chatVersion: CHAT_VERSION } : {}) };
     case 'cancelCast':
