@@ -765,9 +765,8 @@ export class World {
       pathJobSeq: null,
       queued: false,
       lastPathAt: -Infinity,
-      // 刚上线也要等一段时间才开始回血，不能靠重新登录跳过等待。
+      // 重新登录不能跳过绷带、休息等操作的脱战等待。
       lastCombatAt: now,
-      nextRegenAt: 0,
       assets: profile?.assets ? { ...profile.assets, bank: copyBag(profile.assets.bank) } : newVillageAssets(),
       publishedHonor: honorTitle(profile?.assets?.earned ?? 0),
       publishedMerit: { balance: profile?.assets?.merit ?? 0, earned: profile?.assets?.earned ?? 0 },
@@ -2879,11 +2878,6 @@ export class World {
       if (p.targetId !== 0 && (!p.manualAttack || p.manualAttackUntil > now)) this.playerAttack(p, now);
       else if (p.targetId === 0 && p.manualAttackUntil > now) this.playerMissAttack(p, now);
       if (this.tickCount % 10 === p.id % 10) this.checkPatrols(p, now);
-      if (p.hp < p.maxHp && now - p.lastCombatAt >= REGEN_DELAY_MS && now >= p.nextRegenAt) {
-        p.hp++;
-        const interval = 1000 / p.stats.regen;
-        p.nextRegenAt = Math.max(now - DT * 1000, p.nextRegenAt || now) + interval;
-      }
     }
 
     // 本帧的所有攻击结算后再检查到期，避免恰好第六秒命中时先松手再握紧。

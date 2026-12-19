@@ -150,10 +150,12 @@ describe('物品属性提示数据', () => {
     });
   });
 
-  it('更换不同材质护甲时分别标出减伤提升和回复下降', () => {
+  it('护甲回复只标为营火休息加成，并保留小数', () => {
     const model = buildItemTooltip({ item: 'plate_chest_1' }, { chest: 'cloth_chest_1' });
     expect(model.comparisons.find(row => row.label === '减伤')?.tone).toBe('good');
-    expect(model.comparisons.find(row => row.label === '脱战回复')?.tone).toBe('bad');
+    expect(model.comparisons.find(row => row.label === '营火休息加成')?.tone).toBe('bad');
+    expect(buildItemTooltip({ item: 'mail_chest_1' }).stats)
+      .toContainEqual({ label: '营火休息加成', value: '+0.25/秒' });
   });
 
   it('区分当前穿戴、背包里的同款和无战斗属性变化', () => {

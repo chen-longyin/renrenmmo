@@ -2050,6 +2050,7 @@ button.bag-cell { cursor: pointer; }
 }
 @media (orientation: landscape) and (min-width: 768px) and (max-height: 520px) {
   /* 人物信息占两行。未试穿时把属性名和数值并排，给套装摘要留出一行。 */
+  .armory-character .gear-stats:not(:has(.stat-up, .stat-down)) { white-space: nowrap; }
   .armory-character .gear-stats:not(:has(.stat-up, .stat-down)) .stat-caption { grid-column: auto; }
   .armory-character .gear-stats { padding-block: 1px; }
   .armory-character .gear-sets { padding-block: 0; line-height: 15px; }

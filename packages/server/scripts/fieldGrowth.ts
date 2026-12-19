@@ -121,7 +121,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
   // 两档散件的怪物等级段互斥，升到 25 级后不会再掉五阶，满级即停止。
   const pieces = (level: number) => Object.values(ARMOR_SERIES[seriesForLevel(level, classId)!].items)
     .filter(item => owned.has(item)).length;
-  return { milestones: run.milestones, reached: run.milestones[MAX_LEVEL] !== undefined,
+  return { milestones: run.milestones, earnedMerit: run.merit, reached: run.milestones[MAX_LEVEL] !== undefined,
     fifth: pieces(20), sixth: pieces(25), partial, highKills, spentMerit, supplies, balance: run.gold - spentGold };
 }
 

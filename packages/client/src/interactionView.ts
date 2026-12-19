@@ -1009,7 +1009,7 @@ export class InteractionView {
             : MINES[o.mine].steel && this.pickaxe !== 'steel' ? ERRORS.pickaxe
             : mineHint(MINES[o.mine])
           : o.kind === 'campfire'
-            ? '脱战 6 秒后可休息，每秒额外回复 2% 生命；此处不是安全区'
+            ? '脱战 6 秒后可休息，每秒回复 2% 生命及装备加成；此处不是安全区'
             : chest?.phase === 'cooldown'
               ? `宝箱将在 ${Math.max(0, Math.ceil((chest.until - now) / 1000))} 秒后刷新`
               : chest?.phase === 'opening' || chest?.phase === 'settling'
@@ -1041,7 +1041,7 @@ export class InteractionView {
       this.split.disabled=busy || !wood_log;
       this.ignite.hidden=active;
       this.ignite.disabled=busy || !firewood || node?.phase!=='ready';
-      text = active ? '剩余 '+mineTime(node.until-now)+' · 双方可休息，每秒额外回复 2% 生命。'
+      text = active ? '剩余 '+mineTime(node.until-now)+' · 双方可休息，每秒回复 2% 生命及装备加成。'
         : '原木 ×1 可劈成木柴 ×2，点火持续 10 分钟。';
       text += ' 持有原木 '+wood_log+'，木柴 '+firewood+'。';
     } else {

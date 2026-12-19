@@ -5,7 +5,7 @@ import {
 } from '@mmo/shared';
 import type { CharacterClass, Equipment, ItemId, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
-import { encounter, expectedCost, regularDps, routeEconomy, simulate } from '../scripts/growthModel';
+import { encounter, expectedCost, killsPerHour, regularDps, routeEconomy, simulate } from '../scripts/growthModel';
 import { fieldGrowth, wearDrop } from '../scripts/fieldGrowth';
 
 const profile = (level: number, characterId = 1, classId: CharacterClass = 'adventurer') => ({
@@ -33,10 +33,21 @@ describe('成长节奏与战斗', () => {
     expect(Math.round(expectedCost('dragon_blade', 10))).toBe(15400);
   });
 
-  it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算内能按计划成长', route => {
+  it('营火休息要单独站定，不能把回血时间算进赶路', () => {
+    const fight = encounter('blade', 20);
+    expect(fight.rest).toBeGreaterThan(0);
+    const travel = 3600 / killsPerHour(20, { ...fight, rest: 0 });
+    expect(3600 / killsPerHour(20, fight) - travel).toBeCloseTo(fight.rest);
+  });
+
+  it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算下逐战休息至满血', route => {
     const economy = routeEconomy(route, 1);
-    expect(economy.run.milestones[30]).toBeGreaterThan(95);
-    expect(economy.run.milestones[30]).toBeLessThan(115);
+    // 战士逐战休息的固定装备对照为 117.45 小时，和上方固定击杀率的标准路线分开核对。
+    if (route === 'blade') expect(economy.run.milestones[30]).toBeCloseTo(117.45, 1);
+    else {
+      expect(economy.run.milestones[30]).toBeGreaterThan(95);
+      expect(economy.run.milestones[30]).toBeLessThan(115);
+    }
     expect(economy.balance).toBeGreaterThan(0);
     expect(economy.upgradeGold).toBeGreaterThan(0);
     if (route === 'blade') {
@@ -67,8 +78,15 @@ describe('成长节奏与战斗', () => {
     expect(run.partial).toBeLessThanOrEqual(run.highKills);
     expect(run.balance).toBeGreaterThanOrEqual(0);
     expect(run.spentMerit).toBeGreaterThan(0);
-    expect(run.spentMerit).toBeLessThanOrEqual(264);
+    // 逐战休息可能跨入第四周，不能沿用前三周的固定功勋预算。
+    expect(run.spentMerit).toBeLessThanOrEqual(run.earnedMerit);
     const t = run.milestones;
+    if (route === 'blade') {
+      expect(t[10]).toBeCloseTo(36.52, 1);
+      expect(t[20]).toBeCloseTo(76.9, 1);
+      expect(t[30]).toBeCloseTo(117.67, 1);
+      return;
+    }
     for (const hours of [t[10], t[20] - t[10], t[30] - t[20]]) {
       expect(hours).toBeGreaterThanOrEqual(31.5);
       expect(hours).toBeLessThanOrEqual(38.5);

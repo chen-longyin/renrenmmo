@@ -3,7 +3,7 @@ import {
   SHIELD_TIERS, CLASS_NAMES, ARMOR_SERIES, GOLD_DROP_MAX, GOLD_DROP_MIN, ITEMS, MAGE, MAX_LEVEL,
   MONSTERS, PARTY_XP_BONUS, PARTY_XP_BONUS_MAX, REGEN_DELAY_MS, REGULAR_MONSTER_KINDS,
   SKILLS, STORY_CHAPTERS, TICK_MS, WEEKLY_CLEAR_MERIT, WEEKLY_SLOTS, WEEKLY_UNLOCK_LEVEL,
-  WEEKLY_UNLOCK_STORY, XP_SCALE, combatStats, contractXp, defaultAppearance, dragonStats,
+  WEEKLY_UNLOCK_STORY, XP_SCALE, campHealPerSecond, combatStats, contractXp, defaultAppearance, dragonStats,
   emptyMap, enhanceChance, enhanceCost, enhanceFailDownChance, maxMana, monsterXpMilli,
   levelDamage, playerMaxHp, seriesForLevel, totalXpForLevel, weeklyReward, weeklyTier, xpForNextLevel,
 } from '@mmo/shared';
@@ -93,16 +93,18 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
   const p = world.getPlayer(id)!;
   const potions = 3 - (p.items.potion ?? 0);
   const sigils = sigilBudget - (p.items.battle_sigil ?? 0);
-  const hpLost = playerMaxHp(level, classId, trial?.attributes) - p.hp;
+  const maxHp = playerMaxHp(level, classId, trial?.attributes);
+  const hpLost = maxHp - p.hp;
   const manaSpent = maxMana(classId, level, trial?.attributes) - p.mana;
-  const recovery = REGEN_DELAY_MS / 1000 + Math.max(hpLost / stats.regen, manaSpent / (MAGE.idleRegen + stats.mage.manaRegen));
-  return { won: world.getMonster(target)!.dead, seconds: ms / 1000, recovery, hpLost, manaSpent, sigils, potions,
+  const rest = Math.ceil(hpLost / campHealPerSecond(maxHp, stats.campHealBonus));
+  const manaRecovery = REGEN_DELAY_MS / 1000 + manaSpent / (MAGE.idleRegen + stats.mage.manaRegen);
+  return { won: world.getMonster(target)!.dead, seconds: ms / 1000, rest, manaRecovery, hpLost, manaSpent, sigils, potions,
     armor: stats.armor, damage: stats.damage, spells: world.stats.spellsCompleted, reloads: world.stats.reloadsCompleted };
 }
 
-/** 寻怪、往返、拾取、交付按三个阶段估算，脱战回复和赶路重叠。 */
+/** 假设往返途经营火，站定休息单独计时；回蓝仍可与赶路、休息重叠。 */
 export function killsPerHour(level: number, fight: ReturnType<typeof fightWithGear>): number {
-  return 3600 / (fight.seconds + Math.max([68, 55, 82][stage(level)], fight.recovery));
+  return 3600 / (fight.seconds + Math.max([68, 55, 82][stage(level)] + fight.rest, fight.manaRecovery));
 }
 
 export function routeEconomy(route: Route, sigilBudget = 20) {

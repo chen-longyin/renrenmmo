@@ -764,12 +764,12 @@ export class BagPanel {
       ['攻击', levelDamage(after.damage, this.level), levelDamage(before.damage, this.level), '', 1],
       ['间隔', after.interval / 1000, before.interval / 1000, '秒', -1],
       ['减伤', (100 * after.armor) / (100 + after.armor), (100 * before.armor) / (100 + before.armor), '%', 1],
-      ['脱战回复', after.regen, before.regen, '/秒', 1],
+      ['休息加成', after.campHealBonus, before.campHealBonus, '/秒', 1],
     ] as const;
     this.stats.replaceChildren(
       ...cells.map(([label, value, old, unit, direction]) => {
         const cell = block('gear-stat');
-        const digits = unit === '秒' ? 2 : 1;
+        const digits = unit === '秒' || unit === '/秒' ? 2 : 1;
         cell.append(uiText('stat-caption', label), uiText('stat-number', `${+value.toFixed(digits)}${unit}`));
         const delta = +(value - old).toFixed(digits);
         if (delta)

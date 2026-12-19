@@ -1,7 +1,7 @@
 import {
   forestWorldKey, HEARTH_BURN_MS, TIMBER_REGROW_MS, prepareForestry,
   CORE_VEIN_ID, MINING_MS, WORK_STANCE_RANGE, MINES, miningReward, mineWorldKey,
-  CAMP_HEAL_FRACTION,
+  campHealPerSecond,
   CHESTS,
   CHEST_OPEN_MS,
   CHEST_EXCLUSIVE_MS,
@@ -49,6 +49,7 @@ interface Action {
   object: WorldObject;
   state: InteractionState;
   nextHeal: number;
+  healRemainder?: number;
 }
 /** 场景物的同步状态机。所有落库工作都经宿主的事务队列完成。 */
 export class WorldInteractions {
@@ -428,7 +429,10 @@ export class WorldInteractions {
           continue;
         }
         if (now >= action.nextHeal) {
-          p.hp = Math.min(p.maxHp, p.hp + Math.max(1, Math.floor(p.maxHp * CAMP_HEAL_FRACTION)));
+          // 生命快照只发整数。零头按百分之一点累计，仅在本次休息期间有效。
+          const heal = Math.round(campHealPerSecond(p.maxHp, p.stats.campHealBonus) * 100) + (action.healRemainder ?? 0);
+          p.hp = Math.min(p.maxHp, p.hp + Math.floor(heal / 100));
+          action.healRemainder = heal % 100;
           action.nextHeal = now + 1000;
         }
         if (p.hp >= p.maxHp) this.cancel(p);

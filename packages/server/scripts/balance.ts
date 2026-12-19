@@ -31,7 +31,7 @@ console.table([
 console.log('标准路线实际计入经验', Object.fromEntries(Object.entries(base.xp).map(([k, v]) => [k, v / XP_SCALE])));
 
 const routes: Route[] = ['blade', 'knight_blade', 'pistol', 'mage_pistol', 'mage_staff', 'bow'];
-console.log('职业散件对照，假定达到等级即换齐，脱战恢复与赶路并行。');
+console.log('职业散件对照，假定达到等级即换齐，沿途营火休息单独计时，回蓝与赶路并行。');
 const costs = (route: Route, budget?: number) => {
   const r = routeEconomy(route, budget);
   return { ...summary(budget ? route + ' 每战最多 1 徽记' : route, r.run), 消耗徽记: r.sigils, 消耗药水: r.potions,
@@ -42,7 +42,7 @@ console.log('同级单挑，满血满蓝，固定轮换，统计时间单位为�
 console.table(routes.flatMap(route => [5, 10, 15, 20, 25, 30].flatMap(level => [0, 5, 8, 10].map(enhance => {
   const r = encounter(route, level, enhance);
   return { 路线: route, 等级: level, 强化: enhance, 击败: r.won, 耗时: r.seconds, 护甲: r.armor,
-    净失血: r.hpLost, 净耗蓝: +r.manaSpent.toFixed(1), 消耗徽记: r.sigils, 恢复: +r.recovery.toFixed(1) };
+    净失血: r.hpLost, 净耗蓝: +r.manaSpent.toFixed(1), 消耗徽记: r.sigils, 营火休息: r.rest };
 }))));
 console.log('额外检查，28 级魔铳空弹匣进场与提前装填');
 console.table([true, false].map(cold => ({ 空弹匣: cold, ...encounter('mage_pistol', 28, 0, cold) })));

@@ -163,10 +163,10 @@ pnpm capacity --count 1000 --suite   # 单世界容量测试，使用独立测�
 - `Player.equipment` 的七个部位独立于行囊。装备请求带格子序号和物品，替换时旧装备回到原格。卸下请求带部位和原物品，行囊有空格时才执行。捡到的装备由玩家主动穿戴。
 - 确认装备与右键穿戴共用 `requestEquip`。客户端发送正安全整数 `equip.requestId`，服务端按连接拒绝重复或回退的序号，兼容省略编号的旧请求。成功后仅在存档确认的 `inv.equipRequestId` 上回执一次，失败按原编号返回 `equipError`。只有匹配的回执或连接结束才解除等待，关面板与普通背包刷新保持等待，断线不重发。
 - `inv` 把格子、金币和全部装备发给本人。`CharacterInfo.equipment` 随进入视野下发，`equipment` 可靠消息覆盖之后的换装。比较拾取与消耗时，使用 `carriedItems` 把所有穿戴件计入前后总数。
-- 攻击、间隔、护甲和脱战回复使用 `shared/src/items.ts` 的 `combatStats`。行尸和 PvP 对玩家的伤害共用 `armoredDamage`。
+- 攻击、间隔、护甲和营火休息加成使用 `shared/src/items.ts` 的 `combatStats`。玩家脱战不自动回血。`REGEN_DELAY_MS` 仍用于脱战判定；装备和套装的 `regen` 只计入 `campHealBonus`，由 `WorldInteractions` 在明确休息后按 `campHealPerSecond` 结算，零头不跨次保留。行尸和 PvP 对玩家的伤害共用 `armoredDamage`。
 - 倒地期间无法换装。怪物击杀保留全部物品；PvP 死亡由 `server/src/pvpLoss.ts` 在背包副本中扣除最多 100 金币和一种最多 2 个的普通补给，穿戴与背包装备、钥匙、材料和高级补给保留。PvP 事务同时保存剩余背包、原装备与地面战利品。老档 `weapon` 按主手读取，新存档同时维护该列。
 - `shared/src/items.ts` 中的 `isTwoHandedMelee` 覆盖 3 阶及以上斧、2 阶及以上锤（含传奇）。两类装备和手枪、法杖通过 `isTwoHanded` 与副手互斥。试穿和正式换装共用 `equipmentWithItem`，`prepareEquipFromBag` 原子归还装备、符文和强化。读取旧档保留已穿的斧盾、锤盾，换其他护甲不能触发互斥，仍带盾时用单手动作。
-- 协议 49 保留可靠消息 `combatStance` 和进场字段 `CharacterInfo.combatStance`，两者只同步战士无副手的双手斧交战姿势。服务端按有效出手、受击和嘲讽成功续期 6 秒，换装按已确认的装备重新判定。空挥、锁定、跳跃、翻滚和出生回血延迟不能启动姿势计时。倒地立即清除，反甲致死后同一击的追加结算不能重启计时。不要从可丢弃的 `hit` 或 `attackMiss` 推断持续握姿。右手始终使用同一个 `AxeSocket`，单手动作只覆盖基础动作的右臂和挂点，方向切换要保留步频。单手持斧的基础动作与右臂片段按 `client/src/axeCarry.json` 对应，跑动时按体型检查右肘屈伸和手腕相对肩部的前后摆幅，横移、后退和坐姿检查柄尾与腿甲的间隙。双手锤继续使用双手待机。
+- 协议 49 保留可靠消息 `combatStance` 和进场字段 `CharacterInfo.combatStance`，两者只同步战士无副手的双手斧交战姿势。服务端按有效出手、受击和嘲讽成功续期 6 秒，换装按已确认的装备重新判定。空挥、锁定、跳跃、翻滚和出生脱战等待不能启动姿势计时。倒地立即清除，反甲致死后同一击的追加结算不能重启计时。不要从可丢弃的 `hit` 或 `attackMiss` 推断持续握姿。右手始终使用同一个 `AxeSocket`，单手动作只覆盖基础动作的右臂和挂点，方向切换要保留步频。单手持斧的基础动作与右臂片段按 `client/src/axeCarry.json` 对应，跑动时按体型检查右肘屈伸和手腕相对肩部的前后摆幅，横移、后退和坐姿检查柄尾与腿甲的间隙。双手锤继续使用双手待机。
 - 双手斧交战跑动按 `client/src/axeGuard.json` 匹配前跑、左右转弯、左右横移和后退。素材库烘焙双手与肩背动作，游戏从 `spine_01` 起替换上身，保留原骨盆和双腿，与步态共用时间轴。移动挥击仍分层，收招、切换方向和换握都要接续步频。换握抬肘的局部旋转来自素材库 `AxeSocket.gripArc`，只在过渡时叠加，不能在游戏另填一份角度。检查肩背摆动、两掌握点和柄尾与腿甲的间隙。
 - `tools/models/build-combat.mjs` 只读查看器发布的两套六体型动作清单和 GLB。缺少体型应在查看器内重新生成，禁止在游戏中重算持械姿势。脚本默认输出六体型的 `local-assets/combat/staff/` 和 `local-assets/combat/two-hand/`，同步更新仓库清单。传入自定义输出目录时只写该目录。保留右手局部挂点、左手引导点和动作命中时间。客户端 `WeaponMotions` 复用角色混合器，按体型和装备请求序号拒绝过期资源。持杖直线前跑使用全身循环 `Staff_Run`，移动施法、转向、侧移和后退沿用分层动作，切换时同步步伐进度。只改变手持副本，不能改变地面物件尺寸或附加伤害。
 - `windExtra`、`spellEcho`、`riftEcho`、`thorns` 的独立 `hit` 保留伤害飘字，不能再次触发攻击、接触特效或攻击音效。伏击和格挡属于原攻击。仅在实际播放 `Drink` 时暂时收起主手，武器挂载、动作切换和中断都要刷新可见性。

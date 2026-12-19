@@ -50,7 +50,7 @@ describe('双手斧交战握姿', () => {
     }
   });
 
-  it('战士不能嘲讽，命中后切换，换下再装备双手斧保留原期限，脱战回血计时独立', () => {
+  it('战士不能嘲讽，命中后切换，换下再装备双手斧保留原期限，脱战计时独立', () => {
     const world = new World(emptyMap(256), () => .5);
     const a = join(world, 1);
     const m = world.spawnMonster(81.5, 80);

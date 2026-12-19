@@ -162,9 +162,8 @@ export interface Player extends EntityBase {
   lastPathAt: number;
   /** 最近一次打人或挨打的时间，用来判断是否脱离战斗。 */
   lastCombatAt: number;
-  /** 只用于交战握姿。出生和复活的回血延迟不触发握姿。 */
+  /** 只用于交战握姿。出生和复活的脱战等待不触发握姿。 */
   combatStanceUntil?: number;
-  nextRegenAt: number;
   bag: Bag;
   /** 符文袋：按「种类_档位」计数，不占背包格子。 */
   runes: RunePouch;

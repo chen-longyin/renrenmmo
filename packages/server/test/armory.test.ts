@@ -173,12 +173,13 @@ describe('装备进入权威世界', () => {
     expect(world.useItem(b.id, 'bandage', REGEN_DELAY_MS)).toBe(true);
     expect(world.getPlayer(b.id)?.hp).toBe(50);
   });
-  it('布甲的脱战回复随时间生效', () => {
+  it('布甲和板甲均不会让角色在脱战后自动回血', () => {
     const world = new World(emptyMap(), () => 0.9, undefined, undefined, Math.random, () => 0, () => 1);
     const cloth = join(world, 'stonewatch', { chest: 'cloth_chest_2' }, {}, 10);
     const plate = join(world, 'tidebound', { chest: 'plate_chest_2' }, {}, 10);
     for (let now = 0; now <= REGEN_DELAY_MS + 3000; now += 50) world.tick(now);
-    expect(world.getPlayer(cloth.id)!.hp - world.getPlayer(plate.id)!.hp).toBeGreaterThanOrEqual(5);
+    expect(world.getPlayer(cloth.id)!.hp).toBe(10);
+    expect(world.getPlayer(plate.id)!.hp).toBe(10);
   });
   it('同一掉落随机数在火点可以命中珍品池', () => {
     const map = generateMap(20261127),

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   emptyMap,
   defaultAppearance,
+  playerMaxHp,
   totalXpForLevel,
   CHEST_OPEN_MS,
   generateMap,
@@ -119,16 +120,44 @@ describe('世界交互', () => {
     expect(w.dropCount).toBe(6);
     expect(w.interactions.chests.get('chest_test')!.until).toBe(303000);
   });
-  it('休息必须显式启动，移动后立即停止额外回复', () => {
+  it('站在营火边不会回血，主动休息每秒恢复最大生命的 2%，移动后停止', () => {
     const w = setup(),
       a = join(w, 60, 52, {}, 50);
     w.tick(7000);
-    const before = w.getPlayer(a.id)!.hp;
+    expect(w.getPlayer(a.id)!.hp).toBe(50);
     expect(w.interact(a.id, 'camp_test', 7000)).toBe(true);
     w.tick(8000);
-    expect(w.getPlayer(a.id)!.hp - before).toBeGreaterThanOrEqual(2);
+    const after = 50 + Math.floor(playerMaxHp(10, 'adventurer') * .02);
+    expect(w.getPlayer(a.id)!.hp).toBe(after);
     w.moveTo(a.id, 61, 52, 8100);
     expect(a.messages.at(-1)).toEqual({ t: 'interaction', state: null });
+    w.tick(20_000);
+    expect(w.getPlayer(a.id)!.hp).toBe(after);
+  });
+  it('装备和尉官四件的回复只在主动休息时生效，小数只在本次休息内累积', () => {
+    const w = setup();
+    w.military.ledger.restore({ totals: [{ id: 1, total: 3000, combat: 2120 }], results: [], open: [], recent: [] });
+    const id = w.join('骑士', { send() {} }, 0, { x: 60, z: 52 }, 10, {}, null, {
+      characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'), classId: 'knight',
+      xp: totalXpForLevel(25), equipment: {
+        head: 'mil_knight_3_head', chest: 'mil_knight_3_chest', hands: 'mil_knight_3_hands', legs: 'mil_knight_3_legs',
+      },
+    });
+    w.tick(20_000);
+    expect(w.getPlayer(id)!.hp).toBe(10);
+    expect(w.interact(id, 'camp_test', 20_000)).toBe(true);
+    const base = Math.floor(playerMaxHp(25, 'knight') * .02);
+    // 四件各加 0.2 点，套装再加 4 点。第五秒刚好累计 24 点额外回复。
+    for (let i = 1; i <= 5; i++) {
+      w.tick(20_000 + i * 1000);
+      expect(w.getPlayer(id)!.hp).toBe(10 + base * i + Math.floor(4.8 * i));
+    }
+    w.tick(26_000);
+    w.cancelInteraction(id);
+    const before = w.getPlayer(id)!.hp;
+    expect(w.interact(id, 'camp_test', 30_000)).toBe(true);
+    w.tick(31_000);
+    expect(w.getPlayer(id)!.hp).toBe(before + base + 4);
   });
   it('攻击和受伤立即取消开箱，钥匙保持不变', () => {
     const w = setup(),

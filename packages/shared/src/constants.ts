@@ -126,10 +126,8 @@ export const MOVING_PISTOL_DAMAGE_MULTIPLIER = 0.8;
 export const PLAYER_RESPAWN_MS = 5000;
 /** 交战中断线时，从最近一次 PvP 命中算起的留场时间。 */
 export const PVP_DISCONNECT_MS = 15000;
-/** 这么久没有打人也没有挨打，才开始回血。 */
+/** 玩家脱战等待时间。用于休息、绷带、法力回复等判定，脱战本身不恢复生命。 */
 export const REGEN_DELAY_MS = 6000;
-/** 回血速度（点/秒）。 */
-export const REGEN_PER_SECOND = 4;
 
 // ---- 军装效果，沿用原四至六阶的技能参数 ----
 /** 破军者 5 件：碎甲连锁。 */

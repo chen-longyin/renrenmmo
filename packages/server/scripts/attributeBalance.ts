@@ -63,7 +63,7 @@ export function pvpSurvival(route: Route, strength: boolean) {
   while (!p.dead && ms < 60_000) world.tick(ms += TICK_MS);
   if (!p.dead) throw new Error('对战测算超过 60 秒');
   return { 职业: CLASS_NAMES[p.classId], 方案: strength ? '全力量' : '留点', 生命: p.maxHp,
-    护盾: shield, 每秒脱战回复: +p.stats.regen.toFixed(2), 存活秒: ms / 1000 };
+    护盾: shield, 存活秒: ms / 1000 };
 }
 
 export function printAttributeBalance() {

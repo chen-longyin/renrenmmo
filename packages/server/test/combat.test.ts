@@ -712,7 +712,7 @@ describe('玩家的死亡、复活和回血', () => {
     expect(world.moveTo(idA, after.x + 3, after.z)).toBe(true);
   });
 
-  it('脱离战斗一段时间后慢慢回血，回满为止', () => {
+  it('挨打后跑离怪物，脱战时和停步等待后都不会自动回血', () => {
     const world = new World(emptyMap(256), undefined, undefined, undefined, Math.random, () => 0, () => 1);
     const sim = new Sim(world);
     world.spawnMonster(40.5, 40.5);
@@ -722,21 +722,13 @@ describe('玩家的死亡、复活和回血', () => {
     world.moveTo(id, 91.5, 40.5);
     sim.tick();
     expect(world.getPlayer(id)!.hp).toBe(PLAYER_MAX_HP - MONSTER_ATTACK_DAMAGE);
-    const hitAt = sim.now;
-
-    sim.runMs(REGEN_DELAY_MS - TICK_MS);
+    sim.runMs(REGEN_DELAY_MS);
     expect(world.getPlayer(id)!.hp).toBe(PLAYER_MAX_HP - MONSTER_ATTACK_DAMAGE);
-    sim.runMs(1000);
-    const regenerating = world.getPlayer(id)!.hp;
-    expect(regenerating).toBeGreaterThan(PLAYER_MAX_HP - MONSTER_ATTACK_DAMAGE);
-    expect(regenerating).toBeLessThan(PLAYER_MAX_HP);
-    expect(sim.now - hitAt).toBeLessThan(REGEN_DELAY_MS + 1500);
-
-    sim.runMs(5000);
-    expect(world.getPlayer(id)!.hp).toBe(PLAYER_MAX_HP);
+    sim.runMs(30_000);
+    expect(world.getPlayer(id)).toMatchObject({ moving: false, hp: PLAYER_MAX_HP - MONSTER_ATTACK_DAMAGE });
   });
 
-  it('带着存档的血量进入世界，并且不会一上线就回血', () => {
+  it('带着存档的血量进入世界，脱战后仍保留伤势', () => {
     const world = new World(emptyMap(256), undefined, undefined, undefined, Math.random, () => 0, () => 1);
     const sim = new Sim(world);
     const conn = new FakeConn();
@@ -746,7 +738,7 @@ describe('玩家的死亡、复活和回血', () => {
     sim.runMs(REGEN_DELAY_MS - TICK_MS);
     expect(world.getPlayer(id)!.hp).toBe(37);
     sim.runMs(1000);
-    expect(world.getPlayer(id)!.hp).toBeGreaterThan(37);
+    expect(world.getPlayer(id)!.hp).toBe(37);
 
     // 存档里的异常值会被限制在 1 到满血之间。
     expect(world.getPlayer(world.join('b', new FakeConn(), 0, { x: 40.5, z: 40.5 }, 0))!.hp).toBe(1);

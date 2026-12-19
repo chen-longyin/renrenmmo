@@ -20,7 +20,7 @@ describe('30 级补给与怪物掉落', () => {
     expect(world.getPlayer(p.id)!.items.rations).toBeUndefined();
     const before = world.getPlayer(p.id)!.hp;
     world.tick(7_000);
-    expect(world.getPlayer(p.id)!.hp).toBeGreaterThanOrEqual(before + 3);
+    expect(world.getPlayer(p.id)!.hp).toBe(before + 3);
     expect(p.messages.some(m => m.t === 'itemEffect' && m.item === 'rations')).toBe(true);
     const monster = world.spawnMonster(100.5, 100.5, 'wolf', 1);
     world['dealDamage'](world['monsters'].find(m => m.id === monster)!, world['players'].get(p.id)!, 5, 7_100);

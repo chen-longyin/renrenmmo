@@ -1,7 +1,7 @@
 import { CLASS_INFO, type CharacterClass } from './classes';
 import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOLD_RANGE, CLIENT_PISTOL_RANGE,
   CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, ENHANCE_EARLY_MAX, ENHANCE_MAX, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
-  PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_INTERVAL_MS, POTION_HEAL, REGEN_PER_SECOND, SET_SPELL_POWER_CAP, STAFF_RANGE,
+  PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_INTERVAL_MS, POTION_HEAL, SET_SPELL_POWER_CAP, STAFF_RANGE,
   STAFF_STILL_MS } from './constants';
 import { RUNE_KIND_NAMES, AFFIX_KINDS, AFFIX_CAPS, BASE_CRIT_DAMAGE, BASE_CRIT_RATE, affixValue, readAffixList } from './affixes';
 import type { Affix, AffixKind } from './affixes';
@@ -135,6 +135,7 @@ export interface ItemDef {
   readonly sparkBonus?: number;
   readonly staffWeapon?: StaffWeaponSpec;
   readonly armor?: number;
+  /** 仅在主动营火休息时每秒额外恢复的生命。 */
   readonly regen?: number;
   readonly heal?: number;
   readonly manaRestore?: number;
@@ -766,7 +767,7 @@ export function attackDamage(weapon: ItemId | null, enhance = 0, classId: Charac
 export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: EnhanceMap = {}, classId: CharacterClass = 'adventurer', level = 1) {
   const weapon = gear.mainHand ?? null;
   let armor = 0;
-  let regen = REGEN_PER_SECOND;
+  let campHealBonus = 0;
   let critRate = BASE_CRIT_RATE;
   let critDamage = BASE_CRIT_DAMAGE;
   let lifesteal = 0;
@@ -779,7 +780,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     if (!id) continue;
     const bonus = enhanceBonuses(enhance[slot] ?? 0);
     armor += (ITEMS[id].armor ?? 0) * (1 + bonus.armor);
-    regen += ITEMS[id].regen ?? 0;
+    campHealBonus += ITEMS[id].regen ?? 0;
     const staffWeapon = ITEMS[id].staffWeapon;
     if (staffWeapon) {
       mage.spellPower += staffWeapon.spellPower + bonus.spellPower;
@@ -798,7 +799,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
   if (classId === 'archer' && level >= 20) critRate += .05;
   if (classId === 'mage' && level >= 25) mage.spellCritRate += .05;
   armor = Math.round(armor * setStats.armorMultiplier * CLASS_INFO[classId].armor);
-  regen += setStats.regen;
+  campHealBonus += setStats.regen;
   critRate += setStats.critRate;
   lifesteal += setStats.lifesteal;
   thorns *= setStats.thornsMultiplier;
@@ -807,7 +808,7 @@ export function combatStats(gear: Equipment, affixes: AffixMap = {}, enhance: En
     damage: attackDamage(weapon, weapon ? enhance.mainHand ?? 0 : 0, classId),
     interval: ((weapon && ITEMS[weapon].weapon?.interval) || PLAYER_ATTACK_INTERVAL_MS) * (hasSetEffect(effects, 'dragonfang', 5) && isRangerWeapon(gear) ? .9 : 1),
     armor,
-    regen,
+    campHealBonus,
     critRate: Math.min(AFFIX_CAPS.critRate, critRate),
     critDamage: Math.min(AFFIX_CAPS.critDamage, critDamage),
     lifesteal: Math.min(AFFIX_CAPS.lifesteal, lifesteal),
