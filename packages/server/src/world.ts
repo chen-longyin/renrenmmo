@@ -3069,7 +3069,10 @@ export class World {
       if (!p || p.moveSeq !== result.seq || p.pathJobSeq !== result.seq || p.dead || p.disconnectedUntil !== null) continue;
       const next = result.path?.[1];
       if (next && (p.x !== result.from.x || p.z !== result.from.z) && !this.pathfinder.lineOfSight(p.x, p.z, next.x, next.z)) {
-        // 原路线已把角色带到墙另一侧。从当前位置重算，保持原命令的等待计时。
+        // 旧路线使首段失效。固定重算起点，否则等待额度或回包时又会越过拐角。
+        // 只停旧路线，保留新命令的序号、等待时间和装填等战斗状态。
+        p.path = null;
+        p.moving = false;
         this.retryPath(result);
       } else {
         p.pathJobSeq = null;
