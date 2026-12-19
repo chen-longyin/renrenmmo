@@ -1,4 +1,5 @@
 import { mapFont } from './mapFonts';
+import type { MineKind } from '@mmo/shared';
 type Pen = CanvasRenderingContext2D;
 const brown = '#503118', cream = '#ffedbf';
 const paths = new Map<string, Path2D>();
@@ -107,9 +108,35 @@ export function playerArrow(ctx: Pen) {
   ink(ctx, 'M0 -8L6 7 0 4Z', '#a61a0b');
 }
 
-/** 两柄交叉的矿镐，底纹与精铁矿筛选共用紫色。 */
-export function picks(ctx: Pen) {
-  circle(ctx, 11, '#51375b', '#e8bd71', 1.6);
+const ores = {
+  normal: ['#58e4df', '#086563'],
+  rich: ['#ffcf48', '#a3500d'],
+  refined: ['#c990ff', '#602489'],
+  core: ['#c990ff', '#602489'],
+  spent: ['#bdbab3', '#56504a'],
+} as const;
+
+/** 单矿用带切面的矿晶，矿群的双镐和数字沿用该矿种的颜色。 */
+export function oreMark(ctx: Pen, kind: MineKind, active: boolean, group = false) {
+  const [light, dark] = ores[active ? kind : 'spent'];
+  if (!group) {
+    const core = kind === 'core';
+    const crystal = (x: number) => {
+      ctx.save();
+      ctx.translate(x, 0);
+      if (kind === 'normal') ctx.scale(.85, .85);
+      const shape = 'M0 -9L7 -2 5 6 0 9 -6 5 -7 -2Z';
+      ink(ctx, shape, dark, core ? '#ffd762' : cream, 3);
+      ink(ctx, 'M0 -9L3 -2 0 7 -7 -2Z', light);
+      ink(ctx, 'M-5 -2L0 -8 -2 -2Z', '#fffbe0');
+      ink(ctx, shape, '', '#342417', 1.6);
+      ctx.restore();
+    };
+    if (core) crystal(-4);
+    crystal(core ? 4 : 0);
+    return;
+  }
+  circle(ctx, 11, dark, light, 1.8);
   for (const sign of [1, -1]) {
     ctx.save();
     ctx.rotate(sign * .78);

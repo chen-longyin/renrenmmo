@@ -1,31 +1,39 @@
 import { mapFont } from './mapFonts';
-import { IRON_ISLE, bridgeCenter, habitatCenter, LAKES, MOUNTAINS, villageAt, villagePositions } from '@mmo/shared';
-import type { GameMap, Point } from '@mmo/shared';
+import { FOREST_SITES, IRON_ISLE, bridgeCenter, habitatCenter, LAKES, MOUNTAINS, villageAt, villagePositions } from '@mmo/shared';
+import type { GameMap, Point, WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
-import { isSilver, type MineMarker } from './mineMarkers';
+import { hitMineMarker, isSilver, layoutMineMarkers, mapResources, markerBounds, NORMAL_DETAIL_SCALE, type MineMarker, type ResourceFilter } from './mineMarkers';
 import * as art from './worldMapArt';
 
 interface Bounds extends Point { rx: number; rz: number }
 type Position = 'above' | 'below' | 'left' | 'right' | 'center';
 type Placement = 'fixed' | 'nearby';
 
-// 只给桥、村庄留出额外候选，优先沿原方向避开同址的任务或玩家，其次左右错开。
+// 给主要地标和林场留出额外候选，优先沿原方向避开同址的任务或玩家，其次左右错开。
 const fixedOffsets = [{ push: 0, slide: 0 }];
-const nearbyOffsets = [0, 2, 4, 6, 8, 10, 12, 14].flatMap(push =>
-  [0, -3, 3, -6, 6, -12, 12, -18, 18].map(slide => ({ push, slide })))
+const nearbyOffsets = [0, 2, 4, 6, 8, 10, 12, 14, 18, 22, 26].flatMap(push =>
+  [0, -3, 3, -6, 6, -12, 12, -18, 18, -24, 24].map(slide => ({ push, slide })))
   .sort((a, b) => a.push + Math.abs(a.slide) - b.push - Math.abs(b.slide));
 
 /** 坐标、文字宽度和边距都用 CSS 像素，避免手机上按桌面比例缩小文字。 */
 export class MapLabels {
   private readonly boxes: Bounds[] = [];
+  private readonly text: Bounds[] = [];
   constructor(private readonly side: number) {}
 
   reserve(x: number, z: number, rx: number, rz = rx): void {
     this.boxes.push({ x, z, rx, rz });
   }
 
+  free({ x, z, rx, rz }: Bounds, ignoreText = false): boolean {
+    const overlaps = (b: Bounds) => Math.abs(b.x - x) < rx + b.rx && Math.abs(b.z - z) < rz + b.rz;
+    return !this.boxes.some(overlaps) && (ignoreText || !this.text.some(overlaps));
+  }
+
+  clearText(): void { this.text.length = 0; }
+
   tryReserve(x: number, z: number, rx: number, rz: number): boolean {
-    if (this.boxes.some(b => Math.abs(b.x - x) < rx + b.rx && Math.abs(b.z - z) < rz + b.rz)) return false;
+    if (!this.free({ x, z, rx, rz })) return false;
     this.reserve(x, z, rx, rz);
     return true;
   }
@@ -42,51 +50,73 @@ export class MapLabels {
       const x = point.x + (dx ? dx * (gap + rx + push) : slide);
       const z = point.z + (dz ? dz * (gap + rz + push) : slide);
       if (x < rx + 2 || z < rz + 2 || x + rx + 2 > this.side || z + rz + 2 > this.side) continue;
-      if (this.tryReserve(x, z, rx, rz)) return { x, z };
+      const box = { x, z, rx, rz };
+      if (!this.free(box)) continue;
+      this.text.push(box);
+      return { x, z };
     }
     return null;
   }
 }
 
 export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side: number, scale: number,
-  center: Point, player: Point, yaw: number, quests: readonly QuestMarker[], oreMarkers: readonly MineMarker[] = []) {
+  center: Point, player: Point, yaw: number, quests: readonly QuestMarker[], filter: ResourceFilter = 'all') {
   const project = (p: Point) => ({ x: side / 2 + (p.x - center.x) * scale, z: side / 2 + (p.z - center.z) * scale });
   const zoom = scale * map.size / side;
   const small = side < 420, unit = small ? .76 : 1;
-  const size = small ? 12 : 14;
+  const size = side < 300 ? 11 : small ? 12 : 14;
   const labels = new MapLabels(side);
+  const resources = mapResources(map.sites?.objects ?? [], scale, filter);
+  const markers: MineMarker[] = [];
+  let reflow = false;
+  const placeResources = (objects: WorldObject[]) => {
+    const free = (box: Bounds, ignoreText?: boolean) => labels.free(box, ignoreText);
+    for (const marker of layoutMineMarkers(objects, player, center, scale, side, free, markers)) {
+      const box = markerBounds(marker, marker.nodes);
+      if (!labels.free(box)) reflow = true;
+      labels.reserve(box.x, box.z, box.rx, box.rz);
+      markers.push(marker);
+    }
+  };
   const villages = villagePositions(map.size);
   const icon = (p: Point, draw: (c: CanvasRenderingContext2D) => void, factor = unit) => {
     ctx.save(); ctx.translate(p.x, p.z); ctx.scale(factor, factor); draw(ctx); ctx.restore();
   };
+  // 主要地名先占位，等资源排完再落笔。窄屏没有空位时允许资源借用文字位置。
+  const pending: (() => void)[] = [];
   const label = (p: Point, text: string, color = '#4d301c', font = size,
     positions: Position[] = ['center', 'below', 'above'], gap = 2,
     mode: Placement = 'fixed', badge?: typeof art.cargo) => {
     ctx.font = mapFont('display', font);
     const extra = badge ? 28 * unit : 0;
     const width = ctx.measureText(text).width;
-    const at = labels.place(p, width + extra, badge ? 24 * unit : font, positions, gap, mode);
-    if (!at) return false;
-    if (badge) icon({ x: at.x - width / 2, z: at.z }, badge);
-    const x = at.x + extra / 2;
-    ctx.lineWidth = small ? 2.5 : 3.2;
-    ctx.strokeStyle = '#fae9bfea'; ctx.strokeText(text, x, at.z);
-    ctx.fillStyle = color; ctx.fillText(text, x, at.z);
+    const place = () => labels.place(p, width + extra, badge ? 24 * unit : font, positions, gap, mode);
+    const initial = place();
+    if (!initial) return false;
+    pending.push(() => {
+      const at = reflow ? place() : initial;
+      if (!at) return;
+      if (badge) icon({ x: at.x - width / 2, z: at.z }, badge);
+      const x = at.x + extra / 2;
+      ctx.font = mapFont('display', font);
+      ctx.lineWidth = small ? 2.5 : 3.2;
+      ctx.strokeStyle = '#fae9bfea'; ctx.strokeText(text, x, at.z);
+      ctx.fillStyle = color; ctx.fillText(text, x, at.z);
+    });
     return true;
   };
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineCap = ctx.lineJoin = 'round';
   const self = project(player);
+  // 菱形连同描边的外框。绘制、排版和点选必须使用同一帧的投影。
+  const waypoints = quests.map(q => ({ ...project(q), rx: 7 * unit, rz: 8.5 * unit }));
   const roseScale = small ? .63 : 1;
   const rose = { x: side - 36 * roseScale, z: 49 * roseScale };
-  if ([self, ...quests.map(project)].some(p => Math.hypot(p.x - rose.x, p.z - rose.z) < 48 * roseScale)) rose.x = 36 * roseScale;
+  if ([self, ...waypoints].some(p => Math.hypot(p.x - rose.x, p.z - rose.z) < 48 * roseScale)) rose.x = 36 * roseScale;
   labels.reserve(rose.x, rose.z, 29 * roseScale, 32 * roseScale);
   labels.reserve(self.x, self.z, 12 * Math.max(.88, unit));
-  for (const q of quests) {
-    const p = project(q);
-    labels.reserve(p.x, p.z, 6 * unit, 8 * unit);
-  }
+  for (const p of waypoints) labels.reserve(p.x, p.z, p.rx, p.rz);
   if (map.expansion) {
     for (const region of map.expansion.starters) {
       const p = project(region);
@@ -99,14 +129,14 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
     }
     ctx.setLineDash([]);
     // 先保留所有桥和村庄的真实位置，再排文字，避免先排的地名压到相邻图标。
-    for (const { x, z, nodes } of oreMarkers) {
-      if (nodes.length > 1) labels.reserve(x + 3, z, 16, 15);
-      else if (isSilver(nodes[0])) labels.reserve(x, z - 5, 15, 16);
-      else labels.reserve(x, z, 8, 10);
-    }
     const crossings = map.bridges.filter(b => !b.span?.endsWith('Side') || scale >= .6).map(bridge => {
       const p = project(bridgeCenter(bridge));
-      const k = Math.max(unit, Math.min(2, bridge.w * scale / 22));
+      const k = Math.max(bridge.span ? Math.min(unit, scale * 1.5) : unit, Math.min(2, bridge.w * scale / 22));
+      if (bridge.span?.endsWith('Main') && scale < .4) {
+        // 极窄横屏将两座主桥标在各自靠岸的桥头，留出岛上矿群和数量的位置。
+        const island = project(IRON_ISLE);
+        p.x += Math.sign(p.x - island.x) * Math.max(0, 16 + 12 * k - Math.abs(p.x - island.x));
+      }
       icon(p, c => art.crossing(c, bridge.style !== 'timber'), k);
       labels.reserve(p.x, p.z, 12 * k, 5 * k);
       return { bridge, p, k };
@@ -118,6 +148,8 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
       labels.reserve(p.x, p.z - 6 * unit, 16 * unit, 17 * unit);
       return { v, p, color };
     });
+    // 铁心洲两桥之间只有一处空位。先放精铁矿，避免桥名将矿群挤到岸上。
+    placeResources(resources.filter(isSilver));
     // 村庄与巡逻点挤在中桥两侧，先排中间几座桥，外围较宽的活动标注可以向两岸让位。
     crossings.sort((a, b) => Math.abs(a.bridge.z - map.size / 2) - Math.abs(b.bridge.z - map.size / 2));
     for (const { bridge, p, k } of crossings) {
@@ -133,17 +165,36 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
     }
     for (const { v, p, color } of towns) {
       const positions: Position[] = ['below', 'above', 'left', 'right'];
-      if (!label(p, v.name + ' 1–10', color, size + 1, positions, 13 * unit, 'nearby')) {
+      if (side < 360 || !label(p, v.name + ' 1–10', color, size + 1, positions, 13 * unit, 'nearby')) {
         label(p, v.name, color, size, positions, 13 * unit, 'nearby');
       }
     }
     if (map.expansion.riverSpans) {
       const p = project(IRON_ISLE);
       const positions: Position[] = ['above', 'below', 'right', 'left'];
-      const showingIsle = oreMarkers.some(m => m.nodes.some(isSilver));
-      if (!showingIsle && labels.tryReserve(p.x, p.z, 11 * unit, 11 * unit)) icon(p, art.picks);
-      label(p, IRON_ISLE.name, '#572960', size + 1, positions, showingIsle ? 23 : 12 * unit, 'nearby');
+      if (!label(p, IRON_ISLE.name, '#572960', size + 1, positions, markers.length ? 16 : 12 * unit, 'nearby')) {
+        label(p, IRON_ISLE.name, '#572960', size, positions, 2, 'nearby');
+      }
     }
+  }
+  // 小于 300 像素的全图先留出所有可点图标的位置，再排放得下的林场名。
+  const remaining = map.expansion ? resources.filter(n => !isSilver(n)) : resources;
+  const deferMines = side >= 300 && scale < NORMAL_DETAIL_SCALE;
+  placeResources(deferMines ? remaining.filter(n => n.mine !== 'normal') : remaining);
+  const forestLabels = new Set<string>();
+  for (const [site, name] of FOREST_SITES) {
+    const trees = markers.filter(m => m.nodes[0].id.startsWith('timber_' + site + '_'));
+    if (trees.some(tree => label(tree, name, '#21452a', small ? 11 : size,
+      ['above', 'below', 'left', 'right'], 15, 'nearby'))) {
+      forestLabels.add(name);
+    }
+  }
+  if (deferMines) placeResources(remaining.filter(n => n.mine === 'normal'));
+  if (reflow) labels.clearText();
+  for (const draw of pending) draw();
+  pending.length = 0;
+  reflow = false;
+  if (map.expansion) {
     // 次要图标不能遮住已排好的桥名、村名和任务。
     const sites = [];
     for (const site of map.landmarks) {
@@ -152,7 +203,7 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
     }
     if (zoom >= 1.6) {
       for (const site of map.sites?.objects ?? []) if (site.kind === 'campfire') sites.push({ site, draw: art.campfire });
-      for (const site of map.expansion.discoveries) sites.push({ site, draw: undefined });
+      for (const site of map.expansion.discoveries) if (!forestLabels.has(site.name)) sites.push({ site, draw: undefined });
     }
     for (const { site, draw } of sites) {
       if (!draw) continue;
@@ -180,11 +231,18 @@ export function paintMapLabels(ctx: CanvasRenderingContext2D, map: GameMap, side
         draw ? ['above', 'below', 'left', 'right'] : ['center', 'above', 'below'], draw ? 12 * unit : 2);
     }
   }
+  for (const draw of pending) draw();
   icon(rose, art.compass, roseScale);
-  for (const marker of quests) {
+  for (const [i, marker] of quests.entries()) {
     const home = marker.home ?? !!villageAt(villages, marker.x, marker.z);
-    icon(project(marker), c => art.waypoint(c, home));
+    icon(waypoints[i], c => art.waypoint(c, home));
   }
   icon(self, c => { c.rotate(Math.PI - yaw); art.playerArrow(c); }, Math.max(.88, unit));
   ctx.restore();
+  const hitResource = (tap: Point) => {
+    // 资源的触控容差不能抢走任务菱形上的点按，包括附近的矿群和林场。
+    if (waypoints.some(p => Math.abs(p.x - tap.x) <= p.rx && Math.abs(p.z - tap.z) <= p.rz)) return;
+    return hitMineMarker(markers, tap);
+  };
+  return { markers, labels, hitResource };
 }

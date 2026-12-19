@@ -2,11 +2,12 @@ import { loadMapFont, mapFont } from './mapFonts';
 import { MAP_SIZE, type ChestState, type GameMap, type Point, type WorldObject } from '@mmo/shared';
 import type { QuestMarker } from './minimap';
 import { ParchmentView, tintTerrain } from './parchmentAtlas';
-import { picks, woodlandMark } from './worldMapArt';
+import { oreMark, woodlandMark } from './worldMapArt';
 import { paintMapLabels } from './worldMapLabels';
-import { hitMineMarker, isSilver, layoutMineMarkers, MINE_BADGE, mineGroupScale, type MineMarker } from './mineMarkers';
+import { MINE_BADGE, mineGroupScale, resourceActive, type MineMarker, type ResourceFilter } from './mineMarkers';
 
 const SIDE = 720;
+const isTap = (start: Point, end: Point) => Math.hypot(end.x - start.x, end.z - start.z) <= 8;
 
 function mapButton(label: string, path: string, click: () => void) {
   const button = document.createElement('button');
@@ -24,7 +25,40 @@ function mapButton(label: string, path: string, click: () => void) {
   return button;
 }
 
-/** 全图手势只操作纸面视口。移动和寻路仍由游戏画面发起。 */
+function mapLegend() {
+  const legend = document.createElement('div');
+  legend.className = 'world-map-legend';
+  legend.setAttribute('role', 'list');
+  legend.setAttribute('aria-label', '地图图例');
+  const title = document.createElement('strong');
+  title.textContent = '图例';
+  legend.append(title);
+  const item = (name: string, draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const entry = document.createElement('span');
+    entry.setAttribute('role', 'listitem');
+    const icon = document.createElement('canvas');
+    icon.width = icon.height = 48;
+    icon.setAttribute('aria-hidden', 'true');
+    const ctx = icon.getContext('2d');
+    if (ctx) {
+      ctx.translate(24, 24); ctx.scale(2, 2);
+      ctx.lineJoin = 'round';
+      draw(ctx);
+    }
+    entry.append(icon, name);
+    legend.append(entry);
+  };
+  item('普通矿', ctx => oreMark(ctx, 'normal', true));
+  item('富铁矿', ctx => oreMark(ctx, 'rich', true));
+  item('精铁矿', ctx => oreMark(ctx, 'refined', true));
+  item('矿群', ctx => oreMark(ctx, 'refined', true, true));
+  item('伐木场', ctx => woodlandMark(ctx, 'timber', true));
+  item('营火', ctx => woodlandMark(ctx, 'hearth', true));
+  item('冷却中', ctx => oreMark(ctx, 'normal', false));
+  return legend;
+}
+
+/** 拖动、缩放只操作纸面视口，只有点中单个资源图标才发起导航。 */
 export class WorldMapPanel {
   readonly element = document.createElement('section');
   readonly canvas = document.createElement('canvas');
@@ -40,8 +74,12 @@ export class WorldMapPanel {
   private center: Point = { x: MAP_SIZE / 2, z: MAP_SIZE / 2 };
   private scale = 1;
   onMine?: (object: WorldObject) => void;
-  private mineMode = 0;
-  private markers: MineMarker[] = [];
+  private filter: ResourceFilter = 'all';
+  private readonly mineralFilter = document.createElement('button');
+  private readonly forestFilter = document.createElement('button');
+  private readonly note = document.createElement('p');
+  private lastSecond = 0;
+  private hitResource?: (tap: Point) => MineMarker | undefined;
   private tap?: { start: Point; marker: MineMarker };
   private mineStates = new Map<string, ChestState>();
   private clock = () => 0;
@@ -50,13 +88,8 @@ export class WorldMapPanel {
     this.clock = clock;
     this.draw();
   }
-  private get mines() {
-    if (this.mineMode>=5) return this.map?.sites?.objects.filter(o=>o.kind===(this.mineMode===5 ? 'timber':'hearth'))??[];
-    return this.map?.sites?.objects.filter(o => o.mine && (this.mineMode === 1 ||
-      (this.mineMode === 2 && o.mine === 'normal') || (this.mineMode === 3 && o.mine === 'rich') ||
-      (this.mineMode === 4 && isSilver(o)))) ?? [];
-  }
   private readonly pointers = new Map<number, Point>();
+  private gestureBox?: DOMRect;
 
   constructor() {
     this.element.className = 'world-map game-panel';
@@ -67,40 +100,31 @@ export class WorldMapPanel {
     header.className = 'world-map-header';
     const title = document.createElement('strong'); title.textContent = '七桥河谷';
     const close = mapButton('关闭世界地图', 'M5 5L19 19M5 19L19 5', () => this.onClose?.());
-    const filter = document.createElement('button');
-    filter.type = 'button'; filter.className = 'map-mine-filter';
+    const filter = this.mineralFilter, forest = this.forestFilter;
+    filter.type = forest.type = 'button';
+    filter.className = 'map-mine-filter';
     filter.setAttribute('aria-label', '切换矿脉显示');
-    const names = ['矿脉', '全部矿', '普通矿', '富矿', '精铁矿'];
-    const forest=document.createElement('button');
-    forest.type='button'; forest.className='map-forest-filter';
-    forest.setAttribute('aria-label','切换林木和营火显示');
-    const resourceMode=(mode:number)=>{
-      this.tap=undefined;
-      this.mineMode=mode;
-      filter.textContent=names[mode]??names[0];
-      forest.textContent=mode===5 ? '林木' : mode===6 ? '营火' : '林场';
-      filter.setAttribute('aria-pressed',String(mode>0 && mode<5));
-      forest.setAttribute('aria-pressed',String(mode>=5));
-      note.textContent = mode===5 ? '点树群放大，点单树导航，灰色为树桩\n再点「林木」查找野外营火' :
-        mode===6 ? '点营火导航，灰色火塘可劈柴、点火\n橙色营火可休息，双方共用' :
-        mode ? '点双镐放大，点单矿导航\n青色普通　金色富矿　紫色精铁　灰色冷却' :
-        '虚线内为新手区，放大可查看营火和野外景点。';
-      this.draw();
-    };
-    filter.textContent=names[0]; forest.textContent='林场';
-    filter.onclick=()=>resourceMode(this.mineMode>=5 ? 1 : (this.mineMode+1)%names.length);
-    forest.onclick=()=>resourceMode(this.mineMode===5 ? 6 : this.mineMode===6 ? 0 : 5);
-    const filters=document.createElement('div');
-    filters.className='map-filters';
-    filters.append(filter,forest);
+    forest.className = 'map-forest-filter';
+    forest.setAttribute('aria-label', '切换林木和营火显示');
+    const cycle = (modes: ResourceFilter[]) => this.selectFilter(modes[modes.indexOf(this.filter) + 1] ?? 'all');
+    filter.onclick = () => cycle(['mines', 'normal', 'rich', 'refined']);
+    forest.onclick = () => cycle(['timber', 'hearth']);
+    this.selectFilter('all');
+    const filters = document.createElement('div');
+    filters.className = 'map-filters';
+    filters.append(filter, forest);
     header.append(filters, title, close);
-    new ResizeObserver(() => this.draw()).observe(this.canvas);
+    new ResizeObserver(() => {
+      if (this.gestureBox) this.checkGestureBox(this.canvas.getBoundingClientRect());
+      this.draw();
+    }).observe(this.canvas);
     this.canvas.setAttribute('aria-label', '可拖动查看世界地图，滚轮或双指缩放');
     const frame = document.createElement('div'); frame.className = 'world-map-frame';
     frame.append(this.canvas);
-    const note = document.createElement('p');
-    note.className = 'world-map-note';
-    note.textContent = '虚线内为新手区，放大可查看营火和野外景点。';
+    const guide = document.createElement('div');
+    guide.className = 'world-map-guide';
+    this.note.className = 'world-map-note';
+    guide.append(mapLegend(), this.note);
     const controls = document.createElement('div'); controls.className = 'world-map-controls';
     for (const [direction, label, path, action] of [
       ['left', '向左移动地图', 'M11 5L4 12 11 19M4 12H21', () => this.pan(-96, 0)],
@@ -112,28 +136,35 @@ export class WorldMapPanel {
       ['locate', '定位本人', 'M12 1V6M12 18V23M1 12H6M18 12H23M12 4A8 8 0 1 0 12.01 4M12 11V13',
         () => { this.center = { ...this.player }; this.clamp(); this.draw(); }],
     ] as const) {
-      const button = mapButton(label, path, action);
+      const button = mapButton(label, path, () => { this.cancelGesture(); action(); });
       button.className = `world-map-control-${direction}`;
       if (direction === 'locate') button.append('定位');
       controls.append(button);
     }
     const top = document.createElement('div');
     top.className = 'world-map-roller';
-    this.element.append(top, header, frame, note, controls, top.cloneNode());
+    this.element.append(top, header, frame, guide, controls, top.cloneNode());
     this.canvas.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      const box = this.canvas.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      this.checkGestureBox(box);
+      this.gestureBox = box;
       event.preventDefault(); this.canvas.setPointerCapture(event.pointerId);
-      const start = this.pointer(event);
+      const start = this.pointer(event, box);
       this.pointers.set(event.pointerId, start);
-      // 按下时就取屏幕上那一帧的矿点，角色移动或状态更新重绘时也不会点到旁边的矿。
+      // 锁住按下那一帧的资源，角色移动或状态更新重绘时也不会点到旁边的图标。
       const k = this.canvas.clientWidth / SIDE;
-      const marker = this.pointers.size === 1 && hitMineMarker(this.markers, { x: start.x * k, z: start.z * k });
+      const marker = this.pointers.size === 1 && this.hitResource?.({ x: start.x * k, z: start.z * k });
       this.tap = marker ? { start, marker } : undefined;
     });
     this.canvas.addEventListener('pointermove', event => {
       const previous = this.pointers.get(event.pointerId);
       if (!previous) return;
-      const current = this.pointer(event);
-      if (this.tap && Math.hypot(current.x - this.tap.start.x, current.z - this.tap.start.z) > 8) this.tap = undefined;
+      const box = this.canvas.getBoundingClientRect();
+      if (!this.checkGestureBox(box)) return;
+      const current = this.pointer(event, box);
+      if (this.tap && !isTap(this.tap.start, current)) this.tap = undefined;
       this.pointers.set(event.pointerId, current);
       if (this.pointers.size === 1) {
         this.center.x -= (current.x - previous.x) / this.scale;
@@ -153,9 +184,15 @@ export class WorldMapPanel {
       this.clamp(); this.draw();
     });
     const end = (event: PointerEvent) => {
+      if (!this.pointers.has(event.pointerId)) return;
+      const box = this.canvas.getBoundingClientRect();
+      if (!this.checkGestureBox(box)) return;
+      this.pointers.delete(event.pointerId);
+      if (!this.pointers.size) this.gestureBox = undefined;
       const tap = this.tap;
       this.tap = undefined;
-      if (!this.pointers.delete(event.pointerId) || !tap || event.type !== 'pointerup' || !this.mineMode) return;
+      // 浏览器可能合并移动事件，松开位置也必须在点按范围内。
+      if (!tap || event.type !== 'pointerup' || !isTap(tap.start, this.pointer(event, box))) return;
       const { anchor, nodes } = tap.marker;
       if (nodes.length === 1) {
         this.onMine?.(nodes[0]);
@@ -169,16 +206,32 @@ export class WorldMapPanel {
     };
     this.canvas.addEventListener('pointerup', end);
     this.canvas.addEventListener('pointercancel', end);
+    this.canvas.addEventListener('lostpointercapture', end);
     this.canvas.addEventListener('wheel', event => {
       event.preventDefault(); this.zoom(Math.exp(-event.deltaY * .001), this.pointer(event));
     }, { passive: false });
+  }
+
+  private selectFilter(filter: ResourceFilter) {
+    this.cancelGesture();
+    this.filter = filter;
+    const titles = { all: '矿脉', mines: '全部矿', normal: '普通矿', rich: '富铁矿', refined: '精铁矿', timber: '矿脉', hearth: '矿脉' };
+    const forest = filter === 'timber' || filter === 'hearth';
+    this.mineralFilter.textContent = titles[filter];
+    this.forestFilter.textContent = filter === 'timber' ? '林木' : filter === 'hearth' ? '营火' : '林场';
+    this.mineralFilter.setAttribute('aria-pressed', String(!forest && filter !== 'all'));
+    this.forestFilter.setAttribute('aria-pressed', String(forest));
+    this.note.textContent = filter === 'hearth' ? '灰色火塘可点火，橙色营火可休息' :
+      '数字为可采数量，点数字放大，点单个图标导航';
+    this.draw();
   }
 
   get open(): boolean { return !this.element.hidden; }
 
   setMap(map: GameMap, atlas: HTMLCanvasElement | null): void {
     this.mineStates.clear();
-    this.markers = []; this.tap = undefined;
+    this.cancelGesture();
+    this.hitResource = undefined;
     this.map = map; this.atlas = atlas; this.view = null;
     this.center = { x: map.size / 2, z: map.size / 2 };
     this.scale = SIDE / map.size;
@@ -188,7 +241,8 @@ export class WorldMapPanel {
   setQuestMarkers(markers: readonly QuestMarker[]): void { this.questMarkers = markers; if (this.open) this.draw(); }
 
   setPlayer(x: number, z: number, yaw: number): void {
-    if ((!this.mineMode || !this.open) && x === this.player.x && z === this.player.z && yaw === this.yaw) return;
+    if (x === this.player.x && z === this.player.z && yaw === this.yaw &&
+      (!this.open || this.lastSecond === Math.floor(this.clock() / 1000))) return;
     this.player = { x, z }; this.yaw = yaw;
     if (!this.open) return;
     const now = performance.now();
@@ -214,6 +268,7 @@ export class WorldMapPanel {
       ctx.putImageData(pixels, 0, 0);
       this.atlas = atlas;
     }
+    this.selectFilter('all');
     this.element.hidden = false;
     this.center = { x: this.map.size / 2, z: this.map.size / 2 };
     this.scale = SIDE / this.map.size;
@@ -222,12 +277,26 @@ export class WorldMapPanel {
   }
 
   hide(): void {
-    this.element.hidden = true; this.pointers.clear();
-    this.markers = []; this.tap = undefined;
+    this.element.hidden = true;
+    this.cancelGesture();
+    this.hitResource = undefined;
   }
 
-  private pointer(event: MouseEvent): Point {
-    const box = this.canvas.getBoundingClientRect();
+  private cancelGesture(): void {
+    this.pointers.clear();
+    this.gestureBox = undefined;
+    this.tap = undefined;
+  }
+
+  // 转屏时可能先收到松手、再收到尺寸通知，不能用新画布解释旧触点。
+  private checkGestureBox(box: DOMRect): boolean {
+    const old = this.gestureBox;
+    if (!old || (old.x === box.x && old.y === box.y && old.width === box.width && old.height === box.height)) return true;
+    this.cancelGesture();
+    return false;
+  }
+
+  private pointer(event: MouseEvent, box = this.canvas.getBoundingClientRect()): Point {
     return { x: (event.clientX - box.left) * SIDE / box.width,
       z: (event.clientY - box.top) * SIDE / box.height };
   }
@@ -270,14 +339,16 @@ export class WorldMapPanel {
     ctx.clearRect(0, 0, resolution, resolution);
     this.view.draw(ctx, resolution, this.center, this.scale * resolution / SIDE);
     ctx.setTransform(resolution / side, 0, 0, resolution / side, 0, 0);
-    this.markers = this.mineMode ? layoutMineMarkers(this.mines, this.player, this.center, scale, side) : [];
-    paintMapLabels(ctx, map, side, scale, this.center, this.player, this.yaw, this.questMarkers, this.markers);
-    if (!this.markers.length) return;
+    const { markers, labels, hitResource } = paintMapLabels(ctx, map, side, scale, this.center, this.player, this.yaw, this.questMarkers, this.filter);
+    this.hitResource = hitResource;
     const now = this.clock();
+    this.lastSecond = Math.floor(now / 1000);
+    if (!markers.length) return;
     ctx.save(); ctx.textAlign = 'center'; ctx.lineWidth = 2; ctx.font = mapFont('hud', 11);
+    ctx.lineJoin = 'round';
     // 先画引线，再画图标。偏移可能在任意方向，靠近人物的一端留出箭头的位置。
-    ctx.strokeStyle = '#573850';
-    for (const { x, z, anchor } of this.markers) {
+    ctx.lineWidth = 1.2; ctx.strokeStyle = '#643c28b5';
+    for (const { x, z, anchor } of markers) {
       const dx = side / 2 + (anchor.x - this.center.x) * scale - x;
       const dz = side / 2 + (anchor.z - this.center.z) * scale - z;
       const length = Math.hypot(dx, dz);
@@ -285,55 +356,31 @@ export class WorldMapPanel {
       ctx.beginPath(); ctx.moveTo(x, z);
       ctx.lineTo(x + dx * (1 - 11 / length), z + dz * (1 - 11 / length)); ctx.stroke();
     }
-    for (const { x, z: y, nodes } of this.markers) {
-      const node = nodes[0];
-      if (nodes.length > 1) {
-        const available = nodes.filter(n => {
-          const s = this.mineStates.get(n.id);
-          if (n.kind==='hearth') return s?.phase==='cooldown' && s.until>now;
-          return !s || s.phase === 'ready' || (s.phase === 'cooldown' && s.until <= now);
-        }).length;
-        ctx.save();
-        ctx.translate(x, y);
-        if (node.kind==='timber' || node.kind==='hearth') woodlandMark(ctx,node.kind,!!available);
-        else picks(ctx);
-        ctx.fillStyle = !available ? '#d7d4d1' : node.mine === 'normal' ? '#54e1df' : '#ffdc82';
-        ctx.strokeStyle = '#362039';
+    ctx.lineWidth = 2;
+    for (const marker of markers) {
+      const { x, z, nodes } = marker;
+      const node = nodes[0], group = nodes.length > 1;
+      const available = nodes.filter(n => resourceActive(n, this.mineStates.get(n.id), now)).length;
+      ctx.save();
+      ctx.translate(x, z);
+      if (marker.iconScale) ctx.scale(marker.iconScale, marker.iconScale);
+      if (node.kind === 'timber' || node.kind === 'hearth') woodlandMark(ctx, node.kind, !!available);
+      else if (node.mine) oreMark(ctx, node.mine, !!available, group);
+      if (group) {
+        ctx.fillStyle = available ? '#ffedbf' : '#d7d4d1';
+        ctx.strokeStyle = '#412614'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(MINE_BADGE.x, MINE_BADGE.z, MINE_BADGE.radius, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#31173c'; ctx.fillText(String(available), MINE_BADGE.x, MINE_BADGE.z + 4);
-        ctx.restore();
-        continue;
+        ctx.fillStyle = '#321b0d'; ctx.fillText(String(available), MINE_BADGE.x, MINE_BADGE.z + 4);
       }
+      ctx.restore();
       const state = this.mineStates.get(node.id);
-      const seconds = state ? Math.ceil((state.until - now) / 1000) : 0;
-      if (node.kind==='timber' || node.kind==='hearth') {
-        const active = state?.phase==='cooldown' && seconds>0;
-        ctx.save();
-        ctx.translate(x,y);
-        woodlandMark(ctx,node.kind,node.kind==='hearth' ? active : state?.phase==='ready');
-        if (active && scale>=2.5) {
-          const left=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-          ctx.fillStyle='#fff3d3';ctx.strokeStyle='#302316';
-          ctx.strokeText(left,0,-13);ctx.fillText(left,0,-13);
-        }
-        ctx.restore();
-        continue;
-      }
-      const rich = node.mine === 'rich', core = node.mine === 'core', r = core ? 10 : rich || isSilver(node) ? 9 : 7;
-      const busy = state?.phase === 'opening' || state?.phase === 'settling';
-      ctx.strokeStyle = core ? '#ffda72' : '#302316';
-      ctx.fillStyle = seconds > 0 || busy ? '#979388' : isSilver(node) ? '#9c53d9' : rich ? '#ffcb44' : '#54e1df';
-      const diamond = (cx: number) => {
-        ctx.beginPath(); ctx.moveTo(cx, y-r); ctx.lineTo(cx+r*.74,y); ctx.lineTo(cx,y+r); ctx.lineTo(cx-r*.74,y);
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-      };
-      if (core) diamond(x - 4);
-      diamond(core ? x + 4 : x);
-      ctx.strokeStyle = '#302316';
-      if (seconds > 0 && state?.phase === 'cooldown') {
-        const left = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
-        ctx.fillStyle = '#fff3d3'; ctx.strokeText(left,x,y-12); ctx.fillText(left,x,y-12);
-      }
+      if (group || state?.phase !== 'cooldown' || state.until <= now || (!node.mine && scale < 2.5)) continue;
+      const seconds = Math.ceil((state.until - now) / 1000);
+      const left = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+      const at = labels.place(marker, ctx.measureText(left).width, 11, ['above', 'below', 'left', 'right'], 13, 'nearby');
+      if (!at) continue;
+      ctx.fillStyle = '#fff3d3'; ctx.strokeStyle = '#302316';
+      ctx.strokeText(left, at.x, at.z + 4); ctx.fillText(left, at.x, at.z + 4);
     }
     ctx.restore();
   }
