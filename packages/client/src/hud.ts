@@ -137,7 +137,9 @@ export class Hud {
     this.mana = mana; this.maxMana = max; this.manaBar.hidden = max <= 0;
     this.manaFill.style.width = `${max ? mana / max * 100 : 0}%`;
     this.manaFill.style.backgroundColor = this.classId === 'archer' ? '#57b688' : '';
-    this.manaText.textContent = `${this.classId === 'archer' ? '专注' : '法力'} ${Number(mana.toFixed(2))} / ${max}`;
+    const value = `${Number(mana.toFixed(2))} / ${max}`;
+    this.manaText.textContent = `${this.classId === 'archer' ? '专注' : '法力'} ${value}`;
+    this.bag.setResource(max > 0 ? value : '—');
     this.manaBar.setAttribute('aria-label', this.manaText.textContent);
     this.updateCooldown(performance.now());
   }
@@ -703,7 +705,7 @@ export class Hud {
 
   get attributes() { return this.bag.attributes; }
   setAttributes(state: AttributeState): void {
-    this.attributes.update(state);
+    this.bag.setAttributes(state);
     this.attributeButton.hidden = state.remaining <= 0;
     this.attributeButton.title = this.attributeButton.ariaLabel = `分配属性点，剩余 ${state.remaining} 点`;
   }
@@ -754,7 +756,7 @@ export class Hud {
     this.onBeforePanelOpen?.();
     this.bag.show();
     this.syncPanels();
-    this.bag.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.bag.revealCharacter();
     this.onPanelSound?.();
   }
 

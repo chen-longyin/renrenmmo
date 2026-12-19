@@ -1,6 +1,6 @@
 import { type OwnRank, rankEmblem, rankRequirement, setOwnRank } from './militaryBadge';
 import { canEquip, canEquipClass, meetsRank, setProgress, activeSetBonuses, CLASS_NAMES } from '@mmo/shared';
-import type { CharacterClass } from '@mmo/shared';
+import type { AttributeState, CharacterClass } from '@mmo/shared';
 import { ACTION_DRAG_TYPE } from './actionBindings';
 import {
   BAG_SIZE,
@@ -83,6 +83,10 @@ export class BagPanel {
   private readonly name = uiText('armory-name', '');
   private readonly rankLabel = uiText('own-rank', '');
   private readonly home = uiText('armory-home', '');
+  private readonly strength = uiText('armory-value', '—');
+  private readonly dexterity = uiText('armory-value', '—');
+  private readonly resourceLabel = uiText('armory-resource', '法力');
+  private readonly resource = uiText('armory-value', '—');
   private readonly wallet = uiText('armory-gold', '0');
   private readonly capacity = uiText('armory-capacity', '');
   private readonly grid = block('pack-grid');
@@ -163,7 +167,10 @@ export class BagPanel {
     const identity = block('armory-identity');
     const affiliation = block('armory-affiliation');
     affiliation.append(this.home, this.honor);
-    identity.append(this.name, this.rankLabel, affiliation);
+    const summary = block('armory-summary');
+    summary.append(uiText('armory-label', '力量'), this.strength, uiText('armory-label', '敏捷'), this.dexterity,
+      this.resourceLabel, this.resource);
+    identity.append(this.name, this.rankLabel, affiliation, summary);
     const stage = block('paperdoll');
     const compass = block('doll-compass');
     compass.ariaHidden = 'true';
@@ -269,6 +276,8 @@ export class BagPanel {
 
   resetBagRequests(): void {
     this.attributes.disconnect();
+    this.strength.textContent = this.dexterity.textContent = this.resource.textContent = '—';
+    this.resourceLabel.textContent = '法力';
     this.pendingEquip = undefined;
     this.pendingSwap = false;
     this.runePending = false;
@@ -278,6 +287,18 @@ export class BagPanel {
 
   private readonly honor = uiText('armory-honor', '');
   setHonor(text: string): void { this.honor.textContent = text; this.honor.hidden = !text; }
+  setAttributes(state: AttributeState): void {
+    this.attributes.update(state);
+    // 人物页只显示服务器已确认的总值，不带加点草稿或试穿中的宝石。
+    this.strength.textContent = String(state.total.strength);
+    this.dexterity.textContent = String(state.total.dexterity);
+    this.resourceLabel.textContent = state.classId === 'archer' ? '专注' : '法力';
+  }
+
+  setResource(value: string): void {
+    this.resource.textContent = value;
+  }
+
   setCharacter(name: string, { faction, appearance, classId = 'adventurer' }: CharacterProfile, assets: CharacterAssets, items: ItemAssets): void {
     this.classId = classId;
     this.portrait = { name, appearance, assets, items };
@@ -290,6 +311,12 @@ export class BagPanel {
     this.tab('character');
     this.showPreview();
     this.render();
+  }
+  revealCharacter(): void {
+    // 面板层显示后才能复位滚动。小屏上次可能停在套装区，行囊格仍保留原位置。
+    this.element.scrollTop = 0;
+    for (const pane of this.element.querySelectorAll<HTMLElement>('.armory-body, .armory-character')) pane.scrollTop = 0;
+    this.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   showAttributes(): void { this.tab('attributes'); }
   showForgeEquipment(item: ItemId): void {

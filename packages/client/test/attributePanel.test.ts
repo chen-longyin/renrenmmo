@@ -5,6 +5,8 @@ import { expect, it, vi } from 'vitest';
 import { attributeStats, EMPTY_ALLOCATION, type AddAttributes, type AttributeState } from '@mmo/shared';
 import type { AttributePanel } from '../src/attributePanel';
 import { Game } from '../src/game';
+import type { Hud } from '../src/hud';
+import { setupHud } from './hudFixture';
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
 declare const AttributesUI: typeof import('../src/attributePanel');
@@ -40,6 +42,59 @@ it('加力量仅刷新本人和目标生命上限，经验更新不抹掉加成�
   expect(play).toHaveBeenCalledExactlyOnceWith('levelUp');
   expect(hud.setBanner).toHaveBeenCalledWith(expect.stringContaining('获得 3 点自由属性点'));
 });
+
+it.skipIf(!chromiumPath)('打开背包直接看到已生效属性，法力实时刷新，换角色不沿用旧值', async () => {
+  const fixture = await setupHud(chromiumPath!);
+  try {
+    const allocation = { ...EMPTY_ALLOCATION, strength: 3, dexterity: 5, revision: 1 };
+    const state: AttributeState = { t: 'attributeState', classId: 'mage', level: 30, allocation,
+      ...attributeStats('mage', 30, allocation) };
+    for (const [width, height] of [[1366, 768], [390, 844], [844, 390], [640, 320]]) {
+      const { page, handle } = await fixture.open(width, height, width < 1000);
+      await handle.evaluate((hud: Hud, msg: AttributeState) => {
+        hud.enterPlayer({ name: '星辉', level: msg.level, classId: msg.classId }, 'female');
+        hud.setMana(186.75, msg.maxMana);
+        hud.setAttributes(msg);
+        hud.toggleBag();
+      }, state);
+      const summary = page.locator('.armory-summary');
+      expect(await summary.textContent()).toBe('力量10敏捷12法力186.75 / 187');
+      expect(await summary.evaluate(async (row: HTMLElement) => {
+        await document.fonts.ready;
+        const rect = row.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight && row.scrollWidth <= row.clientWidth &&
+          [...row.children].every(el => {
+            const r = el.getBoundingClientRect();
+            return row.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          });
+      }), `${width}×${height}`).toBe(true);
+      await handle.evaluate((hud: Hud) => hud.setMana(0, 187));
+      expect(await summary.textContent()).toBe('力量10敏捷12法力0 / 187');
+      if (width === 640) {
+        const scroll = await handle.evaluate((hud: Hud) => {
+          const column = document.querySelector<HTMLElement>('.armory-character')!;
+          column.scrollTop = column.scrollHeight;
+          const before = column.scrollTop;
+          hud.closeBag();
+          hud.toggleBag();
+          return { before, after: column.scrollTop };
+        });
+        expect(scroll.before).toBeGreaterThan(0);
+        expect(scroll.after).toBe(0);
+      }
+      await handle.evaluate((hud: Hud) => {
+        hud.closeBag();
+        hud.resetBagRequests();
+        hud.hide();
+        hud.show();
+        hud.enterPlayer({ name: '新兵', level: 1, classId: 'adventurer' }, 'male');
+        hud.toggleBag();
+      });
+      expect(await summary.textContent()).toBe('力量—敏捷—法力—');
+      await page.close();
+    }
+  } finally { await fixture.browser.close(); }
+}, 30_000);
 
 it.skipIf(!chromiumPath)('永久加点只撤销草稿，防连点且只响应对应回执，横竖屏触摸均可用', async () => {
   const { build } = await import('vite');

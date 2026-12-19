@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readBag } from '@mmo/shared';
+import { attributeStats, EMPTY_ALLOCATION, readBag } from '@mmo/shared';
 import { BagPanel } from '../src/bag';
 import { Hud } from '../src/hud';
 import { equipmentPreview } from '../src/itemTooltip';
@@ -27,6 +27,7 @@ describe('穿戴请求确认', () => {
       classId: 'mage', level: 1, alive: true, nextEquipId: 1, onEquip: send, bag: slots, element: { hidden: true },
       tooltip: { setEquipment: vi.fn(), hide: vi.fn() }, notice: { textContent: '' },
       discardDialog: { pending: false, inventory: vi.fn(), close: vi.fn(), reset: vi.fn() },
+      strength: {}, dexterity: {}, resourceLabel: {}, resource: {},
       attributes: { clearDraft: vi.fn(), disconnect: vi.fn() }, preview: { hide: vi.fn() },
     });
     const equip = () => bag['requestEquip']('mage_staff_1', 0);
@@ -108,14 +109,15 @@ function setup() {
     canHealReason: '生命已满', bag: readBag({ mana_potion: 3 }), gear: {},
     choice: { item: 'mana_potion', index: 0 }, element: { hidden: false }, detail,
     discardDialog: { pending: false, close: vi.fn() }, closeContextMenu: closeMenu,
-    attributes: { setAlive: vi.fn() },
+    attributes: { setAlive: vi.fn(), update: vi.fn() },
+    strength: new Element(), dexterity: new Element(), resourceLabel: new Element(), resource: new Element(),
     render: () => bag['renderDetail'](equipmentPreview({}, {}, {})),
   });
   const hud: Hud = Object.create(Hud.prototype);
   Object.assign(hud, {
     classId: 'mage', mana: 0, maxMana: 100, currentHp: 100, maxHp: 100,
     potionReadyAt: 0, level: 15, currentItems: { mana_potion: 3 }, skillCooldowns: {},
-    manaBar: new Element(), manaText: new Element(), manaFill: new Element(),
+    manaBar: new Element(), manaText: new Element(), manaFill: new Element(), attributeButton: new Element(),
     player: { element: { classList: { toggle() {} } } }, bag,
     actionBar: { update: vi.fn() },
   });
@@ -127,12 +129,31 @@ function setup() {
   return { update, button, closeMenu, hud };
 }
 
+it('背包显示已确认的力量、敏捷总值，宝石变化时保留当前专注', () => {
+  const { hud } = setup();
+  const bag = hud['bag'];
+  const allocation = { ...EMPTY_ALLOCATION, strength: 2, dexterity: 11 };
+  const sync = (dexterity: number) => hud.setAttributes({
+    t: 'attributeState', classId: 'archer', level: 15, allocation,
+    ...attributeStats('archer', 15, allocation, { strength: 0, dexterity, intelligence: 0 }),
+  });
+  hud.setMana(43, 100);
+  sync(2);
+  expect(bag['strength'].textContent).toBe('9');
+  expect(bag['dexterity'].textContent).toBe('27');
+  sync(0);
+  expect(bag['dexterity'].textContent).toBe('26');
+  expect(bag['resourceLabel'].textContent).toBe('专注');
+  expect(bag['resource'].textContent).toBe('43 / 100');
+});
+
 describe('已打开的法力药水详情', () => {
   it('法力仅在展示时保留最多两位小数', () => {
     const { hud, update } = setup();
     for (const [mana, label] of [[94.5, '94.5'], [94.749999999, '94.75'], [100, '100']] as const) {
       update(mana);
       expect(hud['manaText'].textContent).toBe(`法力 ${label} / 100`);
+      expect(hud['bag']['resource'].textContent).toBe(`${label} / 100`);
       expect(hud['mana']).toBe(mana);
     }
   });
