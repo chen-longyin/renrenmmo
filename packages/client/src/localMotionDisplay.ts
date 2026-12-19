@@ -11,6 +11,15 @@ type MotionDisplayState =
 
 const RECOVERY_MS = 150;
 
+// 头尾各用一成时间匀加减速，中段匀速。低帧率时避免把大半校正挤在中间一帧。
+function stopProgress(t: number): number {
+  const ramp = .1;
+  const speed = 1 / (1 - ramp);
+  if (t < ramp) return speed * t * t / (2 * ramp);
+  if (t > 1 - ramp) return 1 - speed * (1 - t) * (1 - t) / (2 * ramp);
+  return speed * (t - ramp / 2);
+}
+
 /** 本人脚下实际画出的位置。寻路、快照比较和交互距离始终读取 LocalPlayer 的模拟位置。 */
 export class LocalMotionDisplay implements Point {
   x = 0;
@@ -105,7 +114,7 @@ export class LocalMotionDisplay implements Point {
       // 若慢帧使模拟落后，显示最多走到本帧已校正的位置。
       const dx = simulated.x - state.from.x, dz = simulated.z - state.from.z;
       const available = Math.hypot(dx, dz);
-      const travel = state.distance * t * t * (3 - 2 * t);
+      const travel = state.distance * stopProgress(t);
       const k = available > travel ? travel / available : 1;
       this.x = state.from.x + dx * k;
       this.z = state.from.z + dz * k;

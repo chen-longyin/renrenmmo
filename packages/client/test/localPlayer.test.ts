@@ -149,6 +149,24 @@ describe('键盘停步确认', () => {
     expect(local.display.x).toBe(end);
   });
 
+  it('低帧率时校正不会集中在中间一帧，也不延长停步', () => {
+    const { local, time } = tap(300);
+    local.update(.06, 300);
+    const end = local.x - .36;
+    time.mockReturnValue(450);
+    local.confirmStop(2, 500, end, 80);
+    for (let i = 1; i <= 4; i++) {
+      const before = local.display.x;
+      local.update(.06, 450 + i * 60);
+      expect(before - local.display.x).toBeLessThan(.11);
+      expect(local.display.x).toBeGreaterThanOrEqual(end);
+    }
+    // 240 毫秒时显示已追上模拟。下一帧按原逻辑消除小于两厘米的尾差。
+    expect(local.display.x).toBe(local.x);
+    local.update(.06, 750);
+    expect(local.display.x).toBe(end);
+  });
+
   it('120 帧下的小幅停步校正不会在对齐尾段时突跳', () => {
     const { local, time } = tap(300);
     local.update(1 / 120, 300);
