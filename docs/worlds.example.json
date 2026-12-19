@@ -1,0 +1,36 @@
+[
+  {
+    "id": "brook",
+    "instance": "one",
+    "label": "溪谷",
+    "version": "1.0.0",
+    "sdk": {
+      "major": 1,
+      "minMinor": 0
+    },
+    "seed": 20261127,
+    "revision": "valley-16",
+    "digest": "f61404305e663f7fe660817722244ad172284a93f4cb8244bd74fc9336a91382",
+    "required": [
+      "valley"
+    ],
+    "optional": []
+  },
+  {
+    "id": "ridge",
+    "instance": "two",
+    "label": "山谷",
+    "version": "1.0.0",
+    "sdk": {
+      "major": 1,
+      "minMinor": 0
+    },
+    "seed": 20261127,
+    "revision": "valley-16",
+    "digest": "f61404305e663f7fe660817722244ad172284a93f4cb8244bd74fc9336a91382",
+    "required": [
+      "valley"
+    ],
+    "optional": []
+  }
+]
