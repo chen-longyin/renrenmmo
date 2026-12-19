@@ -1,6 +1,8 @@
 import type { SkillPolicy } from './skillSource';
 import type { RegularMonsterKind } from '../monsters';
 import type { GameMap } from '../map';
+import { isFaction, villageAt, type Village } from '../villages';
+import { MAX_PATH_EXPANSIONS, SAFE_ZONE_RADIUS } from '../constants';
 import type { Point } from '../pathfinding';
 
 /** X 向东、Z 向南，单位米。矩形左闭右开。只有纯数据穿过线程边界。 */
@@ -12,6 +14,8 @@ export interface Space {
   scenery: Rect;
   blocks: (Rect & { kind: 'wall' | 'water' | 'closed' })[];
   places: Place[];
+  /** Verified digest of an optional deployment-provided spatial index. */
+  geometry?: string;
   skillPolicy?: SkillPolicy;
   journal?: 'first-hit-v1';
   /** 仅引用坐标已校验的地点，战斗属性和掉落由宿主决定。 */
@@ -46,6 +50,8 @@ export function validateSpace(s: Space): Space {
     if (!valid(r) || !contains(s.bounds, r) || !['wall', 'water', 'closed'].includes(r.kind))
       throw new Error('Invalid obstacle');
   }
+  if (s.geometry !== undefined && (typeof s.geometry !== 'string' || !/^[0-9a-f]{64}$/.test(s.geometry) || s.blocks.length))
+    throw new Error('Invalid geometry descriptor');
   if (s.journal !== undefined && (s.journal !== 'first-hit-v1' || !s.encounters?.length))
     throw new Error('Unsupported world journal or missing encounters');
   if (s.skillPolicy !== undefined && s.skillPolicy !== 'blade-v1') throw new Error('Unsupported skill policy');
@@ -53,7 +59,7 @@ export function validateSpace(s: Space): Space {
   for (const p of s.places) {
     if (typeof p?.id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(p.id) || ids.has(p.id) ||
         typeof p.label !== 'string' || !p.label.trim() || p.label.length > 40 ||
-        (p.spawn !== undefined && typeof p.spawn !== 'boolean') || !canStand(s, p.x, p.z))
+        (p.spawn !== undefined && typeof p.spawn !== 'boolean') || !inFreeBounds(s, p.x, p.z))
       throw new Error('Invalid place');
     ids.add(p.id);
   }
@@ -100,7 +106,65 @@ export function bridgeDecks(s: Space): Rect[] {
   }
   return decks;
 }
+/** Bounds routing work even for dense, multi-kilometre navigation indices. */
+export const INDEX_ROUTE_LIMIT = 1024;
+
+export interface Geometry {
+  readonly digest: string;
+  readonly villages?: readonly Village[];
+  stand(x: number, z: number): boolean;
+  visible(x: number, z: number, tx: number, tz: number): boolean;
+  // Bounded requests (steering, monster AI) must not expand a whole region.
+  route(a: Point, b: Point, maxExpansions?: number): Point[] | null;
+}
+
+const bindings = new WeakMap<Space, Geometry>();
+
+/** Rebind on each worker after structured clone. A missing index never becomes empty land. */
+export function bindGeometry(s: Space, geo: Geometry): void {
+  if (!s.geometry || s.geometry !== geo.digest || bindings.has(s) ||
+      geo.villages?.some(v => !isFaction(v.faction) || !v.name || !inFreeBounds(s, v.x, v.z) || !geo.stand(v.x, v.z)) ||
+      s.places.some(p => !geo.stand(p.x, p.z))) throw new Error('Incompatible map index');
+  bindings.set(s, geo);
+}
+
+export function spaceVillages(s: Space): Village[] {
+  return bindings.get(s)?.villages?.map(v => ({ ...v })) ?? [];
+}
+
+/** A second pathfinder for monsters only. Keep the player's geometry unchanged. */
+export function blockVillages(s: Space, villages: readonly Village[]): Space {
+  const source = bindings.get(s);
+  if (!source || !villages.length) return s;
+  const copy = { ...s };
+  bindings.set(copy, {
+    digest: source.digest,
+    stand: (x, z) => !villageAt(villages, x, z) && source.stand(x, z),
+    route: (a, b, limit) => source.route(a, b, limit),
+    visible(x, z, tx, tz) {
+      if (!source.visible(x, z, tx, tz)) return false;
+      const dx = tx - x, dz = tz - z;
+      for (const v of villages) {
+        const t = Math.max(0, Math.min(1, ((v.x - x) * dx + (v.z - z) * dz) / (dx * dx + dz * dz || 1)));
+        // Only visit cells along segments near this small sanctuary.
+        if (Math.hypot(v.x - x - t * dx, v.z - z - t * dz) > SAFE_ZONE_RADIUS + 1) continue;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) * 2));
+        for (let i = 0; i <= steps; i++) {
+          if (villageAt(villages, x + i * dx / steps, z + i * dz / steps)) return false;
+        }
+        break;
+      }
+      return true;
+    },
+  });
+  return copy;
+}
+
 export function canStand(s: Space, x: number, z: number): boolean {
+  return inFreeBounds(s, x, z) && (!s.geometry || bindings.get(s)?.stand(x, z) === true);
+}
+
+function inFreeBounds(s: Space, x: number, z: number): boolean {
   const b = s.bounds;
   if (!Number.isFinite(x) || !Number.isFinite(z) ||
       x < b.x + clearance || z < b.z + clearance ||
@@ -130,6 +194,8 @@ function hits(r: Rect, x: number, z: number, dx: number, dz: number): boolean {
 }
 
 export function clearSegment(s: Space, x: number, z: number, tx: number, tz: number): boolean {
+  if (s.geometry) return inFreeBounds(s, x, z) && inFreeBounds(s, tx, tz)
+    && bindings.get(s)?.visible(x, z, tx, tz) === true;
   return canStand(s, x, z) && canStand(s, tx, tz) &&
     !s.blocks.some(r => hits(r, x, z, tx - x, tz - z));
 }
@@ -149,6 +215,14 @@ export function nearestStand(s: Space, target: Point, range = 8): Point | null {
     if (d <= distance && canStand(s, x, z)) { best = { x, z }; distance = d; }
   }
   return best;
+}
+
+/** 外部几何与异步 worker 均只提供候选路径。调用者必须用自己的当前空间复核每段。 */
+export function validSpaceRoute(space: Space, path: readonly Point[], from: Point, to: Point): boolean {
+  if (path.length < 2 || path.length > (space.geometry ? INDEX_ROUTE_LIMIT : 258)) return false;
+  const last = path[path.length - 1];
+  if (path[0].x !== from.x || path[0].z !== from.z || last.x !== to.x || last.z !== to.z) return false;
+  return path.every((p, i) => !i || clearSegment(space, path[i - 1].x, path[i - 1].z, p.x, p.z));
 }
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -177,6 +251,11 @@ export class SpaceNavigation {
     const s = this.space;
     if (!canStand(s, start.x, start.z) || !canStand(s, goal.x, goal.z)) return null;
     if (clearSegment(s, start.x, start.z, goal.x, goal.z)) return [start, goal];
+    if (s.geometry) {
+      if (!(limit > 0)) return null;
+      const path = bindings.get(s)?.route(start, goal, limit < MAX_PATH_EXPANSIONS ? limit : undefined);
+      return path && validSpaceRoute(s, path, start, goal) ? path : null;
+    }
     const n = this.nodes.length, prev = new Int32Array(n).fill(-1);
     const g = this.nodes.map(p => clearSegment(s, start.x, start.z, p.x, p.z) ? distance(start, p) : Infinity);
     const h = this.nodes.map(p => distance(goal, p)), closed = new Uint8Array(n);

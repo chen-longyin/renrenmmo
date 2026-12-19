@@ -1105,6 +1105,23 @@ describe('键盘移动接入', () => {
     expect(play).toHaveBeenCalledTimes(5);
   });
 
+  it('仅密集地形的键盘首段扣除寻路耗时，默认地图仍沿用调用方帧时间', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(229);
+    try {
+      for (const regional of [false, true]) {
+        const s = gameSetup();
+        if (regional) Reflect.set(s.map, 'space', { geometry: 'a'.repeat(64) });
+        const from = { x: self.x, z: self.z }, to = { x: self.x + 4, z: self.z };
+        expect(s.call('sendKeyboardStep', from, to, 0)).toBe(true);
+        s.local.stopMovement(279, 1);
+        expect(s.local.x - self.x).toBeCloseTo((regional ? .050 : .279) * MOVE_SPEED, 5);
+        expect(s.messages).toEqual([{ t: 'moveTo', ...to, keyboard: true }]);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('W 按住时快速按下和松开 D，两次改向都立即替换原路线', () => {
     const s = gameSetup(), keys = Reflect.get(s.game, 'keyboard') as KeyboardMovement;
     keys.press('KeyW'); s.call('beginKeyboard'); s.call('updateKeyboard', 0, true);

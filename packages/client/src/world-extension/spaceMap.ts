@@ -1,3 +1,4 @@
+import { regionView } from './regionView';
 import { bridgeDecks, SpaceProjection, type Point, type Rect, type Space } from '@mmo/shared';
 import { mapFont } from '../mapFonts';
 
@@ -12,8 +13,13 @@ export function drawSpace(ctx: CanvasRenderingContext2D, s: Space, view: SpacePr
   ctx.save();
   ctx.fillStyle = '#3b382d';
   ctx.fillRect(0, 0, side, side);
-  area(s.bounds, '#abb680');
-  area({ ...s.bounds, x: s.slope.start, w: s.slope.end - s.slope.start }, '#c4b272');
+  if (s.geometry) {
+    const p = view.project(s.bounds);
+    ctx.drawImage(regionView(s).atlas, p.x, p.z, s.bounds.w * scale, s.bounds.d * scale);
+  } else {
+    area(s.bounds, '#abb680');
+    area({ ...s.bounds, x: s.slope.start, w: s.slope.end - s.slope.start }, '#c4b272');
+  }
   for (const r of s.blocks) area(r, r.kind === 'water' ? '#38788b' : r.kind === 'wall' ? '#72422a' : '#524b3c');
   for (const r of bridgeDecks(s)) area(r, '#ecd393');
   ctx.font = mapFont('hud', 14);
@@ -21,6 +27,7 @@ export function drawSpace(ctx: CanvasRenderingContext2D, s: Space, view: SpacePr
   ctx.textAlign = 'center';
   const used: Point[] = [];
   for (const place of s.places) {
+    if (scale < .5 && s.encounters?.some(row => row.place === place.id)) continue;
     const p = view.project(place);
     if (p.x < 0 || p.z < 0 || p.x >= side || p.z >= side) continue;
     ctx.fillStyle = place.spawn ? '#fff4c8' : '#a8642b';

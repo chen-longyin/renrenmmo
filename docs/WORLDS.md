@@ -36,3 +36,5 @@ HOST=127.0.0.1 PORT=8101 pnpm --filter @mmo/server start
 运行 `pnpm typecheck`、`pnpm build`、`pnpm fonts:check`、`pnpm test`。数据库测试只使用专用的临时 `MMO_TEST_DATABASE_URL`，不要对运行中的角色库执行测试。另应验证重复 ID、错服客户端、重复启动、错库及移除配置后重新构建的默认服。
 
 回退前停止接入，等服务正常关闭。保留目录和各角色库的一致备份。删除上述世界变量，恢复旧服的数据库与 Redis 配置及默认静态目录，重新构建并启动默认服。旧版进程不得连接命名世界库。命名实例需要原目录、原角色库和对应清单一起恢复，禁止手工移除归属标记。
+
+世界扩展的入口、模块归属和配置边界见[目录说明](WORLD_EXTENSION_STRUCTURE.md)。

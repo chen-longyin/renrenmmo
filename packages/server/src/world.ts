@@ -147,6 +147,9 @@ import {
   villagePvpProblem,
   villagePosition,
   villagePositions,
+  spaceVillages,
+  blockVillages,
+  validSpaceRoute,
 } from '@mmo/shared';
 import { addRune, readRunePouch, socketProblem, socketRune, unsocketProblem, unsocketRune } from '@mmo/shared';
 import type { RuneErrorReason, RunePouch, RuneTarget } from '@mmo/shared';
@@ -457,9 +460,10 @@ export class World {
     if (map.space?.journal && persistence?.firstHit) {
       this.recordFirstHit = firstHitRecorder(id => this.getSaveState(id), persistence.firstHit.bind(persistence));
     }
-    this.villages = map.space ? [] : villagePositions(map.size);
-    this.merchants = this.villages.map(({ faction }) => merchantPosition(map.size, faction));
-    this.warehouses = this.villages.map(({ faction }) => warehousePosition(map.size, faction));
+    this.villages = map.space ? spaceVillages(map.space) : villagePositions(map.size);
+    const vendors = map.space ? [] : this.villages;
+    this.merchants = vendors.map(({ faction }) => merchantPosition(map.size, faction));
+    this.warehouses = vendors.map(({ faction }) => warehousePosition(map.size, faction));
     this.questSites = patrolSites(map);
     this.storySites = map.sites?.story ?? placeStorySites(map);
     this.pathfinder = new Pathfinder(map);
@@ -3089,7 +3093,7 @@ export class World {
       const p = this.players.get(result.id);
       if (!p || p.moveSeq !== result.seq || p.pathJobSeq !== result.seq || p.dead || p.disconnectedUntil !== null) continue;
       // 异步线程只提供候选路径，跨版本或失效的折线不能绕开服务端碰撞。
-      if (this.map.space && result.path && !this.validRoute(result)) {
+      if (this.map.space && result.path && !validSpaceRoute(this.map.space, result.path, result.from, result.to)) {
         p.pathJobSeq = null;
         continue;
       }
@@ -3166,13 +3170,6 @@ export class World {
       if (result) this.completedPaths.push(...result);
       else for (const job of batch) this.retryPath(job);
     });
-  }
-
-  private validRoute({ path, from, to }: PathResult): boolean {
-    if (!path || path.length < 2 || path.length > 258 ||
-        path[0].x !== from.x || path[0].z !== from.z ||
-        path.at(-1)!.x !== to.x || path.at(-1)!.z !== to.z) return false;
-    return path.every((p, i) => !i || this.pathfinder.lineOfSight(path[i - 1].x, path[i - 1].z, p.x, p.z));
   }
 
   private retryPath(job: PathJob): void {
@@ -5029,7 +5026,7 @@ export class World {
   }
 
   private randomSpawn(faction: Faction = 'stonewatch'): Point {
-    if (this.map.space) return spawnPoint(this.map.space, 0);
+    if (this.map.space) return spawnPoint(this.map.space, Number(!!this.map.space.geometry && faction === 'tidebound'));
     const center = villagePosition(this.map.size, faction);
     for (let i = 0; i < 50; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -5065,6 +5062,7 @@ export class World {
  * 这样怪物的任何路线（追击、脱战回家）都不会穿过安全区，不需要在 AI 里到处单独判断。
  */
 function withSafeZonesBlocked(map: GameMap, villages: readonly Village[]): GameMap {
+  if (map.space) return { ...map, space: blockVillages(map.space, villages) };
   const size = map.size;
   const blocked = map.blocked.slice();
   const reach = Math.ceil(SAFE_ZONE_RADIUS) + 1;

@@ -1,3 +1,4 @@
+// 注册表只描述可序列化的世界身份。模块路径由可信部署侧提供。
 import { MAP_LAYOUT_VERSION } from '../constants';
 
 /** 清单只描述受信任部署提供的公开数据，不能指定可执行模块、数据库或服务器地址。 */
@@ -22,7 +23,7 @@ export interface WorldSelection {
 }
 
 const identifier = /^[a-z][a-z0-9-]{0,31}$/;
-const capabilities = new Set(['valley', 'wide', 'space', 'encounters', 'blade-v1', 'first-hit-v1']);
+const capabilities = new Set(['valley', 'wide', 'space', 'encounters', 'blade-v1', 'first-hit-v1', 'geometry-v1']);
 const fields = ['id', 'instance', 'label', 'version', 'sdk', 'seed', 'revision', 'digest', 'required', 'optional'];
 
 function validId(value: unknown): value is string {
@@ -46,6 +47,7 @@ function validate(value: unknown): WorldManifest {
   }
   const all = [...m.required, ...m.optional];
   if (new Set(all).size !== all.length || m.required.includes('valley') === m.required.includes('space') ||
+      (m.required.includes('geometry-v1') && !m.required.includes('space')) ||
       (m.required.includes('first-hit-v1') && !m.required.includes('encounters')) ||
       (m.required.includes('blade-v1') && !m.required.includes('space')) ||
       (m.required.includes('encounters') && !m.required.includes('space')) ||

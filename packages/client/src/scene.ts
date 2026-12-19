@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { merchantPosition, warehousePosition, SAFE_ZONE_RADIUS, villagePositions, valleySky, VALLEY_NOON_MS } from '@mmo/shared';
 import type { GameMap, Point } from '@mmo/shared';
 import { Footprints } from './footprints';
+import { regionView, type RegionLayer } from './world-extension/regionView';
 import { spaceSurface } from './world-extension/spaceSurface';
 import { createLandscape } from './landscape';
 import type { LandscapeTextures, TerrainLayerData } from './terrain';
@@ -29,6 +30,7 @@ export class WorldScene {
   private readonly light = new ValleyLight();
   private lastPhase = -Infinity;
   readonly environment?: WorldEnvironment;
+  readonly region?: RegionLayer;
   private finish?: FrameFinish;
   private readonly landscape: ReturnType<typeof createLandscape>;
   private readonly fog = new THREE.Fog(0, FOG_NEAR, FOG_FAR);
@@ -40,7 +42,7 @@ export class WorldScene {
     const scene = this.scene;
     scene.background = this.light.horizon;
     scene.fog = this.fog;
-    scene.add(this.light.ambient);
+    if (!map.space?.geometry) scene.add(this.light.ambient);
     this.setDayPhase(VALLEY_NOON_MS);
     const sun = this.light.sun;
     sun.castShadow = true;
@@ -54,9 +56,10 @@ export class WorldScene {
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.03;
     sun.shadow.radius = 1.65;
-    scene.add(sun, sun.target);
+    if (!map.space?.geometry) scene.add(sun, sun.target);
 
-    this.landscape = map.space ? spaceSurface(map.space, environment ? textures : undefined) : createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
+    if (map.space?.geometry) this.region = regionView(map.space).mount(scene, renderer);
+    this.landscape = this.region ?? (map.space ? spaceSurface(map.space, environment ? textures : undefined) : createLandscape(map, textures, nature, prepared, this.reflections.surfaces));
     this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles);
     if (map.space) {
       scene.add(this.landscape.group, this.footprints.mesh);
@@ -101,6 +104,7 @@ export class WorldScene {
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    if (this.region) return this.region.draw(renderer, this.scene, camera);
     this.finish = FrameFinish.present(renderer, this.scene, camera, this.finish,
       this.reduced ? undefined : this.environment?.vignette);
   }

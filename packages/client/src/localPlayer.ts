@@ -1,3 +1,4 @@
+import { RegionMovementClock } from './world-extension/regionMovementClock';
 import {
   CLIENT_INTERACTION_RANGE,
   CLIENT_MOVE_DISTANCE,
@@ -53,6 +54,11 @@ export class LocalPlayer implements Mover {
   private motion?: CombatMotion;
   private jumpRunPath: Point[] | null = null;
   private keyboardAt?: number;
+  private clock?: RegionMovementClock;
+  private get regionClock() {
+    if (!this.map.space?.geometry) return;
+    return this.clock ??= new RegionMovementClock();
+  }
   private stopRequestedAt?: number;
   private pendingStop?: { seq: number; expires: number };
   private confirmedThrough = -Infinity;
@@ -69,11 +75,13 @@ export class LocalPlayer implements Mover {
   }
   /** 已获确认的跳跃或翻滚会继续到落点，只取消后续行走。 */
   stopMovement(now = performance.now(), seq?: number, jumpGoal?: Point | null): void {
-    if (seq !== undefined) this.advanceKeyboard(now, jumpGoal);
+    const unobserved = !this.motion && this.regionClock?.missedStop(this.keyboardAt, now);
+    if (seq !== undefined && !unobserved) this.advanceKeyboard(now, jumpGoal);
     if (!this.motion) {
       this.path = null; this.moving = false; this.following = false;
     }
     this.keyboardAt = undefined;
+    this.clock?.reset();
     this.pendingStop = seq !== undefined && !this.motion ? { seq, expires: now + MOVE_STOP_TIMEOUT_MS } : undefined;
     this.jumpRunPath = null;
     this.stopRequestedAt = now;
@@ -86,7 +94,8 @@ export class LocalPlayer implements Mover {
     }
     if (this.keyboardAt === undefined || now <= this.keyboardAt) return;
     // 即使渲染帧间隔超过 100 毫秒，也只走已经提交的这一段，到拐点就停。
-    const distance = keyboardDistance(this.keyboardAt, now, this.speedFactor);
+    const start = this.regionClock?.start(this.keyboardAt, now, !!this.jumpRunPath) ?? this.keyboardAt;
+    const distance = keyboardDistance(start, now, this.speedFactor);
     this.keyboardAt = now;
     this.moving = stepMover(this, distance);
   }
@@ -112,6 +121,7 @@ export class LocalPlayer implements Mover {
     this.display.accept(motion, now);
     this.serverSampleAt = -Infinity;
     this.keyboardAt = undefined;
+    this.clock?.reset();
     this.pendingStop = undefined;
     this.jumpRunPath = null;
     if (motion.skill !== 'jump') this.stopRequestedAt = undefined;
@@ -180,6 +190,7 @@ export class LocalPlayer implements Mover {
     this.jumpRunPath = null;
     this.stopRequestedAt = undefined;
     this.keyboardAt = undefined;
+    this.clock?.reset();
     this.pendingStop = undefined;
     this.confirmedThrough = -Infinity;
     this.moving = false;
@@ -196,7 +207,8 @@ export class LocalPlayer implements Mover {
     return true;
   }
 
-  followMovePath(path: Point[], jumpRun = false, keyboardAt?: number): void {
+  followMovePath(path: Point[], jumpRun = false, keyboardAt?: number, rtt = 0): void {
+    this.regionClock?.redirect(this, this.path?.[this.pathIndex], path[1], this.keyboardAt, keyboardAt, jumpRun, rtt);
     setPath(this, path);
     // moveTo 在下一次服务器步进才处理。一帧就能走完的短路段也不能接受起步时在途的站定快照。
     if (this.path) this.stanceAfter = performance.now() + TICK_MS;
@@ -246,6 +258,7 @@ export class LocalPlayer implements Mover {
       }
       if (!stopped && this.distanceToPrediction(x, z) <= CORRECTION_THRESHOLD) return;
       this.keyboardAt = undefined;
+      this.clock?.reset();
       this.following = true;
       this.path = null;
       this.corrections++;
@@ -315,7 +328,8 @@ export class LocalPlayer implements Mover {
     const dx = (corner?.x ?? this.serverX) - this.x, dz = (corner?.z ?? this.serverZ) - this.z;
     // 一帧最多到下一个折点。即便低帧率也不把拐角两侧用一条直线连起来。
     const length = Math.hypot(dx, dz);
-    const step = corner ? Math.max(distance * k, MOVE_SPEED * dt) : distance * k;
+    let step = corner ? Math.max(distance * k, MOVE_SPEED * dt) : distance * k;
+    if (stopping && this.regionClock) step = this.regionClock.correction(step, dt);
     if (corner && length <= step) {
       this.x = corner.x; this.z = corner.z;
       this.correctionIndex++;

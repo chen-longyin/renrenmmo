@@ -17,7 +17,7 @@ import { StrikeSounds } from './interactionFeedback';
 import { InteractionView } from './interactionView';
 import * as THREE from 'three';
 import { QuestNavigation } from './questNavigation';
-import { groundFor, type TerrainProvider } from './world-extension/ground';
+import { groundFor, placeMarker, type TerrainProvider } from './world-extension/ground';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
   missingSkillSource, ANCIENT_DRAGON, MINING_MS, CONTRIBUTION_ELIGIBLE_RATIO, AOI_CELL_SIZE, APPEARANCE_CHANGE_COOLDOWN_MS, bagTotals, carriedItems, attackProfile, isPistol, STAFF_RANGE,
@@ -46,6 +46,7 @@ import {
   villageAt,
   villagePvpProblem,
   villagePositions,
+  spaceVillages,
 } from '@mmo/shared';
 import type {
   ActiveEffect, AffixMap, Appearance, Bag, BossStatus, CombatMotion, EnhanceMap, Equipment, CharacterKind, FirearmState, SkillId, SkillErrorReason, SkillBusyReason,
@@ -353,7 +354,8 @@ export class Game {
     this.map = map;
     const ground = this.ground = map.space ? groundFor(map.space) : undefined;
     this.dragonPoint = map.expansion?.dragon ?? patrolSites(map).middleBridge;
-    this.villages = map.space ? [] : villagePositions(map.size);
+    this.villages = map.space ? spaceVillages(map.space) : villagePositions(map.size);
+    const vendors = map.space ? [] : this.villages;
     this.local = new LocalPlayer(map);
     const pathfinder = this.pathfinder = new Pathfinder(map);
     this.targeting = new Targeting((ax, az, bx, bz) => pathfinder.lineOfSight(ax, az, bx, bz));
@@ -388,7 +390,7 @@ export class Game {
     this.appearanceEditor.onSave = (appearance) => this.net.send({ t: 'changeAppearance', appearance });
     this.appearanceEditor.onClose = () => this.hud.setExternalPanel(false);
 
-    this.merchants = this.villages.map((village, index) => {
+    this.merchants = vendors.map((village, index) => {
       const id = -1 - index;
       const at = merchantPosition(map.size, village.faction);
       const view = new EntityView({ id, kind: 'npc', name: MERCHANT_NAME, hp: 1, maxHp: 1 }, false, assets, itemAssets, this.world.reflections);
@@ -397,7 +399,7 @@ export class Game {
       this.world.scene.add(view.root);
       return { id, at, view, faction: village.faction };
     });
-    this.warehouses = this.villages.map((village, index) => {
+    this.warehouses = vendors.map((village, index) => {
       const id = -30 - index;
       const at = warehousePosition(map.size, village.faction);
       const view = new EntityView({ id, kind: 'npc', name: WAREHOUSE_NPC_NAME, hp: 1, maxHp: 1 }, false, assets, itemAssets, this.world.reflections);
@@ -440,7 +442,7 @@ export class Game {
     };
     this.quality.setMode(qualityMode);
     this.applyQuality();
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = this.world.region ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
@@ -1841,8 +1843,13 @@ export class Game {
     if (this.local.display.awaitingReply && !this.local.jumping) {
       this.jumpInput = 'pending';
     } else {
+      // 首段寻路可能耗时很长。服务端从收到指令才开始走，首段预测也从提交时开始。
+      // 持续移动和改向沿用上一段已经推进到的帧时间。
+      if (keyboard && this.map.space?.geometry && this.keyboardRunAt === undefined && !this.local.jumping) {
+        now = Math.max(now, performance.now());
+      }
       if (!this.net.send({ t: 'moveTo', x: goal.x, z: goal.z, keyboard })) return false;
-      if (!this.local.jumping) this.local.followMovePath([from, goal], false, keyboard ? now : undefined);
+      if (!this.local.jumping) this.local.followMovePath([from, goal], false, keyboard ? now : undefined, this.net.rtt);
     }
     this.keyboardRunAt = keyboard ? this.keyboardRunAt ?? now : undefined;
     this.moveGoal = this.keyboardGoal = goal;
@@ -2141,11 +2148,7 @@ export class Game {
     if (!this.moveToward(x, z)) return false;
     this.headingToShop = null;
     this.headingToWarehouse = null;
-    if (this.ground) {
-      this.marker.show(x, z, this.ground.height(x, z));
-      this.marker.mesh.rotation.z = this.ground.tilt(x, z);
-    }
-    else this.marker.show(x, z);
+    placeMarker(this.marker, this.ground, x, z);
     return true;
   }
 
@@ -2740,11 +2743,7 @@ export class Game {
       return;
     }
     const pos = remote.view.root.position;
-    if (this.ground) {
-      this.ring.show(pos.x, pos.z, this.ground.height(pos.x, pos.z));
-      this.ring.mesh.rotation.z = this.ground.tilt(pos.x, pos.z);
-    }
-    else this.ring.show(pos.x, pos.z);
+    placeMarker(this.ring, this.ground, pos.x, pos.z);
     if (this.movementActive || this.chaseSuspended) return;
     // 自动模式只原地攻击；手动点选才交给追击器，防止射程边缘自动向前挪动。
     if (this.autoAttack.active) return;
@@ -2936,7 +2935,8 @@ export class Game {
     this.combatFeedback?.update(this.rig.camera, now, this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
     this.skillEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId,
       now < this.attackerUntil ? this.attackerId : 0, this.quality.lowDetail);
-    this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt, this.interactions.sceneryBounds,
+    this.world.region?.peersFrom(this.nearbyPlayers);
+    if (!this.world.region || this.selfView) this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt, this.interactions.sceneryBounds,
       this.world.environment ? this.net.serverNow() / 1000 : 0);
     this.world.footprints.update(now, this.rig.camera, this.selfName ? this.selfView : null, this.nearbyPlayers);
     const keyboardTravel = ordinaryRun && this.keyboardRunAt !== undefined

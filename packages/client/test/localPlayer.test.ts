@@ -341,3 +341,81 @@ describe('LocalPlayer', () => {
     expect(player.x).toBeCloseTo(102, 1);
   });
 });
+
+describe('停步中间未观测的时间段', () => {
+  it.each([false,true])('只在地形扩展中保留大段失帧前的位置，收到确认后追上实际终点 %s', regional => {
+    const map = emptyMap();
+    const p = new LocalPlayer(map);
+    p.place(100, 100);
+    if (regional) Reflect.set(map, 'space', { geometry: 'a'.repeat(64) });
+    p.followMovePath([{x:100,z:100},{x:104,z:100}],false,0);
+    p.advanceKeyboard(20);
+    p.stopMovement(200,7);
+    expect(p.x).toBeCloseTo(100 + MOVE_SPEED * (regional ? .02 : .2));
+    if (regional) Reflect.deleteProperty(map,'space');
+    p.confirmStop(6,220,104,100);
+    expect(p.correcting).toBe(false);
+    p.confirmStop(7,240,101.2,100);
+    runFrames(p,60);
+    expect(p.x).toBeCloseTo(101.2);
+  });
+
+  it.each([0, 50, 90])('慢帧的余量只生效一次，连续续段不降速，RTT %i', rtt => {
+    const map = emptyMap();
+    const p = new LocalPlayer(map);
+    p.place(100, 100);
+    Reflect.set(map, 'space', { geometry: 'a'.repeat(64) });
+    p.followMovePath([{ x: 100, z: 100 }, { x: 104, z: 100 }], false, 0, rtt);
+    p.advanceKeyboard(16);
+    expect(p.x).toBeCloseTo(100 + MOVE_SPEED * .016, 6);
+    p.advanceKeyboard(50);
+    p.followMovePath([{ x: p.x, z: 100 }, { x: 108, z: 100 }], false, 50, rtt);
+    p.advanceKeyboard(95);
+    p.stopMovement(125, 9);
+    expect(p.x).toBeCloseTo(100 + MOVE_SPEED * (rtt > 50 ? .1125 : .125), 6);
+  });
+});
+
+describe('扩展地形下的键盘长帧', () => {
+  function start() {
+    const map = emptyMap();
+    const player = new LocalPlayer(map);
+    player.place(100, 100);
+    Reflect.set(map, 'space', { geometry: 'b'.repeat(64) });
+    player.followMovePath([{ x: 100, z: 100 }, { x: 104, z: 100 }], false, 0);
+    return { player, map };
+  }
+
+  it('长帧只先推进一个逻辑步，持续按键按原路补齐，不能重复推进', () => {
+    const { player } = start();
+    player.advanceKeyboard(143);
+    expect(player.x).toBeCloseTo(100 + MOVE_SPEED * TICK_MS / 1000);
+    player.advanceKeyboard(143);
+    for (let i = 1; i <= 30; i++) player.advanceKeyboard(143 + i * 16);
+    expect(player.x).toBeCloseTo(100 + MOVE_SPEED * .623);
+  });
+
+  it('组合键换向时不会把前一方向的时间借给新方向', () => {
+    const { player } = start();
+    player.advanceKeyboard(57);
+    player.followMovePath([{ x: player.x, z: 100 }, { x: player.x, z: 104 }], false, 57);
+    player.advanceKeyboard(200);
+    expect(player.z).toBeCloseTo(100 + MOVE_SPEED * TICK_MS / 1000);
+    player.followMovePath([{ x: player.x, z: player.z }, { x: 104, z: player.z }], false, 200);
+    player.stopMovement(216, 2);
+    expect(player.x).toBeCloseTo(100 + MOVE_SPEED * .073);
+  });
+
+  it('失帧后回执仍然决定最终位置，校正过程保留帧间上限', () => {
+    const { player, map } = start();
+    player.stopMovement(190, 3);
+    Reflect.deleteProperty(map, 'space');
+    player.confirmStop(3, 330, 101.55, 100);
+    Reflect.set(map, 'space', { geometry: 'b'.repeat(64) });
+    player.update(.15, 480);
+    expect(player.x).toBeGreaterThan(100);
+    expect(player.x).toBeLessThanOrEqual(100 + MOVE_SPEED * TICK_MS / 1000);
+    runFrames(player, 40, 480);
+    expect(player.x).toBe(101.55);
+  });
+});

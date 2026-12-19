@@ -1,3 +1,4 @@
+import { regionView } from './regionView';
 import { bridgeDecks, heightAt, inside, pickGround, type Point, type Space } from '@mmo/shared';
 import type { Ray } from 'three';
 
@@ -16,6 +17,7 @@ const cache = new WeakMap<Space, TerrainProvider>();
 
 /** 索引只跟随本次进场的描述。共享物理底图始终可用，异步贴图不能修改可行走性。 */
 export function groundFor(space: Space): TerrainProvider {
+  if (space.geometry) return regionView(space).ground;
   const cached = cache.get(space);
   if (cached) return cached;
   const decks = bridgeDecks(space);
@@ -44,4 +46,15 @@ export function groundFor(space: Space): TerrainProvider {
   };
   cache.set(space, terrain);
   return terrain;
+}
+
+interface Marker {
+  show(x: number, z: number, height?: number): void;
+  mesh: { rotation: { z: number } };
+}
+
+export function placeMarker(marker: Marker, ground: TerrainProvider | undefined, x: number, z: number): void {
+  if (!ground) return marker.show(x, z);
+  marker.show(x, z, ground.height(x, z));
+  marker.mesh.rotation.z = ground.tilt(x, z);
 }

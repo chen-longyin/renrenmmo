@@ -1,6 +1,5 @@
-import { configuredSpace } from '../../shared/config/world-extension/spaceConfig';
-import { spatialMap, spawnPoint, nearestStand } from '@mmo/shared';
-import { contentFor } from './world-extension/worldContent';
+import { spawnPoint, nearestStand } from '@mmo/shared';
+import { openWorld } from './world-extension/openWorld';
 import { loadMilitary } from './militaryStore';
 import { CHARACTER_CLASSES, type CharacterClass, type ReshapeOffer } from '@mmo/shared';
 import { planReshape, confirmReshape, claimParcel } from './reshape';
@@ -21,8 +20,6 @@ import {
   CLOSE_REPLACED,
   CLOSE_SERVER_FULL,
   decodeClientMsg,
-  generateMap,
-  selectWorld,
   CLOSE_WORLD_BUSY,
   isWalkable,
   MAP_LAYOUT_VERSION,
@@ -40,15 +37,14 @@ import { AccountEntries } from './accountEntries';
 import { Auth } from './auth';
 import { listenAdminNotices } from './adminNotice';
 import type { Session } from './auth';
-import { WorldJournal } from './world-extension/worldJournal';
 import { CharacterStore, spawnFromSave } from './characters';
 import type { Vitals, CharacterState, SavedCharacter } from './characters';
 import { ComputePool } from './compute';
 import { Durations } from './metrics';
 import { loadConfig } from './config';
-import { checkStorage, localSession, registerStorage, storeId, storeOwner, validateRecipe, WorldLeases } from './world-extension/worldStorage';
+import { localSession } from './world-extension/worldStorage';
 import { createConnection } from './connection';
-import { createPool, migrate } from './db';
+import { createPool } from './db';
 import { dragonWorldKey } from './dragonChallenge';
 import { DragonConflictError, loadDragonCycle, loadDragonRewards } from './dragonStore';
 import { errorText } from './errors';
@@ -109,44 +105,15 @@ function toSave(state: PlayerState): CharacterState {
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const { binding, manifest, snapshot } = selectWorld(process.env.MMO_WORLDS, process.env.MMO_WORLD, config.mapSeed);
-  const directoryUrl = process.env.MMO_DIRECTORY_URL;
-  if (!!binding !== !!directoryUrl) throw new Error('Named worlds require a dedicated MMO_DIRECTORY_URL');
   // 配置了客户端目录时，页面也由这个进程提供。目录不对的话在连数据库之前就报错。
   const staticFiles = config.staticDir ? loadStaticFiles(config.staticDir) : undefined;
 
   const pool = createPool(config.databaseUrl);
-  const space = configuredSpace(manifest, process.env.MMO_SPACE);
-  const map = space ? spatialMap(manifest.seed, space) : { ...generateMap(manifest.seed), snapshot };
-  const content = contentFor(map);
-  const identity = directoryUrl ? createPool(directoryUrl) : undefined;
-  let leases: WorldLeases | undefined;
-  let namespace: string | undefined;
-  let directoryId: string | undefined;
-  if (identity) {
-    if (!space) validateRecipe(manifest);
-    await migrate(identity, undefined, { kind: 'directory' });
-    leases = await WorldLeases.open(identity, pool, manifest.id + '/' + manifest.instance, err => {
-      console.error('[world] Lost exclusive storage connection', errorText(err));
-      process.exit(1);
-    });
-    await checkStorage(identity, manifest, pool);
-    directoryId = await storeId(identity);
-  }
-  const scope = directoryId ? { kind: 'world' as const, owner: storeOwner(manifest, directoryId) } : undefined;
-  const migrated = await migrate(pool, map, scope).catch((err: unknown) => {
-    throw new Error(`PostgreSQL 初始化失败：${errorText(err)}`, { cause: err });
-  });
-  if (migrated.length > 0) console.log(`[db] 执行了迁移：${migrated.join(', ')}`);
-  if (identity) {
-    const uid = await storeId(pool);
-    await registerStorage(identity, manifest, uid);
-    namespace = 'mmo:' + uid + ':' + binding + ':';
-  }
+  const { binding, snapshot, manifest, space, map, extension, content, identity,
+    leases, namespace, directoryId, journal } = await openWorld(config.mapSeed, pool);
   const redis = await connectRedis(config.redisUrl);
 
   const auth = new Auth(identity ?? pool, redis, namespace, directoryId ? 'mmo:' + directoryId + ':' : undefined);
-  const journal = space?.journal && scope ? new WorldJournal(pool, scope.owner) : undefined;
   const characters = new CharacterStore(pool, journal);
   const findChatCharacter = (name: string) => characters.findChatCharacterId(name);
   /** 在线玩家，按账号索引。同一个账号同一时间只能有一个连接在世界里。 */
@@ -455,7 +422,7 @@ async function main(): Promise<void> {
           await confirmReshape(pool, characterId, client.reshape, choice, rank);
         } else if (!client.reshape && !choice) {
           const home = villagePosition(map.size, profile.faction);
-          await characters.chooseCharacter(characterId, profile, space ? spawnPoint(space, characterId)
+          await characters.chooseCharacter(characterId, profile, space ? spawnPoint(space, space.geometry ? Number(profile.faction === 'tidebound') : characterId)
             : { x: home.x + 0.5, z: home.z + 0.5 }, trainingKit(space?.skillPolicy, profile.classId ?? 'adventurer'));
         } else throw new Error('角色确认方式已变化');
       }
@@ -581,7 +548,8 @@ async function main(): Promise<void> {
 
   // ---- HTTP 与 WebSocket ----
 
-  const httpServer = createServer(createHttpHandler({ auth, stats: statsSnapshot, staticFiles, world: binding }));
+  const handler = createHttpHandler({ auth, stats: statsSnapshot, staticFiles, world: binding, asset: extension?.assets?.() });
+  const httpServer = createServer(handler);
   const wss = new WebSocketServer({ server: httpServer, path: WS_PATH, maxPayload: MAX_PAYLOAD_BYTES });
   const alive = new WeakMap<WebSocket, boolean>();
 

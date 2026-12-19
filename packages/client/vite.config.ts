@@ -8,6 +8,7 @@ const combat = readCombatPack();
 const world = worldBuild(process.env);
 
 export default defineConfig({
+  resolve: world.resolve,
   define: { ...world.define, 'import.meta.env.HAS_COMBAT_PACK': JSON.stringify(combat.size > 0) },
   plugins: [{
     name: 'renrenmmo-login-release',

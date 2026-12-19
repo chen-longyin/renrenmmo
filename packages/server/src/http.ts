@@ -23,6 +23,7 @@ export interface HttpDeps {
   stats: (histograms: boolean) => unknown;
   /** 构建好的客户端页面。不提供时（比如开发时页面由 Vite 提供）只有接口可用。 */
   staticFiles?: StaticFiles;
+  asset?: (path: string, res: ServerResponse) => boolean;
   world?: string;
 }
 
@@ -90,6 +91,7 @@ async function handle(deps: HttpDeps, req: IncomingMessage, res: ServerResponse)
     } else sendJson(res, result.status, { error: result.error, message: result.message });
     return;
   }
+  if (req.method === 'GET' && deps.asset?.(path, res)) return;
   if (deps.staticFiles && serveStatic(deps.staticFiles, req, res)) return;
   res.writeHead(404);
   res.end();

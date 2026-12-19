@@ -77,6 +77,20 @@ hud.onPanelSound = () => sound.play('click');
 
 let session: AuthSuccess | null = loadSession();
 let assetsPromise: ReturnType<typeof loadAssets> | null = null;
+const space = import.meta.env.WORLD_ENTRY?.space;
+function assets() {
+  return assetsPromise ??= loadAssets().catch((err: unknown) => {
+    assetsPromise = null;
+    throw err;
+  });
+}
+// Only the selected, dense map can warm its immutable assets before login.
+if (space?.geometry) {
+  setTimeout(() => {
+    void assets().catch(() => {});
+    void prepareMap(0, undefined, space).catch(() => {});
+  }, 150);
+}
 let creator: CharacterEditor | null = null;
 const lifetime = new WorldLifetime();
 if (import.meta.env.WORLD_ENTRY) document.title = (theme?.title ?? import.meta.env.WORLD_ENTRY.label) + ' · ' + document.title;
@@ -108,7 +122,7 @@ window.addEventListener('storage', (event) => {
 /** 模型与场景材质一起加载，缺少一项时用对应的默认样式。 */
 async function loadAssets() {
   const [items, landscape, nature, { Game }] = await Promise.all([
-    loadItemAssets(), loadLandscapeTextures(), import.meta.env.WORLD_ENVIRONMENT ? null : loadNatureAssets(), import('./game'), characters.load(defaultAppearance('male')),
+    loadItemAssets(), loadLandscapeTextures(), (import.meta.env.WORLD_ENVIRONMENT || space?.geometry) ? null : loadNatureAssets(), import('./game'), characters.load(defaultAppearance('male')),
   ]);
   return { items, landscape, nature, Game };
 }
@@ -243,15 +257,11 @@ function enterWorld(): void {
     show('resume');
     loading = true;
     setBusy(true, '正在加载场景…', true);
-    assetsPromise ??= loadAssets().catch((err: unknown) => {
-      assetsPromise = null;
-      throw err;
-    });
     const environment = import.meta.env.WORLD_ENVIRONMENT
       ? import('./world-extension/shore').then(({ shore }) => shore(import.meta.env.WORLD_ENVIRONMENT))
       : undefined;
     void Promise.all([
-      assetsPromise, prepareMap(msg.seed, controller.signal, import.meta.env.WORLD_ENTRY?.space), environment,
+      assets(), prepareMap(msg.seed, controller.signal, space), environment,
     ]).then(([assets, prepared, provider]) => {
       if (!active()) return;
       try {
@@ -261,7 +271,7 @@ function enterWorld(): void {
         }
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,
           msg.selfId, msg.seed, settings.quality, prepared.map, prepared.atlases, prepared.terrainData, provider);
-        if (provider) game.onContextLoss(controller.signal, () => {
+        if (provider || prepared.map.space?.geometry) game.onContextLoss(controller.signal, () => {
           failStartup(new Error('WebGL context lost'), '游戏画面中断，请点「重新进入」恢复场景。');
         });
         game.setAutoAttack(settings.autoAttack);

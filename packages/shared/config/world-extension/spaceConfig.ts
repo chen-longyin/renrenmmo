@@ -12,7 +12,8 @@ function fields<T extends object>(data: T, names: readonly (keyof T)[]): void {
 }
 
 function checkPublicSpace(space: Space): void {
-  fields(space, ['bounds', 'display', 'scenery', 'slope', 'blocks', 'places', 'encounters', 'skillPolicy', 'journal']);
+  fields(space, ['bounds', 'display', 'scenery', 'slope', 'blocks', 'places', 'geometry',
+    'encounters', 'skillPolicy', 'journal']);
   const rect = ['x', 'z', 'w', 'd'] as const;
   for (const bounds of [space.bounds, space.display, space.scenery]) fields(bounds, rect);
   fields(space.slope, ['start', 'end', 'rise']);
@@ -41,6 +42,8 @@ export function configuredSpace(m: WorldManifest, json?: string) {
     throw new Error('World skill policy mismatch');
   if (m.required.includes('first-hit-v1') !== (space.journal === 'first-hit-v1'))
     throw new Error('World journal capability mismatch');
+  if (m.required.includes('geometry-v1') !== !!space.geometry)
+    throw new Error('World geometry capability mismatch');
   const digest = createHash('sha256').update(JSON.stringify([m.revision, m.seed, space])).digest('hex');
   if (m.digest !== digest) throw new Error('Space digest mismatch');
   return space;
