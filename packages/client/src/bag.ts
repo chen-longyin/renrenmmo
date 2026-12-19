@@ -85,8 +85,7 @@ export class BagPanel {
   private readonly home = uiText('armory-home', '');
   private readonly strength = uiText('armory-value', '—');
   private readonly dexterity = uiText('armory-value', '—');
-  private readonly resourceLabel = uiText('armory-resource', '法力');
-  private readonly resource = uiText('armory-value', '—');
+  private readonly intelligence = uiText('armory-value', '—');
   private readonly wallet = uiText('armory-gold', '0');
   private readonly capacity = uiText('armory-capacity', '');
   private readonly grid = block('pack-grid');
@@ -169,7 +168,7 @@ export class BagPanel {
     affiliation.append(this.home, this.honor);
     const summary = block('armory-summary');
     summary.append(uiText('armory-label', '力量'), this.strength, uiText('armory-label', '敏捷'), this.dexterity,
-      this.resourceLabel, this.resource);
+      uiText('armory-label', '智慧'), this.intelligence);
     identity.append(this.name, this.rankLabel, affiliation, summary);
     const stage = block('paperdoll');
     const compass = block('doll-compass');
@@ -276,8 +275,7 @@ export class BagPanel {
 
   resetBagRequests(): void {
     this.attributes.disconnect();
-    this.strength.textContent = this.dexterity.textContent = this.resource.textContent = '—';
-    this.resourceLabel.textContent = '法力';
+    this.strength.textContent = this.dexterity.textContent = this.intelligence.textContent = '—';
     this.pendingEquip = undefined;
     this.pendingSwap = false;
     this.runePending = false;
@@ -292,11 +290,7 @@ export class BagPanel {
     // 人物页只显示服务器已确认的总值，不带加点草稿或试穿中的宝石。
     this.strength.textContent = String(state.total.strength);
     this.dexterity.textContent = String(state.total.dexterity);
-    this.resourceLabel.textContent = state.classId === 'archer' ? '专注' : '法力';
-  }
-
-  setResource(value: string): void {
-    this.resource.textContent = value;
+    this.intelligence.textContent = String(state.total.intelligence);
   }
 
   setCharacter(name: string, { faction, appearance, classId = 'adventurer' }: CharacterProfile, assets: CharacterAssets, items: ItemAssets): void {

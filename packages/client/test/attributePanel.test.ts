@@ -43,7 +43,7 @@ it('加力量仅刷新本人和目标生命上限，经验更新不抹掉加成�
   expect(hud.setBanner).toHaveBeenCalledWith(expect.stringContaining('获得 3 点自由属性点'));
 });
 
-it.skipIf(!chromiumPath)('打开背包直接看到已生效属性，法力实时刷新，换角色不沿用旧值', async () => {
+it.skipIf(!chromiumPath)('打开背包直接看到力量、敏捷和智慧，换角色不沿用旧值', async () => {
   const fixture = await setupHud(chromiumPath!);
   try {
     const allocation = { ...EMPTY_ALLOCATION, strength: 3, dexterity: 5, revision: 1 };
@@ -58,7 +58,7 @@ it.skipIf(!chromiumPath)('打开背包直接看到已生效属性，法力实时
         hud.toggleBag();
       }, state);
       const summary = page.locator('.armory-summary');
-      expect(await summary.textContent()).toBe('力量10敏捷12法力186.75 / 187');
+      expect(await summary.textContent()).toBe('力量10敏捷12智慧15');
       expect(await summary.evaluate(async (row: HTMLElement) => {
         await document.fonts.ready;
         const rect = row.getBoundingClientRect();
@@ -69,7 +69,8 @@ it.skipIf(!chromiumPath)('打开背包直接看到已生效属性，法力实时
           });
       }), `${width}×${height}`).toBe(true);
       await handle.evaluate((hud: Hud) => hud.setMana(0, 187));
-      expect(await summary.textContent()).toBe('力量10敏捷12法力0 / 187');
+      expect(await summary.textContent()).toBe('力量10敏捷12智慧15');
+      expect(await page.locator('.mage-mana-text').textContent()).toBe('法力 0 / 187');
       if (width === 640) {
         const scroll = await handle.evaluate((hud: Hud) => {
           const column = document.querySelector<HTMLElement>('.armory-character')!;
@@ -90,7 +91,12 @@ it.skipIf(!chromiumPath)('打开背包直接看到已生效属性，法力实时
         hud.enterPlayer({ name: '新兵', level: 1, classId: 'adventurer' }, 'male');
         hud.toggleBag();
       });
-      expect(await summary.textContent()).toBe('力量—敏捷—法力—');
+      expect(await summary.textContent()).toBe('力量—敏捷—智慧—');
+      await handle.evaluate((hud: Hud, msg: AttributeState) => hud.setAttributes(msg), {
+        t: 'attributeState', classId: 'adventurer', level: 1, allocation: EMPTY_ALLOCATION,
+        ...attributeStats('adventurer', 1, EMPTY_ALLOCATION),
+      });
+      expect(await summary.textContent()).toBe('力量15敏捷7智慧7');
       await page.close();
     }
   } finally { await fixture.browser.close(); }

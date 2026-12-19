@@ -1786,7 +1786,7 @@ button.bag-cell { cursor: pointer; }
 .armory-identity .own-rank { font-weight: 700; font-family: var(--font-display); font-size: 14px; }
 .armory-affiliation { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; align-items: center; }
 .armory-summary {
-  grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto 1fr auto 2fr;
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, auto 1fr);
   align-items: baseline; column-gap: 6px; margin-top: 3px; padding-top: 3px; border-top: 1px solid #d3c78b26;
   color: #c3be9b; font-size: 12px; white-space: nowrap;
 }
