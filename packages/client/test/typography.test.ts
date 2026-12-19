@@ -35,6 +35,60 @@ it('Canvas 和 CSS 共用字体，慢网下等待两包都结束再刷新，部�
 });
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
+it.skipIf(!chromiumPath)('头顶名称和血条保持固定尺寸，触屏只进一步缩小场景标牌与掉落物字号', async () => {
+  const { chromium } = createRequire(new URL('../../../tools/models/package.json', import.meta.url))('playwright-core');
+  const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
+  try {
+    const css = clientStyles();
+    const labels = ['self', 'player', 'monster', 'npc'].map(kind =>
+      `<div class="name-label ${kind}">
+        ${kind === 'self' ? '<div class="speech-bubble"><span>一起去北二桥</span></div>' : ''}
+        <div class="name-text">Lv.15 守卫</div>
+        <div class="hp-bar"><div class="hp-fill" style="width:50%"></div></div>
+      </div>`).join('');
+    for (const [width, height, touch, size] of [
+      [1366, 768, false, '12px'], [690, 844, false, '10px'], [844, 520, false, '10px'],
+      [390, 844, true, '10px'], [844, 390, true, '10px'], [768, 1024, true, '10px'],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch });
+      await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1">
+        <div class="label-layer">${labels}
+          <span class="landmark-sign forest-sign">树桩 · 9 分 25 秒</span>
+          <span class="drop-label">强效治疗药水</span>
+          <span class="damage-text">888</span>
+        </div><div id="hud"><span class="hud-weapon-name">长弓</span></div>`);
+      await page.addStyleTag({ content: css });
+      const result = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const textSize = (element: Element) => {
+          const style = getComputedStyle(element);
+          return [style.fontSize, style.lineHeight];
+        };
+        const labels = [...document.querySelectorAll('.name-label')].map(label => {
+          const name = label.querySelector('.name-text')!;
+          const bar = label.querySelector('.hp-bar')!.getBoundingClientRect();
+          const fill = label.querySelector('.hp-fill')!.getBoundingClientRect();
+          return { text: textSize(name), bar: [bar.width, bar.height], fill: [fill.width, fill.height],
+            gap: bar.height ? bar.top - name.getBoundingClientRect().bottom : null };
+        });
+        const measure = (selector: string) => textSize(document.querySelector(selector)!);
+        return { labels, bubble: measure('.speech-bubble'), sign: measure('.landmark-sign'), drop: measure('.drop-label'),
+          weapon: measure('.hud-weapon-name')[0], damage: measure('.damage-text')[0] };
+      });
+      const text = ['11px', '16px'];
+      const unit = { text, bar: [40, 4], fill: [19, 2], gap: 2 };
+      const npc = { text, bar: [0, 0], fill: [0, 0], gap: null };
+      expect(result, width + '×' + height).toEqual({
+        labels: [unit, unit, unit, npc], bubble: ['12px', '16px'],
+        sign: [size, '16px'], drop: [size, '17px'], weapon: '12px', damage: size === '10px' ? '15px' : '16px',
+      });
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
 it.skipIf(!chromiumPath)('冒险日志正文与北二桥物资争夺同字号，触屏按钮缩小并排显示', async () => {
   const { chromium } = createRequire(new URL('../../../tools/models/package.json', import.meta.url))('playwright-core');
   const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });

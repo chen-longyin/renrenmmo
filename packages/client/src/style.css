@@ -113,8 +113,8 @@ input, select { font-weight: 400; }
   gap: 2px;
   padding-bottom: 4px;
   color: #fbf8e8;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 11px;
+  line-height: 16px;
   white-space: nowrap;
   user-select: none;
 }
@@ -145,8 +145,8 @@ input, select { font-weight: 400; }
   background: linear-gradient(#fff6d9, #eddbb4);
   box-shadow: inset 0 1px #fffaf0, 0 2px 5px #211b1680;
   color: #34281c;
-  font-size: 14px;
-  line-height: 19px;
+  font-size: 12px;
+  line-height: 16px;
   white-space: normal;
   overflow-wrap: anywhere;
   transform: translateX(var(--speech-shift));
@@ -165,8 +165,8 @@ input, select { font-weight: 400; }
 .loot-text.sword, .drop-label.sword { color: #c8eaff; }
 
 .hp-bar {
-  width: 48px;
-  height: 5px;
+  width: 40px;
+  height: 4px;
   border: 1px solid #202518;
   border-radius: 2px;
   background: #080e0ccc;
@@ -201,7 +201,7 @@ input, select { font-weight: 400; }
   font-weight: 600;
   font-family: var(--font-display);
   color: var(--cream);
-  font-size: 14px;
+  font-size: 12px;
   line-height: 17px;
   white-space: nowrap;
   user-select: none;
@@ -655,8 +655,8 @@ input, select { font-weight: 400; }
   box-shadow: 0 1px 4px #1c1b18aa;
   color: #f0ddab;
   font-family: var(--font-display);
-  font-size: 14px;
-  line-height: 1.3;
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -4289,7 +4289,8 @@ button.chat-name { text-decoration: underline; text-decoration-color: #fae2b878;
   .panel-title, .armory .panel-title, .game-menu .panel-title, .pack-header h3, .forge-title, .discard-dialog h3, .attribute-confirm-title,
   #reshape-title, #menu-confirm h3, #menu-password h3, .menu-about-card h3 { font-size: 18px; }
   .mage-mana-text { font-size: 11px; }
-  .hud-weapon-name, .drop-label, .landmark-sign { font-size: 12px; }
+  /* 掉落和采集名称按显示区域点选，缩小文字时保留行高。 */
+  .drop-label, .landmark-sign { font-size: 10px; }
   .detail-title, .bag-name, .forge-recipe-name, .military-item span, .uniform-item-name { font-size: 13px; }
   .damage-text, .damage-text.missed, .heal-text, .loot-text { font-size: 15px; }
   .damage-text.crit { font-size: 21px; }
