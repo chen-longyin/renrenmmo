@@ -1,3 +1,4 @@
+import { firstHitRecorder } from './world-extension/firstHit';
 import { randomInt } from 'node:crypto';
 import { ATTRIBUTE_KEYS, attributeAccuracy, attributeIncreaseProblem, attributeStats, EMPTY_ALLOCATION, monsterHitPercent, sumAttributes } from '@mmo/shared';
 import type { AddAttributes, AttributeAllocation } from '@mmo/shared';
@@ -285,6 +286,7 @@ interface PlayerProfile extends CharacterProfile {
 }
 
 export interface WorldPersistence {
+  firstHit?(characterId: number, state: CharacterState): void;
   results?(result: Results, confirm: () => void): void;
   relic?(change: RelicChange, confirm: () => void): void;
   save(characterId: number, state: CharacterState): void;
@@ -452,6 +454,9 @@ export class World {
     this.map = map;
     this.dragon = new DragonChallenge(dragonWorldKey(map.seed));
     this.lootRandom = lootRandom;
+    if (map.space?.journal && persistence?.firstHit) {
+      this.recordFirstHit = firstHitRecorder(id => this.getSaveState(id), persistence.firstHit.bind(persistence));
+    }
     this.villages = map.space ? [] : villagePositions(map.size);
     this.merchants = this.villages.map(({ faction }) => merchantPosition(map.size, faction));
     this.warehouses = this.villages.map(({ faction }) => warehousePosition(map.size, faction));
@@ -3611,10 +3616,13 @@ export class World {
     this.addThreat(m, p, damage * THREAT_PER_DAMAGE * multiplier * (this.setActive(p,'templar',4) ? 1.15 : 1), now);
   }
 
+  private readonly recordFirstHit?: (player: Player) => void;
+
   /** 普攻、法术、反甲和套装追加命中共用一次实际扣血。经验与任务保留原有实体口径。 */
   private recordMonsterHit(m: Monster, p: Player, amount: number, now: number,
     fx: { technique?: SkillId; repel?: true; spell?: MageSpell } = {}): void {
     if (amount <= 0) return;
+    this.recordFirstHit?.(p);
     // 濒死反甲在倒地清理之后结算，保留真实贡献，但不能让怪物重新锁定已倒地的人。
     const canProvoke = !p.dead && p.disconnectedUntil === null;
     if (canProvoke) this.addDamageThreat(m, p, amount, now, fx);

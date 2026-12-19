@@ -40,6 +40,7 @@ import { AccountEntries } from './accountEntries';
 import { Auth } from './auth';
 import { listenAdminNotices } from './adminNotice';
 import type { Session } from './auth';
+import { WorldJournal } from './world-extension/worldJournal';
 import { CharacterStore, spawnFromSave } from './characters';
 import type { Vitals, CharacterState, SavedCharacter } from './characters';
 import { ComputePool } from './compute';
@@ -145,7 +146,8 @@ async function main(): Promise<void> {
   const redis = await connectRedis(config.redisUrl);
 
   const auth = new Auth(identity ?? pool, redis, namespace, directoryId ? 'mmo:' + directoryId + ':' : undefined);
-  const characters = new CharacterStore(pool);
+  const journal = space?.journal && scope ? new WorldJournal(pool, scope.owner) : undefined;
+  const characters = new CharacterStore(pool, journal);
   const findChatCharacter = (name: string) => characters.findChatCharacterId(name);
   /** 在线玩家，按账号索引。同一个账号同一时间只能有一个连接在世界里。 */
   const online = new Map<number, OnlinePlayer>();
@@ -158,6 +160,10 @@ async function main(): Promise<void> {
   let shuttingDown = false;
   let adminServer: NetServer | undefined;
   const world = World.withRandomDrops(map, {
+    firstHit: journal ? (id, state) => {
+      characters.queueFirstHit(id, state, () => {});
+      scheduleSave(0);
+    } : undefined,
     save(characterId, state) {
       characters.markDirty(characterId, state);
       scheduleSave(0);
@@ -452,6 +458,12 @@ async function main(): Promise<void> {
           await characters.chooseCharacter(characterId, profile, space ? spawnPoint(space, characterId)
             : { x: home.x + 0.5, z: home.z + 0.5 }, trainingKit(space?.skillPolicy, profile.classId ?? 'adventurer'));
         } else throw new Error('角色确认方式已变化');
+      }
+      // Only offline under the account entry lock and world lease. Never overwrite a queued bag.
+      if (journal) {
+        if (characters.hasUnsaved(characterId)) await flushCharacters();
+        if (characters.hasUnsaved(characterId) || online.has(accountId)) throw new Error('Character save pending');
+        await journal.deliver(characterId);
       }
       const saved = await characters.load(characterId, { canClaimParcel: () => !online.has(accountId), flush: flushCharacters });
       if (!canEnter(client, session)) return;

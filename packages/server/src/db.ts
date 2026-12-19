@@ -3,6 +3,7 @@ import { migrateValleyPositions, valleyRelocator } from './riverValleyMigration'
 import { compactValleyRelocator, ironIsleRelocator } from './compactValleyMigration';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
+import { installJournal } from './world-extension/worldJournal';
 import { installMembership, verifyStore, type StoreScope } from './world-extension/worldStorage';
 import { errorText } from './errors';
 
@@ -57,6 +58,10 @@ export async function migrate(pool: Pool, map?: GameMap, scope?: StoreScope): Pr
       }
     }
     if (scope?.kind === 'world' && applied.size === 0) await installMembership(client);
+    if (map?.space?.journal) {
+      if (scope?.kind !== 'world') throw new Error('Journal needs a dedicated world');
+      await installJournal(client);
+    }
     await client.query('COMMIT');
     return pending;
   } catch (err) {

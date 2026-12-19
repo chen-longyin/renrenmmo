@@ -13,6 +13,7 @@ export interface Space {
   blocks: (Rect & { kind: 'wall' | 'water' | 'closed' })[];
   places: Place[];
   skillPolicy?: SkillPolicy;
+  journal?: 'first-hit-v1';
   /** 仅引用坐标已校验的地点，战斗属性和掉落由宿主决定。 */
   encounters?: { place: string; kind: RegularMonsterKind; level: number }[];
   slope: { start: number; end: number; rise: number };
@@ -45,6 +46,8 @@ export function validateSpace(s: Space): Space {
     if (!valid(r) || !contains(s.bounds, r) || !['wall', 'water', 'closed'].includes(r.kind))
       throw new Error('Invalid obstacle');
   }
+  if (s.journal !== undefined && (s.journal !== 'first-hit-v1' || !s.encounters?.length))
+    throw new Error('Unsupported world journal or missing encounters');
   if (s.skillPolicy !== undefined && s.skillPolicy !== 'blade-v1') throw new Error('Unsupported skill policy');
   const ids = new Set<string>();
   for (const p of s.places) {

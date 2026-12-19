@@ -1,3 +1,4 @@
+import type { WorldJournal } from './world-extension/worldJournal';
 import type { MilitaryEvent, Results } from './military';
 import { saveResults } from './militaryStore';
 import { allocationProblem, readFocus, isCharacterClass, maxMana, playerMaxHp, readMana, type AttributeAllocation } from '@mmo/shared';
@@ -94,6 +95,7 @@ export interface Queryable {
 }
 
 interface QueuedLoot {
+  fact?: 'first-hit';
   id: string;
   characterId: number;
   state: CharacterState;
@@ -168,7 +170,12 @@ export class CharacterStore {
   private failures = 0;
   private failedSince?: number;
 
-  constructor(private readonly db: Queryable) {}
+  constructor(private readonly db: Queryable, private readonly journal?: WorldJournal) {}
+
+  hasUnsaved(id: number): boolean {
+    return this.dirty.has(id) || this.flushing.has(id) || this.latestLootSave.has(id) ||
+      this.vitals.has(id) || this.flushingVitals.has(id) || this.appearances.has(id) || this.flushingAppearances.has(id);
+  }
 
   /** 和登录使用同一个账号唯一索引，由数据库决定哪些名字属于同一个角色。 */
   async findChatCharacterId(name: string): Promise<number | undefined> {
@@ -218,8 +225,18 @@ export class CharacterStore {
     this.appearances.set(characterId, { ...appearance });
   }
 
+  queueFirstHit(id: number, state: CharacterState, confirm: () => void): void {
+    if (!this.journal) throw new Error('Missing world journal');
+    this.enqueueLoot(id, state, { kind: 'inventory' }, confirm, 'first-hit');
+  }
+
   queueLoot(characterId: number, state: CharacterState, transfer: LootTransfer, confirm: QueuedLoot['confirm']): void {
-    const action = { id: randomUUID(), queuedAt: performance.now(), characterId, state: copyState(state), transfer, confirm };
+    this.enqueueLoot(characterId, state, transfer, confirm);
+  }
+
+  private enqueueLoot(characterId: number, state: CharacterState, transfer: LootTransfer,
+    confirm: QueuedLoot['confirm'], fact?: QueuedLoot['fact']): void {
+    const action = { fact, id: randomUUID(), queuedAt: performance.now(), characterId, state: copyState(state), transfer, confirm };
     this.dirty.delete(characterId);
     this.vitals.delete(characterId);
     this.lootQueue.push(action);
@@ -466,7 +483,10 @@ export class CharacterStore {
       const at = await writeDragonBattle(this.db, action.id, action.battle);
       return () => action.confirm(at);
     }
-    const result = await writeLootTransfer(this.db, action.id, action.characterId, action.state, action.transfer);
+    const write = (db: Queryable) => writeLootTransfer(db, action.id, action.characterId, action.state, action.transfer);
+    const result = action.fact === 'first-hit'
+      ? await this.journal!.record(action.characterId, action.id, write)
+      : await write(this.db);
     return () => action.confirm(result.id, result.settledAt, result.conflict);
   }
 

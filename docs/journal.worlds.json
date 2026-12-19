@@ -1,0 +1,23 @@
+[
+  {
+    "id": "journal",
+    "instance": "lab",
+    "label": "河岸",
+    "version": "1.0.0",
+    "sdk": {
+      "major": 1,
+      "minMinor": 0
+    },
+    "seed": 20261127,
+    "revision": "test-1",
+    "digest": "692635987be96ceb0fb385ce0106747fe784a8df7e18191f2eada3c6299c3de3",
+    "required": [
+      "space",
+      "wide",
+      "encounters",
+      "blade-v1",
+      "first-hit-v1"
+    ],
+    "optional": []
+  }
+]
