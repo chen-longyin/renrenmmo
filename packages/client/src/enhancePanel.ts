@@ -24,7 +24,7 @@ import {
 import type { Affix, Bag, CharacterClass, EnhanceMap, Equipment, ItemId, RunePouch } from '@mmo/shared';
 import { SmithPanel } from './smithPanel';
 import type { ItemTooltip } from './itemTooltip';
-import { itemIcon, uiIcon, uiText } from './ui';
+import { itemAttributes, itemIcon, uiIcon, uiText } from './ui';
 
 export type ForgePhase = 'idle' | 'confirming' | 'settling' | 'uncertain';
 /** 服务器确认过的候选符文；没有候选时为 null。 */
@@ -470,7 +470,7 @@ export class EnhancePanel {
         node.dataset.quality = def.quality;
         const art = block('forge-item-art');
         art.append(itemIcon(item));
-        this.tooltip.bind(art, () => ({ item, enhance: level, gem: stack.gem }));
+        this.tooltip.bind(art, () => ({ item, enhance: level, gem: stack.gem, affixes: stack.affixes }));
         art.setAttribute('aria-label', enhanceName(def.name, level));
         node.append(uiText('forge-caption', label), art,
           uiText('forge-item-name', enhanceName(def.name, level)), uiText('forge-quality', QUALITY_NAMES[def.quality]));
@@ -482,6 +482,11 @@ export class EnhancePanel {
       const afterEnhance = { ...this.enhances, [def.slot!]: target };
       const after = combatStats(previewGear, {}, afterEnhance, this.classId, this.level);
       const stats = block('forge-comparison');
+      for (const { label, value } of itemAttributes(item)) {
+        const row = block('forge-stat');
+        row.append(uiText('', label), uiText('forge-stat-values', value), uiText('forge-stat-delta', '不变'));
+        stats.append(row);
+      }
       for (const [label, a, b, unit, lower] of [
         ['武器加伤', def.weapon ? enhanceBonuses(from).damage * 100 : 0, def.weapon ? enhanceBonuses(target).damage * 100 : 0, '%', false],
         ['攻击', levelDamage(before.damage, this.level), levelDamage(after.damage, this.level), '', false],

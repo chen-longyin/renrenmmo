@@ -92,11 +92,13 @@ describe('装备武器', () => {
     expect(world.equip(id, 'sword')).toBe(true);
     expect(world.getPlayer(id)).toMatchObject({ items: { gold: 5, sword: 1 }, weapon: 'sword' });
     const changed: ServerMsg = { t: 'equipment', id, equipment: { mainHand: 'sword' } };
+    const hp = { t: 'maxHpChanged', id, maxHp: 132 };
     expect(a.take()).toEqual([
       { t: 'firearmState', rounds: 0, reloadUntil: null, charge: 0, chargeUntil: null },
+      hp, expect.objectContaining({ t: 'attributeState', maxHp: 132, equipment: ITEMS.sword.attributes }),
       { t: 'inv', gold: 5, slots: [null, { item: 'sword', count: 1 }], equipment: { mainHand: 'sword' } }, changed,
     ]);
-    expect(b.take()).toEqual([changed]);
+    expect(b.take()).toEqual([hp, changed]);
     // 看不到他的人不会收到。
     expect(far.take()).toEqual([]);
   });
@@ -113,11 +115,13 @@ describe('装备武器', () => {
     expect(world.unequip(id)).toBe(true);
     expect(world.getPlayer(id)).toMatchObject({ items: { sword: 2 }, weapon: null });
     const changed: ServerMsg = { t: 'equipment', id, equipment: {} };
+    const hp = { t: 'maxHpChanged', id, maxHp: 100 };
     expect(a.take()).toEqual([
       { t: 'firearmState', rounds: 0, reloadUntil: null, charge: 0, chargeUntil: null },
+      hp, expect.objectContaining({ t: 'attributeState', maxHp: 100, equipment: { strength: 0, dexterity: 0, intelligence: 0 } }),
       { t: 'inv', gold: 0, slots: [{ item: 'sword', count: 1 }, { item: 'sword', count: 1 }], equipment: {} }, changed,
     ]);
-    expect(b.take()).toEqual([changed]);
+    expect(b.take()).toEqual([hp, changed]);
 
     // 已经空手了，再收一次什么也不发生。
     expect(world.unequip(id)).toBe(false);

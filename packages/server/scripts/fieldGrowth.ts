@@ -1,9 +1,10 @@
 import {
   STARTING_ITEMS, BATTLE_SIGIL_DROP_CHANCE, ARMOR_SERIES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MERIT_OFFERS,
   POTION_DROP_CHANCE, SET_PIECE_SLOTS, SWORD_DROP_CHANCE, SWORD_DROP_MAX_LEVEL,
-  canEquip, equipmentDrop, rollMageWeaponDrop, seriesForLevel,
+  EMPTY_ALLOCATION, attributeAccuracy, canEquip, equipmentAttributes, equipmentDrop, monsterHitPercent,
+  rollMageWeaponDrop, seriesForLevel,
 } from '@mmo/shared';
-import type { EnhanceMap, Equipment, ItemId } from '@mmo/shared';
+import type { CharacterClass, EnhanceMap, Equipment, ItemId } from '@mmo/shared';
 import { desiredHands, expectedCost, fightWithGear, killsPerHour, plannedEnhance, routeClass, simulate } from './growthModel';
 import type { Route } from './growthModel';
 
@@ -31,12 +32,43 @@ export function wearDrop(gear: Equipment, item: ItemId, route: Route, level: num
 }
 
 type Fight = ReturnType<typeof fightWithGear>;
+interface FightBranch {
+  hit?: FightBranch;
+  miss?: FightBranch;
+  result?: Fight;
+}
+
+/** 同一配置的战斗只有普攻命中会变。逐击抽取，只有整条命中序列相同时才复用战果。 */
+export function fieldFight(level: number, role: CharacterClass, gear: Equipment, enhances: EnhanceMap,
+  roll: () => number, root: FightBranch) {
+  const points = equipmentAttributes(role, EMPTY_ALLOCATION, gear);
+  const chance = monsterHitPercent(attributeAccuracy(role, points), level, level > 20 ? 'elite' : 'regular') / 100;
+  const rolls: number[] = [];
+  let node = root;
+  function draw() {
+    const value = roll();
+    const branch = value < chance ? 'hit' : 'miss';
+    node[branch] ??= {};
+    node = node[branch];
+    return value;
+  }
+  while (node.hit || node.miss) rolls.push(draw());
+  if (node.result) return node.result;
+  // 首次遇到这条分支时，将查缓存用过的随机数原样交给 World，再按需继续抽取。
+  let i = 0;
+  const result = fightWithGear(level, role, gear, enhances, 1, false, {
+    attributes: EMPTY_ALLOCATION, roll: () => rolls[i++] ?? draw(),
+  });
+  node.result = result;
+  return result;
+}
 
 /** 单人路线按击杀抽取，只保留首件。重复过滤只会丢弃已有的物品，不改变首次取得时刻。 */
-export function fieldGrowth(route: Route, seed: number, cache = new Map<string, Fight>()) {
+export function fieldGrowth(route: Route, seed: number, cache = new Map<string, FightBranch>()) {
   const classId = routeClass(route);
   const random = randomSource(seed), sets = randomSource(seed ^ 0x9e3779b9);
   const mage = randomSource(seed ^ 0x85ebca6b), supply = randomSource(seed ^ 0xc2b2ae35);
+  const accuracy = randomSource(seed ^ 0x27d4eb2f);
   const owned = new Set<ItemId>();
   const [mainHand, offHand] = STARTING_ITEMS[classId];
   const equipment: Equipment = offHand ? { mainHand, offHand } : { mainHand };
@@ -44,6 +76,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
   let lastLevel = 0, lastMerit = 0, spentGold = 0, spentMerit = 0, supplies = 0;
   let checkedItems = 0, waitingForGold = false;
   let potions = 0, sigils = 0, lastSigils = 0;
+  let enhances: EnhanceMap = {}, outcomes: FightBranch = {};
   let fight: Fight;
   let partial = 0, highKills = 0;
 
@@ -63,7 +96,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
       owned.add(id);
       wearDrop(equipment, id, route, level);
     }
-    const enhances: EnhanceMap = {};
+    enhances = {};
     const target = plannedEnhance(level);
     for (const slot of EQUIP_SLOTS) {
       const id = equipment[slot];
@@ -75,10 +108,9 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
       } else if (cost > 0) waitingForGold = true;
       enhances[slot] = paid.get(id) ?? 0;
     }
-    // 相同职业、等级和逐槽配置下的单场战斗是确定的，跨样本复用，掉落仍逐只抽取。
     const key = [classId, level, ...EQUIP_SLOTS.map(s => equipment[s] && equipment[s] + ':' + enhances[s])].join('/');
-    fight = cache.get(key) ?? fightWithGear(level, classId, equipment, enhances, 1);
-    cache.set(key, fight);
+    outcomes = cache.get(key) ?? {};
+    cache.set(key, outcomes);
     checkedItems = owned.size;
     lastLevel = level;
     lastMerit = merit;
@@ -91,6 +123,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
       if (level !== lastLevel || owned.size !== checkedItems || merit !== lastMerit || waitingForGold) {
         prepare(level, gold, merit);
       }
+      fight = fieldFight(level, classId, equipment, enhances, accuracy, outcomes);
       if (!fight.won) return 0;
       const need = Math.max(0, fight.potions - potions) * ITEMS.potion.buyPrice! +
         Math.max(0, fight.sigils - sigils) * ITEMS.battle_sigil.buyPrice!;
@@ -126,7 +159,7 @@ export function fieldGrowth(route: Route, seed: number, cache = new Map<string, 
 }
 
 export function fieldSummary(route: Route, samples = 100) {
-  const cache = new Map<string, Fight>();
+  const cache = new Map<string, FightBranch>();
   const trials = Array.from({ length: samples }, (_, i) => fieldGrowth(route, 20261213 + i, cache));
   const complete = trials.filter(r => r.reached);
   const average = (value: (r: typeof trials[number]) => number) =>

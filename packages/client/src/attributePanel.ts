@@ -3,9 +3,8 @@ import {
   attributeCount, attributeIncreaseProblem, attributeStats, monsterHitPercent, sumAttributes,
 } from '@mmo/shared';
 import type { AddAttributes, AttributeKey, AttributePoints, AttributeState } from '@mmo/shared';
-import { uiText } from './ui';
+import { ATTRIBUTE_LABELS as names, uiText } from './ui';
 
-const names = { strength: '力量', dexterity: '敏捷', intelligence: '智慧' };
 const empty = (): AttributePoints => ({ strength: 0, dexterity: 0, intelligence: 0 });
 const preview = (before: number, after: number, unit = '') =>
   before === after ? `${before}${unit}` : `${before}${unit} → ${after}${unit}`;
@@ -183,7 +182,7 @@ export class AttributePanel {
       r.benefit.textContent = key === 'strength' ? '每点 +2 生命上限' :
         key === 'intelligence' ? (classId === 'mage' ? '每点 +2 法力上限' : '当前职业不使用法力') :
         BASE_ATTRIBUTES[classId].dexterity + allocation.dexterity + this.draft.dexterity >= MAX_DEXTERITY ? '已达到当前版本敏捷上限' :
-        next.total.dexterity >= MAX_DEXTERITY ? '敏捷已满，继续加点会替代宝石加成' : `每点 +${ACCURACY_PER_DEXTERITY} 命中值`;
+        next.total.dexterity >= MAX_DEXTERITY ? '敏捷已满，继续加点会替代装备加成' : `每点 +${ACCURACY_PER_DEXTERITY} 命中值`;
       r.less.disabled = locked || this.draft[key] === 0;
       r.more.disabled = locked || !!attributeIncreaseProblem(classId, level, allocation,
         { ...this.draft, [key]: this.draft[key] + 1 });
@@ -227,7 +226,7 @@ export class AttributePanel {
     const replaced = (state.equipment?.dexterity ?? 0) - (next.equipment?.dexterity ?? 0);
     if (replaced > 0) {
       const gain = next.accuracy - state.accuracy;
-      this.spend.textContent += `。其中 ${replaced} 点敏捷会替代宝石加成，当前命中值${gain ? '增加 ' + gain : '不变'}。`;
+      this.spend.textContent += `。其中 ${replaced} 点敏捷会替代装备加成，当前命中值${gain ? '增加 ' + gain : '不变'}。`;
     }
     // 防止按住后才启用、快速连点或长按回车跳过确认。返回修改始终可用。
     this.accept.disabled = true;
@@ -242,6 +241,7 @@ export class AttributePanel {
       this.pending = requestId;
       this.render();
       if (!this.onSubmit?.({ t: 'addAttributes', revision: state.allocation.revision, requestId, increase,
+          ...(state.equipment && { expectedEquipment: state.equipment }),
           ...(state.weaponGem && { expectedGem: state.weaponGem }) }))
         this.error(requestId, '尚未发送，请检查连接后重试。');
     };

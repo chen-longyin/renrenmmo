@@ -190,6 +190,28 @@ describe('同阵营单挑', () => {
     expect(endState(s.states())).toMatchObject({ reason: 'surrender', result: 'loss' });
   });
 
+  it('切磋中卸装：存档先截断开局血量，确认后才降低实战上限，认输不恢复超额生命', () => {
+    const pending: Parameters<WorldPersistence['transfer']>[] = [];
+    const { world, a, begin } = setup({ save() {}, transfer: (...args) => pending.push(args) });
+    const base = a.p.maxHp;
+    a.p.bag.slots[0] = { item: 'blade_1', count: 1 };
+    expect(world.equip(a.id, 'blade_1', 0)).toBe(true);
+    pending.shift()![3]('穿戴', 1);
+    expect(a.p.maxHp).toBe(base + 2);
+    a.p.hp = a.p.maxHp;
+    const duelId = begin(2);
+    a.p.hp = 20;
+    expect(world.getVitals(a.id)?.hp).toBe(base + 2);
+    expect(world.unequip(a.id)).toBe(true);
+    expect(a.p).toMatchObject({ hp: 20, maxHp: base + 2 });
+    expect(pending[0][1].hp).toBe(base);
+    expect(world.getVitals(a.id)?.hp).toBe(base);
+    pending.shift()![3]('卸下', 3);
+    expect(a.p).toMatchObject({ hp: 20, maxHp: base });
+    world.duel(a.id, { t: 'duelSurrender', duelId }, 4);
+    expect(a.p.hp).toBe(base);
+  });
+
   it('游侠在单挑中射击也消耗弹药', () => {
     const s = setup(undefined, 'archer'); s.begin(); s.world.setTarget(s.a.id, s.b.id);
     s.a.p.firearm.rounds = 8;

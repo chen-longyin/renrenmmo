@@ -101,6 +101,7 @@ it.each(['混合', '纯远程'])('%s队伍持续输出时，巨龙对近战普�
   const mage = join(1, 13.5), ally = join(2, 10);
   const tank = kind === '混合' ? join(3, -2, true) : 0;
   const full = world.getPlayer(mage)!.hp;
+  const tankFull = tank && world.getPlayer(tank)!.hp;
   // 让远程先建立仇恨，近战即使仇恨较低也必须承担近身普攻。
   if (tank) world.setTarget(tank, 0);
   for (let t = TICK_MS; t <= 10000; t += TICK_MS) {
@@ -111,7 +112,7 @@ it.each(['混合', '纯远程'])('%s队伍持续输出时，巨龙对近战普�
   expect(boss.targetId).toBe(tank);
   expect(boss.threat.get(mage)!.threat).toBeGreaterThan(1);
   expect(world.getPlayer(mage)!.hp).toBe(full);
-  if (tank) expect(world.getPlayer(tank)!.hp).toBeLessThan(full);
+  if (tank) expect(world.getPlayer(tank)!.hp).toBeLessThan(tankFull);
   expect(boss.bossCast).toMatchObject({ skill: 'breath', resolvesAt: 11200 });
   expect(boss.bossCast!.yaw).toBeCloseTo(Math.PI / 2);
   expect(world.useSkill(ally, 'dodge', 11100, { x: -1, z: 0 })).toBe(true);

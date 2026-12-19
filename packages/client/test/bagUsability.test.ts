@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attributeStats, EMPTY_ALLOCATION, readBag } from '@mmo/shared';
+import { attributeStats, EMPTY_ALLOCATION, equipmentAttributes, readBag, type AttributeState } from '@mmo/shared';
 import { BagPanel } from '../src/bag';
 import { Hud } from '../src/hud';
 import { equipmentPreview } from '../src/itemTooltip';
+import { setupHud } from './hudFixture';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,7 +26,7 @@ describe('穿戴请求确认', () => {
     const slots = readBag({}, [{ item: 'mage_staff_1', count: 1, enhance: 10 }]);
     Object.assign(bag, {
       classId: 'mage', level: 1, alive: true, nextEquipId: 1, onEquip: send, bag: slots, element: { hidden: true },
-      tooltip: { setEquipment: vi.fn(), hide: vi.fn() }, notice: { textContent: '' },
+      tooltip: { setEquipment: vi.fn(), setAllocation: vi.fn(), hide: vi.fn() }, notice: { textContent: '' },
       discardDialog: { pending: false, inventory: vi.fn(), close: vi.fn(), reset: vi.fn() },
       strength: {}, dexterity: {}, intelligence: {},
       attributes: { clearDraft: vi.fn(), disconnect: vi.fn() }, preview: { hide: vi.fn() },
@@ -109,7 +110,7 @@ function setup() {
     canHealReason: '生命已满', bag: readBag({ mana_potion: 3 }), gear: {},
     choice: { item: 'mana_potion', index: 0 }, element: { hidden: false }, detail,
     discardDialog: { pending: false, close: vi.fn() }, closeContextMenu: closeMenu,
-    attributes: { setAlive: vi.fn(), update: vi.fn() },
+    attributes: { setAlive: vi.fn(), update: vi.fn() }, tooltip: { setAllocation: vi.fn() },
     strength: new Element(), dexterity: new Element(), intelligence: new Element(),
     render: () => bag['renderDetail'](equipmentPreview({}, {}, {})),
   });
@@ -144,6 +145,59 @@ it('游侠背包显示三项总值，宝石加成遵守敏捷上限', () => {
   expect(bag['dexterity'].textContent).toBe('26');
   expect(bag['intelligence'].textContent).toBe('7');
 });
+
+const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
+it.skipIf(!chromiumPath)('桌面悬浮与横竖屏触摸试穿都显示实际属性变化，人物摘要只随确认更新', async () => {
+  const fixture = await setupHud(chromiumPath!);
+  const state = (dexterity: number): AttributeState => {
+    const allocation = { ...EMPTY_ALLOCATION, dexterity };
+    const bonus = equipmentAttributes('archer', allocation, { mainHand: 'bow_1' }, 'gem_red_3');
+    return { t: 'attributeState', classId: 'archer', level: 30, allocation, weaponGem: 'gem_red_3',
+      ...attributeStats('archer', 30, allocation, bonus) };
+  };
+  try {
+    for (const [width, height] of [[1366, 768], [390, 844], [844, 390]]) {
+      const mobile = width < 1000;
+      const { page, handle } = await fixture.open(width, height, mobile);
+      await handle.evaluate((hud: Hud, msg: AttributeState) => {
+        hud.enterPlayer({ name: '游侠', level: msg.level, classId: msg.classId }, 'female');
+        hud.setInventory({ gold: 0, slots: [{ item: 'bow_1', count: 1, gem: 'gem_green_3' }] },
+          { mainHand: 'bow_1' }, undefined, {}, {}, {}, 'gem_red_3');
+        hud.setAttributes(msg);
+        hud.toggleBag();
+      }, state(10));
+      if (width < height) await page.locator('.armory-tab[data-tab="pack"]').tap();
+      const cell = page.locator('.armory-pack .pack-cell[data-index="0"]');
+      if (!mobile) {
+        await cell.hover();
+        const popup = page.locator('#item-tooltip');
+        await popup.waitFor({ state: 'visible' });
+        expect(await popup.textContent()).toContain('敏捷26 → 27+1');
+      }
+      await cell[mobile ? 'tap' : 'click']();
+      const detail = page.locator('.item-detail-name');
+      const summary = page.locator('.armory-summary');
+      expect(await detail.textContent()).toContain('敏捷 +1');
+      expect(await detail.textContent()).toContain('装备后变化 · 力量 10 → 7 · 敏捷 26 → 27');
+      expect(await summary.textContent()).toBe('力量10敏捷26智慧7');
+      expect(await page.locator('#item-tooltip').isVisible()).toBe(false);
+      expect(await detail.evaluate(async (el: HTMLElement) => {
+        await document.fonts.ready;
+        el.scrollIntoView({ block: 'nearest' });
+        const rect = el.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= innerHeight && el.scrollWidth <= el.clientWidth &&
+          el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 5));
+      }), `${width}×${height}`).toBe(true);
+      await handle.evaluate((hud: Hud, msg: AttributeState) => hud.setAttributes(msg), state(11));
+      expect(await detail.textContent()).not.toContain('敏捷 26 → 27');
+      expect(await summary.textContent()).toBe('力量10敏捷27智慧7');
+      await handle.evaluate((hud: Hud) => hud.setInventory({ gold: 0, slots: [] }, { mainHand: 'bow_1' },
+        undefined, {}, {}, {}, 'gem_green_3'));
+      expect(await summary.textContent()).toBe('力量10敏捷27智慧7');
+      await page.close();
+    }
+  } finally { await fixture.browser.close(); }
+}, 30_000);
 
 it('智慧包含已确认的加点和蓝宝石加成，不随法力消耗变化', () => {
   const { hud } = setup();

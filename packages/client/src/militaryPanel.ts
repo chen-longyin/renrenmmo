@@ -6,7 +6,7 @@ import {
 } from '@mmo/shared';
 import type { Bag, CharacterClass, Equipment, MilitaryCraft, MilitaryCraftResult, MilitarySource, SetPieceSlot, MilitaryBoard, MilitaryRequest, MilitaryStandings, MilitaryStatus } from '@mmo/shared';
 import type { Hud } from './hud';
-import { itemIcon, uiIcon } from './ui';
+import { itemAttributes, itemIcon, uiIcon } from './ui';
 import { CharacterPreview } from './characterPreview';
 import { rankRequirement, rankEmblem } from './militaryBadge';
 
@@ -255,7 +255,10 @@ export class MilitaryPanel {
       model.append(this.preview.surface);
       this.showPreview(this.preview);
     }
-    model.append(node('div', 'military-note', CLASS_NAMES[role] + ' · ' + set.description + ' · 全套护甲 ' + set.armorTotal));
+    const totals = itemAttributes(...SET_PIECE_SLOTS.map(slot => set.items[slot]));
+    model.append(node('div', 'military-note', CLASS_NAMES[role] + ' · ' + set.description),
+      node('div', 'military-note uniform-totals', [`全套护甲 ${set.armorTotal}`,
+        ...totals.map(({ label, value }) => `${label} ${value}`)].join(' · ')));
     const form = node('div', 'uniform-form');
     form.append(node('div', allowed ? 'uniform-ready' : 'level-warning',
       grade.level + ' 级 · ' + rankRequirement(item, rank)));
@@ -277,6 +280,7 @@ export class MilitaryPanel {
     }
     const piece = node('div', 'uniform-piece');
     piece.append(node('b', 'uniform-item-name', ITEMS[item].name), ' · 护甲 ' + ITEMS[item].armor + ' · 1 孔');
+    for (const { label, value } of itemAttributes(item)) piece.append(` · ${label} ${value}`);
     form.append(parts, piece);
     const source = node('select', 'uniform-select');
     source.ariaLabel = '选择制作方式和行囊原件';

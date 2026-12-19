@@ -191,6 +191,7 @@ describe('法师的权威战斗与资源', () => {
   });
   it('原目标死亡后，玩家主动切换目标仍可取消尚未完成的爆破', () => {
     const s = setup();
+    const before = s.p.mana;
     s.world.setTarget(s.id, s.monster, 2, false, false);
     const next = s.world.spawnMonster(86, 80.5, 'demon', 30);
     expect(s.world.useSkill(s.id, 'arcaneBurst', 0)).toBe(true);
@@ -199,11 +200,13 @@ describe('法师的权威战斗与资源', () => {
     expect(s.p.mageCast).toBeDefined();
     expect(s.world.setTarget(s.id, next, 3)).toBe(true);
     expect(s.p.mageCast).toBeUndefined();
-    expect(s.p.mana).toBe(maxMana('mage', 15));
+    expect(s.p.mana).toBe(before);
     expect(s.p.skillCooldowns.arcaneBurst).toBeUndefined();
   });
   it.each(['move', 'attack', 'target', 'jump', 'equip', 'unequip', 'disconnect', 'cancel'] as const)('%s 取消读条，不消耗法力或完整冷却', action => {
-    const s = setup(); const before = s.p.mana;
+    const s = setup();
+    // 低于卸杖后的上限，区分换装截断与读条消耗。
+    const before = s.p.mana = 120;
     expect(s.world.useSkill(s.id, 'arcaneBurst', 0)).toBe(true);
     const castId = s.p.mageCast!.id;
     if (action === 'move') s.world.moveTo(s.id, 81.5, 80.5, 100);
@@ -356,7 +359,7 @@ describe('法师的权威战斗与资源', () => {
     s.world.disconnect(s.id, 6100); s.world['tickMage'](s.p, 20000); expect(s.p.mana).toBe(51);
     s.world.reconnect(s.id, { send() {} }, 20000); s.world['tickMage'](s.p, 20000); expect(s.p.mana).toBe(51);
     expect(s.world.getSaveState(s.id)?.mana).toBe(51);
-    s.world['respawn'](s.p, 21000); expect(s.p.mana).toBe(maxMana('mage', 15));
+    s.world['respawn'](s.p, 21000); expect(s.p.mana).toBe(maxMana('mage', 15) + 2);
   });
 });
 
@@ -371,7 +374,7 @@ describe('法师背包确认顺序', () => {
     expect(s.messages.some(m => m.t === 'inv' || m.t === 'manaState')).toBe(false);
     expect(s.world.useSkill(s.id, 'fireBolt', 8000)).toBe(false);
     confirm!('potion', 6001);
-    expect(s.messages).toContainEqual({ t: 'manaState', mana: 40, maxMana: 142 });
+    expect(s.messages).toContainEqual({ t: 'manaState', mana: 40, maxMana: 144 });
     Object.assign(s.p, mentorPosition(256, 'stonewatch')); s.messages.length = 0;
     expect(s.world.acceptStory(s.id, 0)).toBe(true);
     expect(saved).toMatchObject({ items: { mage_staff_1: 1 }, quests: { mageInitiationClaimed: true, storyAccepted: true } });

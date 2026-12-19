@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BAG_SIZE, CHARACTER_CLASSES, CLASS_SETS, EQUIPMENT_SETS, ITEMS, MILITARY_GRADES, MILITARY_RANKS, SET_PIECE_SLOTS,
   activeSetBonuses, bagTotals, defaultAppearance, emptyMap, mentorPosition, militarySource, newVillageAssets,
-  totalXpForLevel, type BagStack, type Equipment, type MilitaryCraft, type ServerMsg,
+  playerMaxHp, totalXpForLevel, type BagStack, type Equipment, type MilitaryCraft, type ServerMsg,
 } from '@mmo/shared';
 import { World, type WorldPersistence } from '../src/world';
 import { planReshape, replacement } from '../src/reshape';
@@ -146,12 +146,17 @@ describe('战团导师和军装存档', () => {
   it('原来依靠等级穿戴的列兵军装退回后，首笔军功确认即可重新穿戴', () => {
     const item = 'mil_adventurer_1_head';
     const s = setup({ level: 15, total: 0, gear: { head: item } });
+    const hp = playerMaxHp(15);
+    expect(s.player).toMatchObject({ hp, maxHp: hp });
+    expect(s.messages.find(m => m.t === 'attributeState')).toMatchObject({ maxHp: hp, equipment: { strength: 0 } });
+    expect(s.transfers[0][1].hp).toBe(hp);
     s.confirm();
     const reward = s.world.military.ledger.reserve(s.player, 'escort', Date.now());
     expect(s.world.equip(s.id, item, 0, 1)).toBe(false);
     s.world.military.confirm(reward);
     expect(s.world.equip(s.id, item, 0, 2)).toBe(true);
     s.confirm();
+    expect(s.player).toMatchObject({ hp, maxHp: hp + 2 });
     expect(s.player.publishedEquipment.head).toBe(item);
     expect(s.player.publishedEnhance.head).toBe(8);
     expect(s.player.publishedAffixes.head).toEqual([rune]);

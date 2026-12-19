@@ -1,6 +1,6 @@
 import {
   BASE_ATTRIBUTES, CLASS_NAMES, EMPTY_ALLOCATION, MAX_DEXTERITY, MAX_LEVEL, TICK_MS, attributeStats,
-  defaultAppearance, emptyMap, monsterHitPercent, totalXpForLevel,
+  defaultAppearance, emptyMap, equipmentAttributes, monsterHitPercent, totalXpForLevel,
 } from '@mmo/shared';
 import type { AttributeAllocation, CharacterClass } from '@mmo/shared';
 import { World } from '../src/world';
@@ -38,8 +38,11 @@ export function attributeGrowth(route: Route, choice: Choice, samples = 20) {
     if ([1, 10, 20, 30].includes(level)) stages.push(+(duration / samples).toFixed(2));
     rates.push(3600 / (3600 / standardRate(level) + time / samples - 3600 / killsPerHour(level, original)));
   }
-  const stats = attributeStats(role, MAX_LEVEL, points(role, MAX_LEVEL, choice));
-  return { 职业: CLASS_NAMES[role], 方案: choice, 生命: stats.maxHp, 法力: stats.maxMana,
+  const allocation = points(role, MAX_LEVEL, choice);
+  const gear = equipmentAttributes(role, allocation, loadout(route, MAX_LEVEL).equipment);
+  const stats = attributeStats(role, MAX_LEVEL, allocation, gear);
+  return { 职业: CLASS_NAMES[role], 方案: choice, 力量: stats.total.strength, 敏捷: stats.total.dexterity,
+    智慧: stats.total.intelligence, 生命: stats.maxHp, 法力: stats.maxMana,
     精锐命中率: monsterHitPercent(stats.accuracy, MAX_LEVEL, 'elite'), 巨龙命中率: monsterHitPercent(stats.accuracy, MAX_LEVEL, 'dragon'),
     '1级秒': stages[0], '10级秒': stages[1], '20级秒': stages[2], '30级秒': stages[3],
     满级小时: +simulate({ rates }).milestones[MAX_LEVEL].toFixed(2) };
@@ -68,7 +71,7 @@ export function pvpSurvival(route: Route, strength: boolean) {
 
 export function printAttributeBalance() {
   const routes: Route[] = ['blade', 'knight_blade', 'bow', 'mage_staff'];
-  console.log('永久属性。各级每方案 20 场，固定命中种子，统计同级怪平均击杀秒数与标准路线累计小时。');
+  console.log('永久属性与职业散件（无宝石）。各级每方案 20 场，固定命中种子，统计同级怪平均击杀秒数与标准路线累计小时。');
   const baseline = simulate().milestones[MAX_LEVEL];
   const rows = routes.flatMap(route => choices.filter(c => c !== '全智慧' || route === 'mage_staff')
     .map(choice => attributeGrowth(route, choice)));

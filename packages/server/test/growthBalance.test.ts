@@ -5,8 +5,8 @@ import {
 } from '@mmo/shared';
 import type { CharacterClass, Equipment, ItemId, ServerMsg } from '@mmo/shared';
 import { World } from '../src/world';
-import { encounter, expectedCost, killsPerHour, regularDps, routeEconomy, simulate } from '../scripts/growthModel';
-import { fieldGrowth, wearDrop } from '../scripts/fieldGrowth';
+import { encounter, expectedCost, killsPerHour, loadout, regularDps, routeEconomy, simulate } from '../scripts/growthModel';
+import { fieldFight, fieldGrowth, wearDrop } from '../scripts/fieldGrowth';
 
 const profile = (level: number, characterId = 1, classId: CharacterClass = 'adventurer') => ({
   characterId, faction: 'stonewatch' as const, appearance: defaultAppearance('male'), classId,
@@ -42,12 +42,8 @@ describe('成长节奏与战斗', () => {
 
   it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在常规补给和强化预算下逐战休息至满血', route => {
     const economy = routeEconomy(route, 1);
-    // 战士逐战休息的固定装备对照为 117.45 小时，和上方固定击杀率的标准路线分开核对。
-    if (route === 'blade') expect(economy.run.milestones[30]).toBeCloseTo(117.45, 1);
-    else {
-      expect(economy.run.milestones[30]).toBeGreaterThan(95);
-      expect(economy.run.milestones[30]).toBeLessThan(115);
-    }
+    expect(economy.run.milestones[30]).toBeGreaterThan(95);
+    expect(economy.run.milestones[30]).toBeLessThan(115);
     expect(economy.balance).toBeGreaterThan(0);
     expect(economy.upgradeGold).toBeGreaterThan(0);
     if (route === 'blade') {
@@ -70,6 +66,40 @@ describe('成长节奏与战斗', () => {
     expect(mage).toEqual({ mainHand: 'mage_staff_3' });
   });
 
+  it('逐件换装按当前装备敏捷判定，缓存不会锁死首场战果或跳过命中随机数', () => {
+    const { equipment } = loadout('blade', 29);
+    const cache = {};
+    function fight(first: number) {
+      let draws = 0;
+      const result = fieldFight(29, 'adventurer', equipment, {}, () => draws++ === 0 ? first : 0, cache);
+      return { result, draws };
+    }
+    // 29 级精锐需要 25 敏捷，战士穿齐散件为 9 敏捷，92% 命中。
+    const hit = fight(.919), miss = fight(.92);
+    expect(hit.draws).toBeGreaterThan(0);
+    expect(miss.result.seconds).toBeGreaterThan(hit.result.seconds);
+    expect(miss.result.hpLost).toBeGreaterThan(hit.result.hpLost);
+    expect(fight(0)).toEqual(hit);
+    expect(fight(.99)).toEqual(miss);
+    const bow = loadout('bow', 15).equipment;
+    fieldFight(15, 'archer', bow, {}, () => { throw new Error('满命中不应抽取'); }, {});
+  });
+
+  it('跨分钟继续同一场战斗，一分钟内的下一只怪单独结算', () => {
+    const durations = [90, 15, 15];
+    const events: string[] = [];
+    const run = simulate({ field: {
+      rate() {
+        const duration = durations.shift();
+        events.push(`开始 ${duration ?? 0}`);
+        return duration ? 3600 / duration : 0;
+      },
+      onKill() { events.push('击杀'); },
+    } });
+    expect(run.kills).toHaveLength(3);
+    expect(events).toEqual(['开始 90', '击杀', '开始 15', '击杀', '开始 15', '击杀', '开始 0']);
+  });
+
   it.each(['blade', 'knight_blade', 'bow', 'pistol', 'mage_pistol', 'mage_staff'] as const)('%s 在实际掉落、混搭和分期支出下完成三段成长', route => {
     const run = fieldGrowth(route, 20261213);
     expect(run.reached).toBe(true);
@@ -81,12 +111,6 @@ describe('成长节奏与战斗', () => {
     // 逐战休息可能跨入第四周，不能沿用前三周的固定功勋预算。
     expect(run.spentMerit).toBeLessThanOrEqual(run.earnedMerit);
     const t = run.milestones;
-    if (route === 'blade') {
-      expect(t[10]).toBeCloseTo(36.52, 1);
-      expect(t[20]).toBeCloseTo(76.9, 1);
-      expect(t[30]).toBeCloseTo(117.67, 1);
-      return;
-    }
     for (const hours of [t[10], t[20] - t[10], t[30] - t[20]]) {
       expect(hours).toBeGreaterThanOrEqual(31.5);
       expect(hours).toBeLessThanOrEqual(38.5);

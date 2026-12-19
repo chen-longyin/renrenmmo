@@ -1,4 +1,4 @@
-import { MILITARY_STYLES, MILITARY_STEEL_FILTER, CLASS_NAMES, ITEMS, isTwoHanded, attackDamage, attackProfile, canEquipClass, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
+import { ATTRIBUTE_KEYS, MILITARY_STYLES, MILITARY_STEEL_FILTER, CLASS_NAMES, ITEMS, isTwoHanded, attackDamage, attackProfile, canEquipClass, enhanceBonuses, PLAYER_ATTACK_DAMAGE } from '@mmo/shared';
 import type { CharacterClass, Faction, ItemId } from '@mmo/shared';
 import { equipmentIcon } from './equipmentIcons';
 import { weaponEnchantment } from './enchantments';
@@ -111,6 +111,16 @@ export function weaponRangeLabel(item: ItemId, level: number, classId?: Characte
   return `${range} 米${range > base ? '（含鹰眼）' : ''}`;
 }
 
+export const ATTRIBUTE_LABELS = { strength: '力量', dexterity: '敏捷', intelligence: '智慧' } as const;
+
+/** 装备本身的数值不含宝石，也不受当前角色的敏捷上限影响。 */
+export function itemAttributes(...items: ItemId[]) {
+  return ATTRIBUTE_KEYS.flatMap(key => {
+    const total = items.reduce((sum, item) => sum + (ITEMS[item].attributes?.[key] ?? 0), 0);
+    return total ? [{ label: ATTRIBUTE_LABELS[key], value: `+${total}` }] : [];
+  });
+}
+
 export function itemNote(item: ItemId, enhance = 0, level = 1, classId?: CharacterClass): string {
   const bonus = enhanceBonuses(enhance);
   const def = ITEMS[item];
@@ -119,6 +129,7 @@ export function itemNote(item: ItemId, enhance = 0, level = 1, classId?: Charact
   return [
     def.classOnly && CLASS_NAMES[def.classOnly],
     isTwoHanded(def) ? '双手 · 不能搭配盾牌' : def.weapon ? '单手' : '',
+    ...itemAttributes(item).map(({ label, value }) => `${label} ${value}`),
     def.weapon && `攻击力 +${attackDamage(item, enhance) - PLAYER_ATTACK_DAMAGE}`,
     def.sparkBonus && `星火过载 +${Math.round(def.sparkBonus * 100)}%`,
     focus && `法伤 +${Number(((focus.spellPower + bonus.spellPower) * 100).toFixed(1))}%`,

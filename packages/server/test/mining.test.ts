@@ -106,7 +106,7 @@ describe('采矿事务和武器打造', () => {
     expect(w.equip(p.id,'blade_1',0)).toBe(true);
     expect(w.getPlayer(p.id)).toMatchObject({hp:90,weaponGem:'gem_red_3'});
     const entity=w['players'].get(p.id)!;
-    expect(entity.maxHp).toBe(playerMaxHp(1)+6);
+    expect(entity.maxHp).toBe(playerMaxHp(1)+8); // 武器 1 力量、宝石 3 力量
     entity.hp=entity.maxHp;
     expect(w.unequip(p.id)).toBe(true);
     expect(w.getSaveState(p.id)?.hp).toBe(playerMaxHp(1));

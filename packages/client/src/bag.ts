@@ -275,6 +275,7 @@ export class BagPanel {
 
   resetBagRequests(): void {
     this.attributes.disconnect();
+    this.tooltip.setAllocation(undefined);
     this.strength.textContent = this.dexterity.textContent = this.intelligence.textContent = '—';
     this.pendingEquip = undefined;
     this.pendingSwap = false;
@@ -287,10 +288,15 @@ export class BagPanel {
   setHonor(text: string): void { this.honor.textContent = text; this.honor.hidden = !text; }
   setAttributes(state: AttributeState): void {
     this.attributes.update(state);
-    // 人物页只显示服务器已确认的总值，不带加点草稿或试穿中的宝石。
+    this.classId = state.classId;
+    this.tooltip.setAllocation(state.allocation);
+    // 人物页只显示服务器已确认的总值，不带加点草稿或试穿中的装备、宝石。
     this.strength.textContent = String(state.total.strength);
     this.dexterity.textContent = String(state.total.dexterity);
     this.intelligence.textContent = String(state.total.intelligence);
+    if (this.open && this.previewCandidate) {
+      this.renderDetail(equipmentPreview(this.gear, this.affixes, this.enhances, this.previewCandidate, this.gem));
+    }
   }
 
   setCharacter(name: string, { faction, appearance, classId = 'adventurer' }: CharacterProfile, assets: CharacterAssets, items: ItemAssets): void {
@@ -865,6 +871,15 @@ export class BagPanel {
     if (def.weapon) {
       const gem = choice ? this.bag.slots[choice.index]?.gem : this.gem;
       title.append(uiText('detail-note', gem ? '宝石 · ' + ITEMS[gem].name + ' · ' + ITEMS[gem].description : '宝石孔 · 空 · 可在铁匠处镶嵌'));
+    }
+    if (trying) {
+      const changes = this.tooltip.attributeChanges(view);
+      if (changes.length) {
+        const line = uiText('detail-note', '装备后变化');
+        for (const { label, before, after, tone } of changes)
+          line.append(uiText(tone === 'good' ? 'stat-up' : 'stat-down', ` · ${label} ${before} → ${after}`));
+        title.append(line);
+      }
     }
     if (def.requiredLevel && choice) title.firstElementChild?.append(
       uiText(locked ? 'level-warning' : 'detail-note', ` · ${def.requiredLevel} 级`));

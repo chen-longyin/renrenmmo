@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import type { MilitaryCraft, MilitaryRequest, MilitaryStatus } from '@mmo/shared';
 import type { MilitaryPanel } from '../src/militaryPanel';
+import { clientStyles } from './fontFixture';
 
 const chromiumPath = process.env.MMO_AUTH_TEST_CHROMIUM;
 declare const MilitaryUI: typeof import('../src/militaryPanel');
@@ -17,7 +17,7 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
   });
   const bundle = Array.isArray(output) ? output[0] : output;
   if (!('output' in bundle)) throw Error('未生成军衔组件');
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const css = clientStyles();
   const { chromium } = createRequire(new URL('../../../tools/models/package.json', import.meta.url))('playwright-core');
   const browser = await chromium.launch({ executablePath: chromiumPath,
     args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -148,6 +148,9 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
       const confirm = page.locator('.uniform-confirm');
       expect(await grade.inputValue()).toBe('3');
       expect(await content.locator('.uniform-parts button').count()).toBe(5);
+      const piece = content.locator('.uniform-piece'), totals = content.locator('.uniform-totals');
+      expect(await piece.textContent()).toContain('力量 +2');
+      expect(await totals.textContent()).toContain('力量 +5 · 敏捷 +2');
       expect(await confirm.textContent()).toBe('确认制作');
       if (height < 500) expect(await confirm.evaluate((el: HTMLElement) =>
         el.getBoundingClientRect().bottom <= el.closest('.military-content')!.getBoundingClientRect().bottom)).toBe(true);
@@ -226,6 +229,24 @@ it.skipIf(!chromiumPath)('电脑和手机军需按领取时军衔展示，等待
       expect(await confirm.isDisabled()).toBe(true);
       await page.locator('.uniform-parts button').first()[activate]();
       expect(await confirm.isEnabled()).toBe(true);
+      expect(await piece.textContent()).toContain('力量 +1');
+      await fixture.evaluate(({ panel }: Fixture) => panel.setPlayer('archer', 30));
+      expect(await piece.textContent()).toContain('敏捷 +1');
+      expect(await totals.textContent()).toContain('力量 +4 · 敏捷 +3');
+      await fixture.evaluate(({ panel }: Fixture) => panel.setPlayer('mage', 30));
+      expect(await piece.textContent()).toContain('智慧 +1');
+      expect(await totals.textContent()).toContain('力量 +4 · 敏捷 +1 · 智慧 +2');
+      await grade.selectOption('0');
+      expect(await totals.textContent()).toContain('力量 +3 · 敏捷 +1 · 智慧 +2');
+      for (const row of [piece, totals]) {
+        expect(await row.evaluate(async (el: HTMLElement) => {
+          await document.fonts.ready;
+          el.scrollIntoView({ block: 'nearest' });
+          const r = el.getBoundingClientRect();
+          return el.scrollWidth <= el.clientWidth && r.top >= 0 && r.bottom <= innerHeight &&
+            el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 4));
+        }), `${width}×${height}`).toBe(true);
+      }
       expect(await orders()).toHaveLength(4);
       await page.close();
     }

@@ -27,6 +27,8 @@ export interface AddAttributes {
   revision: number;
   /** 核对预览时的主手宝石，省略表示空孔。 */
   expectedGem?: GemId;
+  /** 仅核对预览，不能作为结算依据。省略等同于三项加成都为零。 */
+  expectedEquipment?: AttributePoints;
   increase: AttributePoints;
 }
 
@@ -43,10 +45,13 @@ export function attributeAccuracy(classId: CharacterClass, points: AttributePoin
   return (BASE_ATTRIBUTES[classId].dexterity + points.dexterity) * ACCURACY_PER_DEXTERITY;
 }
 
+export function equipmentDexterity(classId: CharacterClass, points: AttributePoints, bonus: number): number {
+  return Math.max(0, Math.min(bonus, MAX_DEXTERITY - BASE_ATTRIBUTES[classId].dexterity - points.dexterity));
+}
+
 /** 初始力量和智慧已经计入各职业原有的等级成长曲线。 */
 export function attributeStats(classId: CharacterClass, level: number, points: AttributePoints, equipment?: AttributePoints) {
-  if (equipment) equipment = { ...equipment, dexterity: Math.max(0, Math.min(equipment.dexterity,
-    MAX_DEXTERITY - BASE_ATTRIBUTES[classId].dexterity - points.dexterity)) };
+  if (equipment) equipment = { ...equipment, dexterity: equipmentDexterity(classId, points, equipment.dexterity) };
   const active = equipment ? sumAttributes(points, equipment) : points;
   const total = sumAttributes(BASE_ATTRIBUTES[classId], active);
   return {
@@ -67,14 +72,16 @@ function validPoints(value: unknown): value is AttributePoints {
 }
 
 export function readAddAttributes(m: Record<string, unknown>): AddAttributes | null {
-  if (Object.keys(m).length !== (m.expectedGem === undefined ? 4 : 5) ||
+  if (Object.keys(m).length !== 4 + Number(m.expectedGem !== undefined) + Number(m.expectedEquipment !== undefined) ||
     (m.expectedGem !== undefined && !isGem(m.expectedGem)) ||
+    (m.expectedEquipment !== undefined && (!validPoints(m.expectedEquipment) || Object.keys(m.expectedEquipment).length !== 3)) ||
     !Number.isSafeInteger(m.requestId) || (m.requestId as number) < 1 ||
     !Number.isSafeInteger(m.revision) || (m.revision as number) < 0 || (m.revision as number) >= MAX_LEVEL ||
     !validPoints(m.increase) || Object.keys(m.increase).length !== 3 ||
     attributeCount(m.increase) < 1 || attributeCount(m.increase) >= MAX_LEVEL) return null;
   return { t: 'addAttributes', requestId: m.requestId as number, revision: m.revision as number,
-    ...(m.expectedGem && { expectedGem: m.expectedGem }), increase: m.increase };
+    ...(m.expectedGem && { expectedGem: m.expectedGem }),
+    ...(m.expectedEquipment && { expectedEquipment: m.expectedEquipment }), increase: m.increase };
 }
 
 /** 客户端预览与服务端校验复用同一规则。存档异常不能清零重发。 */

@@ -1,12 +1,12 @@
 import { randomInt } from 'node:crypto';
-import { attributeAccuracy, attributeIncreaseProblem, attributeStats, EMPTY_ALLOCATION, monsterHitPercent, sumAttributes } from '@mmo/shared';
+import { ATTRIBUTE_KEYS, attributeAccuracy, attributeIncreaseProblem, attributeStats, EMPTY_ALLOCATION, monsterHitPercent, sumAttributes } from '@mmo/shared';
 import type { AddAttributes, AttributeAllocation } from '@mmo/shared';
 import { MilitaryService } from './militaryService';
 import type { Results } from './military';
 import { militarySupplyItems, type BagStack, type MilitaryRequest } from '@mmo/shared';
 import { TECHNIQUES, rangerMultiplier, checkGear, techniqueDamage, setFocus, playerSpeed, attackDistance, type Technique } from './professionCombat';
 import { CLASS_INFO, readFocus, STARTING_ITEMS, isBow, AFFIX_CAPS, MAGE, maxMana, readMana, isMageSpell, skillForClass, canEquipClass, frostSpeedFactor } from '@mmo/shared';
-import { gemAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
+import { equipmentAttributes, weaponGem, prepareSmith, rollWildRune } from '@mmo/shared';
 import type { CampRequest, GemId, Pickaxe, ChestState, SmithRequest } from '@mmo/shared';
 import type { EnhanceProblem, EnhanceMap, MageSpell } from '@mmo/shared';
 import { prepareEnhance, readEnhanceMap, rollMageWeaponDrop, isStaff, staffSpec, isRangerShot,
@@ -237,10 +237,6 @@ export interface WorldStats {
   threatSyncMaxMs: number;
 }
 
-function effectivePoints(p: Player) {
-  return p.publishedGem
-    ? sumAttributes(p.attributes, gemAttributes(p.classId, p.attributes, p.publishedGem)) : p.attributes;
-}
 export interface PlayerState {
   weaponGem?: GemId;
   pickaxe?: Pickaxe;
@@ -696,8 +692,9 @@ export class World {
     const equipment = readEquipment(profile?.equipment, weapon);
     const gem = weaponGem(equipment.mainHand, profile?.weaponGem);
     const pickaxe = profile?.pickaxe ?? 'bronze';
-    const active = sumAttributes(attributes, gemAttributes(classId, attributes, gem));
-    const maxHp = playerMaxHp(level, classId, active);
+    const equipmentPoints = equipmentAttributes(classId, attributes, equipment, gem);
+    const activePoints = sumAttributes(attributes, equipmentPoints);
+    const maxHp = playerMaxHp(level, classId, activePoints);
     const quests = readQuestState(profile?.quests, level);
     const characterId = profile?.characterId ?? id;
     const repairedBoard = refreshContractBoard(quests, characterId);
@@ -727,12 +724,12 @@ export class World {
       level,
       publishedLevel: level,
       quests,
-      classId, attributes,
+      classId, attributes, equipmentPoints, activePoints,
       profession: {
         pursuitReady: this.skillHistory.get(characterId)?.pursuitReady,
         survivalReady: this.skillHistory.get(characterId)?.survivalReady,
       }, focus: readFocus(profile?.focus),
-      mana: profile?.mana === undefined ? maxMana(classId, level, active) : readMana(profile.mana, classId, level, active),
+      mana: profile?.mana === undefined ? maxMana(classId, level, activePoints) : readMana(profile.mana, classId, level, activePoints),
       nextManaRegenAt: now + 1000, spellReadyAt: 0, shieldUntil: 0, shieldAmount: 0,
       skillCooldowns: { ...this.skillHistory.get(characterId)?.active },
       chargedStrikeUntil: 0,
@@ -896,18 +893,21 @@ export class World {
 
   getVitals(id: number) {
     const p = this.players.get(id);
-    return p ? { x: p.x, z: p.z, hp: this.duels.savedHp(p), mana: p.mana, ...(p.classId === 'archer' && { focus: p.focus }) } : undefined;
+    if (!p) return;
+    let hp = this.duels.savedHp(p), mana = p.mana;
+    // 周期存档可能排在换装事务之后。两者都按即将落库的装备截断，不能反过来影响当前战斗。
+    if (p.lootWrites && (p.socket.gem !== p.publishedGem || EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]))) {
+      const points = sumAttributes(p.attributes, equipmentAttributes(p.classId, p.attributes, p.equipment, p.socket.gem));
+      hp = Math.min(hp, playerMaxHp(p.level, p.classId, points));
+      mana = Math.min(mana, maxMana(p.classId, p.level, points));
+    }
+    return { x: p.x, z: p.z, hp, mana, ...(p.classId === 'archer' && { focus: p.focus }) };
   }
 
   /** 存档与实时战斗状态分开，临时切磋伤势不能随物品事务或离线保存落库。 */
   getSaveState(id: number): PlayerState | undefined {
-    const state = this.getPlayer(id), p = this.players.get(id);
-    if (!state || !p) return;
-    // 事务落库时装备已经变化，战斗上限仍要等待确认才发布。
-    const points = sumAttributes(p.attributes, gemAttributes(p.classId, p.attributes, p.socket.gem));
-    state.hp = Math.min(this.duels.savedHp(p), playerMaxHp(p.level, p.classId, points));
-    state.mana = Math.min(p.mana, maxMana(p.classId, p.level, points));
-    return state;
+    const state = this.getPlayer(id);
+    return state && Object.assign(state, this.getVitals(id));
   }
 
   duel(id: number, request: DuelRequest, now = this.clock): void {
@@ -945,6 +945,7 @@ export class World {
     }
     if (!removed) return false;
     p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.publishedLevel);
+    this.refreshAttributes(p);
     this.syncSetRuntime(p, now);
     if (this.aoi.cellOf(p.id) !== undefined)
       this.broadcastNear(p.id, { t: 'equipment', id: p.id, equipment: p.publishedEquipment, equipmentEnhance: p.publishedEnhance });
@@ -1888,7 +1889,7 @@ export class World {
     this.tickTechnique(p, now);
     const s = p.profession;
     if (s.flow && !p.lootWrites && now >= s.flow.next) {
-      this.gainMana(p, maxMana(p.classId, p.level, effectivePoints(p)) * .05);
+      this.gainMana(p, maxMana(p.classId, p.level, p.activePoints) * .05);
       s.flow.next += 1000;
       if (--s.flow.remaining <= 0) s.flow = undefined;
       this.sendMana(p);
@@ -1917,7 +1918,7 @@ export class World {
 
   private sendMana(p: Player): void {
     if (p.classId === 'archer' && !p.lootWrites) p.conn.send({ t: 'focusState', focus: p.focus });
-    if (p.classId === 'mage' && !p.lootWrites) p.conn.send({ t: 'manaState', mana: p.mana, maxMana: maxMana(p.classId, p.level, effectivePoints(p)) });
+    if (p.classId === 'mage' && !p.lootWrites) p.conn.send({ t: 'manaState', mana: p.mana, maxMana: maxMana(p.classId, p.publishedLevel, p.activePoints) });
   }
 
   cancelCast(id: number, now = this.clock, castId?: number): void {
@@ -1946,7 +1947,7 @@ export class World {
     let target: Character | undefined;
     const staffBonusRange = staffSpec(p.publishedEquipment)?.spellRange ?? 0;
     if (skill === 'manaFlow') {
-      if (p.mana >= maxMana(p.classId, p.level, effectivePoints(p))) return reject('manaFull');
+      if (p.mana >= maxMana(p.classId, p.level, p.activePoints)) return reject('manaFull');
       p.profession.flow = { next: now + 1000, remaining: 5 };
       p.spellReadyAt = now + MAGE.globalCooldownMs;
       p.skillCooldowns[skill] = now + def.cooldownMs;
@@ -2041,7 +2042,7 @@ export class World {
   }
 
   private gainMana(p: Player, amount: number): void {
-    p.mana = Math.min(maxMana(p.classId, p.level, effectivePoints(p)), p.mana + amount);
+    p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana + amount);
   }
 
   private tickMage(p: Player, now: number): void {
@@ -2053,7 +2054,7 @@ export class World {
     if (!p.lootWrites && now >= p.nextManaRegenAt) {
       p.nextManaRegenAt = now + 1000;
       const old = p.mana;
-      p.mana = Math.min(maxMana(p.classId, p.level, effectivePoints(p)), p.mana +
+      p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana +
         (now - p.lastCombatAt >= REGEN_DELAY_MS ? MAGE.idleRegen : MAGE.combatRegen) + p.stats.mage.manaRegen);
       if (p.mana !== old) this.sendMana(p);
     }
@@ -2146,11 +2147,23 @@ export class World {
     return changed;
   }
 
+  /** 永久敏捷改变时装备可用的余量也会改变。只截断超限值，不因加点或换装回复生命、法力。 */
+  private refreshAttributes(p: Player): void {
+    p.equipmentPoints = equipmentAttributes(p.classId, p.attributes, p.publishedEquipment, p.publishedGem);
+    p.activePoints = sumAttributes(p.attributes, p.equipmentPoints);
+    const oldMax = p.maxHp;
+    p.maxHp = playerMaxHp(p.level, p.classId, p.activePoints);
+    p.hp = Math.min(p.hp, p.maxHp);
+    p.mana = Math.min(p.mana, maxMana(p.classId, p.level, p.activePoints));
+    if (oldMax !== p.maxHp) this.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
+      maxHp: playerMaxHp(p.publishedLevel, p.classId, p.activePoints) });
+  }
+
   private sendAttributes(p: Player, requestId?: number): void {
     p.conn.send({ t: 'attributeState', classId: p.classId, level: p.publishedLevel, allocation: { ...p.attributes },
       ...(p.publishedGem && { weaponGem: p.publishedGem }),
-      ...attributeStats(p.classId, p.publishedLevel, p.attributes,
-        p.publishedGem ? gemAttributes(p.classId, p.attributes, p.publishedGem) : undefined), ...(requestId !== undefined && { requestId }) });
+      ...attributeStats(p.classId, p.publishedLevel, p.attributes, p.equipmentPoints),
+      ...(requestId !== undefined && { requestId }) });
   }
 
   addAttributes(id: number, msg: AddAttributes, now = this.clock): void {
@@ -2172,7 +2185,9 @@ export class World {
       p.firearm.reloadUntil !== null) return reject('请先完成当前动作。');
     if (p.lootWrites || p.level !== p.publishedLevel || p.dragonClaims.size || this.military.ledger.busy(p.characterId))
       return reject('正在保存角色，请稍后再试。');
-    if (revision !== p.attributes.revision || msg.expectedGem !== p.publishedGem) {
+    const expected = msg.expectedEquipment ?? EMPTY_ALLOCATION;
+    if (revision !== p.attributes.revision || msg.expectedGem !== p.publishedGem ||
+        ATTRIBUTE_KEYS.some(key => expected[key] !== p.equipmentPoints[key])) {
       this.sendAttributes(p);
       return reject('属性已变化，请重新核对。');
     }
@@ -2182,11 +2197,8 @@ export class World {
     this.transferLoot(p, { kind: 'attributes', classId: p.classId, revision, increase: { ...increase } }, now,
       (_id, _at, conflict) => {
         // 只调整上限，不回填生命或法力。期间若换了连接，只发布状态，不回执旧请求。
-        const oldMax = p.maxHp;
         p.attributes = conflict ?? next;
-        p.maxHp = playerMaxHp(p.level, p.classId, effectivePoints(p));
-        if (oldMax !== p.maxHp) this.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
-          maxHp: playerMaxHp(p.publishedLevel, p.classId, effectivePoints(p)) });
+        this.refreshAttributes(p);
         this.sendAttributes(p, !conflict && p.conn === conn ? requestId : undefined);
         if (conflict) reject('属性已变化，请重新核对。');
       });
@@ -2232,7 +2244,7 @@ export class World {
     const p = this.players.get(id);
     const def = ITEMS[item];
     if (!p || p.dead || p.lootWrites || !def.usable || now < p.nextPotionAt) return false;
-    if (def.manaRestore && (p.classId !== 'mage' || p.mana >= maxMana(p.classId, p.level, effectivePoints(p)))) return false;
+    if (def.manaRestore && (p.classId !== 'mage' || p.mana >= maxMana(p.classId, p.level, p.activePoints))) return false;
     if ((def.heal || def.useEffect === 'rations') && p.hp >= p.maxHp) return false;
     if (item === 'bandage' && (p.path || p.pendingTarget || p.moving || now - p.lastCombatAt < REGEN_DELAY_MS)) return false;
     if (def.useEffect === 'rations' && now - p.lastCombatAt < REGEN_DELAY_MS) return false;
@@ -2253,7 +2265,7 @@ export class World {
     let healAmount = 0;
     if (def.manaRestore) {
       const restored = Math.round(def.manaRestore * (1 + p.stats.mage.manaPotionBonus));
-      p.mana = Math.min(maxMana(p.classId, p.level, effectivePoints(p)), p.mana + restored); this.stats.manaPotionsUsed++;
+      p.mana = Math.min(maxMana(p.classId, p.level, p.activePoints), p.mana + restored); this.stats.manaPotionsUsed++;
     } else if (def.heal) {
       const amount = Math.min(def.heal, p.maxHp - p.hp);
       p.hp += amount;
@@ -3435,7 +3447,7 @@ export class World {
       (p.battleFuryUntil > now ? BATTLE_FURY_INTERVAL_MULTIPLIER : 1) *
       (dragonBlood ? (pvpTarget ? 0.95 : SET_DRAGON_BLOOD_INTERVAL_MULTIPLIER) : 1);
     if (target.kind === 'monster') {
-      const accuracy = attributeAccuracy(p.classId, effectivePoints(p));
+      const accuracy = attributeAccuracy(p.classId, p.activePoints);
       const chance = monsterHitPercent(accuracy, target.level,
         target.monsterKind === 'ancientDragon' ? 'dragon' : target.elite ? 'elite' : 'regular');
       // 出手消耗时间和弹药。重击、破甲及命中收益留到真正命中时才结算。
@@ -4003,7 +4015,7 @@ export class World {
   private respawn(p: Player, now: number): void {
     this.military.respawn(p, now);
     p.focus = 100;
-    p.mana = maxMana(p.classId, p.level, effectivePoints(p)); this.sendMana(p);
+    p.mana = maxMana(p.classId, p.level, p.activePoints); this.sendMana(p);
     this.removeFromView(p, true);
     const pos = this.randomSpawn(p.faction);
     p.x = pos.x;
@@ -4248,8 +4260,8 @@ export class World {
     p.level = levelForXp(p.xp);
     if (p.level !== oldLevel) {
       const oldMax = p.maxHp;
-      p.maxHp = playerMaxHp(p.level, p.classId, effectivePoints(p));
-      p.stats = combatStats(p.publishedEquipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level);
+      p.maxHp = playerMaxHp(p.level, p.classId, p.activePoints);
+      p.stats = combatStats(p.publishedEquipment, p.publishedAffixes, p.publishedEnhance, p.classId, p.level);
       if (!p.dead) p.hp = Math.min(p.maxHp, p.hp + p.maxHp - oldMax);
       const activeSlots = new Set(p.quests.active.map((entry) => entry.slot));
       const refreshed: number[] = [];
@@ -4494,13 +4506,12 @@ export class World {
       p.lootWrites--;
       if (p.lootWrites > 0) return;
       p.lootPendingSince = undefined;
-      if (p.publishedGem !== p.socket.gem) {
+      const gearChanged = EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]);
+      const wasAxe = carriesTwoHandedAxe(p);
+      if (gearChanged) p.publishedEquipment = { ...p.equipment };
+      if (gearChanged || p.publishedGem !== p.socket.gem) {
         p.publishedGem = p.socket.gem;
-        p.maxHp = playerMaxHp(p.level, p.classId, effectivePoints(p));
-        p.hp = Math.min(p.hp, p.maxHp);
-        p.mana = Math.min(p.mana, maxMana(p.classId, p.level, effectivePoints(p)));
-        this.broadcastNear(p.id, { t: 'maxHpChanged', id: p.id,
-          maxHp: playerMaxHp(p.publishedLevel, p.classId, effectivePoints(p)) });
+        this.refreshAttributes(p);
         this.sendAttributes(p);
       }
       this.sendInventory(p);
@@ -4513,11 +4524,8 @@ export class World {
         p.questCheckpointPending = false;
         this.checkpoint(p);
       }
-      if (EQUIP_SLOTS.some(slot => p.equipment[slot] !== p.publishedEquipment[slot]
-        || !sameAffixes(p.equipmentAffixes[slot], p.publishedAffixes[slot])
+      if (gearChanged || EQUIP_SLOTS.some(slot => !sameAffixes(p.equipmentAffixes[slot], p.publishedAffixes[slot])
         || (p.equipmentEnhance[slot] ?? 0) !== (p.publishedEnhance[slot] ?? 0))) {
-        const wasAxe = carriesTwoHandedAxe(p);
-        p.publishedEquipment = { ...p.equipment };
         p.publishedAffixes = { ...p.equipmentAffixes };
         p.publishedEnhance = { ...p.equipmentEnhance };
         p.stats = combatStats(p.equipment, p.equipmentAffixes, p.equipmentEnhance, p.classId, p.level);
@@ -5038,7 +5046,7 @@ function stateOf(e: Character): EntityState {
 
 function publishedHp(e: Character): number {
   if (e.kind !== 'player' || e.level === e.publishedLevel || e.dead) return e.hp;
-  return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, effectivePoints(e))));
+  return Math.max(1, e.hp - (e.maxHp - playerMaxHp(e.publishedLevel, e.classId, e.activePoints)));
 }
 
 function snapshot(e: Character): SnapEntity {
@@ -5074,7 +5082,7 @@ function info(e: Entity, viewer?: Player): EntityInfo {
     z: round2(e.z),
     state: stateOf(e),
     hp: publishedHp(e),
-    maxHp: e.kind === 'player' && e.level !== e.publishedLevel ? playerMaxHp(e.publishedLevel, e.classId, effectivePoints(e)) : e.maxHp,
+    maxHp: e.kind === 'player' && e.level !== e.publishedLevel ? playerMaxHp(e.publishedLevel, e.classId, e.activePoints) : e.maxHp,
     level: e.kind === 'player' ? e.publishedLevel : e.level,
   };
   if (e.motion) out.motion = e.motion;

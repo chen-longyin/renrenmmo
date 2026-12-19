@@ -1,4 +1,4 @@
-import type { CharacterClass, MageCast } from '@mmo/shared';
+import type { AttributeAllocation, AttributePoints, CharacterClass, MageCast } from '@mmo/shared';
 import type {
   ActiveEffect, Appearance, Bag, BossCast, CHAT_VERSION, Equipment, Faction, ItemId,
   MonsterKind, QuestState, SkillId, combatStats, Mover, Point, ServerMsg, FirearmState,
@@ -58,7 +58,10 @@ export interface SetRuntime {
 }
 
 export interface Player extends EntityBase {
-  attributes: import('@mmo/shared').AttributeAllocation;
+  attributes: AttributeAllocation;
+  /** 只在进场、装备或永久点确认时重算；未确认的换装不能参与战斗。 */
+  equipmentPoints: AttributePoints;
+  activePoints: AttributePoints;
   readonly classId: CharacterClass;
   mana: number;
   focus: number;

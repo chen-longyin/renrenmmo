@@ -4,8 +4,8 @@ import {
   MONSTERS, PARTY_XP_BONUS, PARTY_XP_BONUS_MAX, REGEN_DELAY_MS, REGULAR_MONSTER_KINDS,
   SKILLS, STORY_CHAPTERS, TICK_MS, WEEKLY_CLEAR_MERIT, WEEKLY_SLOTS, WEEKLY_UNLOCK_LEVEL,
   WEEKLY_UNLOCK_STORY, XP_SCALE, campHealPerSecond, combatStats, contractXp, defaultAppearance, dragonStats,
-  emptyMap, enhanceChance, enhanceCost, enhanceFailDownChance, maxMana, monsterXpMilli,
-  levelDamage, playerMaxHp, seriesForLevel, totalXpForLevel, weeklyReward, weeklyTier, xpForNextLevel,
+  emptyMap, enhanceChance, enhanceCost, enhanceFailDownChance, monsterXpMilli,
+  levelDamage, seriesForLevel, totalXpForLevel, weeklyReward, weeklyTier, xpForNextLevel,
 } from '@mmo/shared';
 import type { AttributeAllocation, CharacterClass, EnhanceMap, Equipment, ItemId, SkillId } from '@mmo/shared';
 import { World } from '../src/world';
@@ -59,6 +59,8 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
       classId, characterId: 1, faction: 'stonewatch', appearance: defaultAppearance('male'),
       xp: totalXpForLevel(level), equipment, equipmentEnhance, attributes: trial?.attributes,
     });
+  // 测算角色以完整装备满血满蓝入场，直接取服务端初值，避免漏计穿戴属性。
+  const { hp: maxHp, mana: initialMana } = world.getPlayer(id)!;
   // 持续练级时会在赶路期间完成首轮自动装填。另测刚进场的空弹匣。
   const approach = coldStart ? 0 : 2000 + TICK_MS;
   if (approach) {
@@ -79,7 +81,7 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
     if (ms % 250 === TICK_MS) {
       const p = world.getPlayer(id)!;
       if (p.dead) break;
-      if (p.hp < playerMaxHp(level, classId, trial?.attributes) / 2) world.useItem(id, 'potion', approach + ms);
+      if (p.hp < maxHp / 2) world.useItem(id, 'potion', approach + ms);
       for (const skill of rotation) {
         if (SKILLS[skill].cost > (p.items.battle_sigil ?? 0) || SKILLS[skill].level > level || (ready.get(skill) ?? 0) > ms) continue;
         if (world.useSkill(id, skill, approach + ms)) {
@@ -93,9 +95,8 @@ export function fightWithGear(level: number, classId: CharacterClass, equipment:
   const p = world.getPlayer(id)!;
   const potions = 3 - (p.items.potion ?? 0);
   const sigils = sigilBudget - (p.items.battle_sigil ?? 0);
-  const maxHp = playerMaxHp(level, classId, trial?.attributes);
   const hpLost = maxHp - p.hp;
-  const manaSpent = maxMana(classId, level, trial?.attributes) - p.mana;
+  const manaSpent = initialMana - p.mana;
   const rest = Math.ceil(hpLost / campHealPerSecond(maxHp, stats.campHealBonus));
   const manaRecovery = REGEN_DELAY_MS / 1000 + manaSpent / (MAGE.idleRegen + stats.mage.manaRegen);
   return { won: world.getMonster(target)!.dead, seconds: ms / 1000, rest, manaRecovery, hpLost, manaSpent, sigils, potions,
@@ -160,21 +161,43 @@ export function simulate(options: Schedule = {}) {
     xp[key] += earned;
     progress += earned;
   };
-  for (let min = 1; min <= 60 * 540 && level < MAX_LEVEL; min++) {
-    const rate = options.field?.rate(level, gold, merit, sigils) ?? options.rates?.[level - 1] ?? standardRate(level);
-    if (options.field && rate <= 0) break;
-    killMeter += rate * speed / 60;
-    while (killMeter >= 1 - 1e-9) {
-      killMeter--;
-      kills.push(level);
-      options.field?.onKill(level);
-      add('monster', monsterXpMilli(level, level >= 21, level, 1 / party, bonus));
-      gold += (GOLD_DROP_MIN + GOLD_DROP_MAX) / (2 * party);
-      const goal = STORY_CHAPTERS[chapter];
-      if (story && goal && goal.target !== 'ancientDragon' && level >= MONSTERS[goal.target].minLevel &&
-        ++count >= goal.count) {
-        add('story', goal.xp * XP_SCALE);
-        chapter++; count = 0;
+  function kill() {
+    kills.push(level);
+    options.field?.onKill(level);
+    add('monster', monsterXpMilli(level, level >= 21, level, 1 / party, bonus));
+    gold += (GOLD_DROP_MIN + GOLD_DROP_MAX) / (2 * party);
+    const goal = STORY_CHAPTERS[chapter];
+    if (story && goal && goal.target !== 'ancientDragon' && level >= MONSTERS[goal.target].minLevel &&
+      ++count >= goal.count) {
+      add('story', goal.xp * XP_SCALE);
+      chapter++; count = 0;
+    }
+  }
+  let fightRemaining = 0;
+  minutes: for (let min = 1; min <= 60 * 540 && level < MAX_LEVEL; min++) {
+    if (options.field) {
+      // 每场只抽一次战斗过程。跨分钟保留剩余秒数，同一分钟打第二只也要重新抽。
+      let seconds = 60 * speed;
+      while (seconds > 1e-9) {
+        if (!fightRemaining) {
+          const rate = options.field.rate(level, gold, merit, sigils);
+          if (rate <= 0) break minutes;
+          fightRemaining = 3600 / rate;
+        }
+        const elapsed = Math.min(seconds, fightRemaining);
+        seconds -= elapsed;
+        fightRemaining -= elapsed;
+        if (fightRemaining < 1e-9) {
+          fightRemaining = 0;
+          kill();
+        }
+      }
+    } else {
+      const rate = options.rates?.[level - 1] ?? standardRate(level);
+      killMeter += rate * speed / 60;
+      while (killMeter >= 1 - 1e-9) {
+        killMeter--;
+        kill();
       }
     }
     offerMeter += speed / 30;

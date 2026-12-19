@@ -1,4 +1,5 @@
 import { CLASS_INFO, type CharacterClass } from './classes';
+import type { AttributePoints } from './attributes';
 import { ATTACK_RANGE, CLIENT_ATTACK_RANGE, CLIENT_HOLD_RANGE, CLIENT_PISTOL_HOLD_RANGE, CLIENT_PISTOL_RANGE,
   CLIENT_STAFF_HOLD_RANGE, CLIENT_STAFF_RANGE, ENHANCE_EARLY_MAX, ENHANCE_MAX, EQUIPMENT_DROP_TIERS, PISTOL_MAGAZINE_SIZE, PISTOL_RANGE, PISTOL_RELOAD_MS,
   PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_INTERVAL_MS, POTION_HEAL, SET_SPELL_POWER_CAP, STAFF_RANGE,
@@ -119,6 +120,8 @@ export interface ItemDef {
   readonly maxCount: number;
   readonly usable: boolean;
   readonly slot?: EquipSlot;
+  /** 随物品定义生效，不写进格子，不受强化或符文影响。 */
+  readonly attributes?: Readonly<AttributePoints>;
   /** 职业硬绑定；省略表示不限职业。 */
   readonly classOnly?: CharacterClass;
   /** 散件仅共享外观与掉落档位。 */
@@ -159,6 +162,24 @@ export const STARTING_ITEMS: Record<CharacterClass, readonly ItemId[]> = {
   adventurer: ['blade_1'], knight: ['knight_blade_1', 'shield_1'], archer: ['bow_1'], mage: ['mage_staff_1'],
 };
 export const SHIELD_TIERS = ['shield_1', 'shield_2', 'shield_3', 'shield_15', 'shield_20', 'shield_4', 'shield_5'] as const;
+
+/** 部分高阶防具和盾沿用旧阶号，按实际穿戴等级分配。骑士的主副手共用一份成长预算。 */
+function gearAttributes(item: ItemDef): AttributePoints {
+  const { slot, classOnly: role, requiredLevel: level = 1 } = item;
+  const legendary = item.quality === 'legendary';
+  const bonus = { strength: 0, dexterity: 0, intelligence: 0 };
+  if (slot === 'mainHand') {
+    const primary = role === 'mage' ? 'intelligence' : role === 'archer' ? 'dexterity' : 'strength';
+    bonus[primary] = role === 'knight' ? (legendary ? 3 : level >= 20 ? 2 : 1)
+      : legendary ? 5 : 1 + Math.floor(level / 10);
+  } else if (slot === 'offHand') bonus.strength = level >= 30 ? 2 : 1;
+  else if (slot === 'chest') bonus.strength = legendary ? 3 : level >= 15 ? 2 : 1;
+  else if (slot === 'legs') bonus.strength = level >= 25 ? 2 : 1;
+  else if (role === 'mage' && slot !== 'feet') bonus.intelligence = 1;
+  else if (slot === 'head' && role !== 'archer') bonus.strength = 1;
+  else bonus.dexterity = 1;
+  return bonus;
+}
 
 function defineItems(): Record<ItemId, ItemDef> {
   const table = {} as Record<ItemId, ItemDef>;
@@ -382,20 +403,20 @@ function defineItems(): Record<ItemId, ItemDef> {
       description: '拾荒者套装：3 件拾取半径 +2 米；5 件每拾取 6 次掉落获得 1 枚战技徽记和 5 金币。',
     });
   }
-  // 原有六档职业散件，保留旧存档、外观和基础数值。
+  // 战士从二阶起每件提供 0.4 点主动休息加成，避免近战失血拖长连续练级。
   const setArmor = [
     { set: 'pioneer', material: 'cloth', quality: 'common', tier: 1, parts: ['兜帽', '旅装', '护手', '长裤', '软靴'],
       armorTotal: 60, regen: 0.2, buy: [20, 35, 20, 30, 20], sell: [10, 15, 10, 12, 10] },
     { set: 'garrison', material: 'plate', quality: 'fine', tier: 2, craftLevel: 5,
-      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armorTotal: 84, sell: [20, 25, 18, 24, 20] },
+      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armorTotal: 84, regen: 0.4, sell: [20, 25, 18, 24, 20] },
     { set: 'windstalker', material: 'leather', quality: 'fine', tier: 3, craftLevel: 10,
-      parts: ['皮帽', '皮甲', '手套', '护腿', '猎靴'], armorTotal: 96, regen: 0.2, sell: [24, 30, 20, 28, 24] },
+      parts: ['皮帽', '皮甲', '手套', '护腿', '猎靴'], armorTotal: 96, regen: 0.4, sell: [24, 30, 20, 28, 24] },
     { set: 'breaker', material: 'plate', quality: 'rare', tier: 4, craftLevel: 15,
-      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armorTotal: 108, sell: [28, 36, 24, 32, 28] },
+      parts: ['战盔', '胸铠', '护手', '腿铠', '战靴'], armorTotal: 108, regen: 0.4, sell: [28, 36, 24, 32, 28] },
     { set: 'oathkeeper', material: 'plate', quality: 'rare', tier: 5, craftLevel: 20,
-      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armorTotal: 120, sell: [36, 44, 30, 40, 36] },
+      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armorTotal: 120, regen: 0.4, sell: [36, 44, 30, 40, 36] },
     { set: 'dragonspawn', material: 'plate', quality: 'rare', tier: 6, craftLevel: 25,
-      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armorTotal: 144, sell: [44, 52, 38, 48, 44] },
+      parts: ['头盔', '胸甲', '护手', '腿甲', '战靴'], armorTotal: 144, regen: 0.4, sell: [44, 52, 38, 48, 44] },
     // 法师六套：全部布甲，护甲低于同阶战士套，靠回复、护盾和法术效果补足。
     { set: 'firststar', material: 'cloth', quality: 'common', tier: 1,
       parts: ['兜帽', '法衣', '护腕', '长裤', '软靴'], armorTotal: 48, regen: 0.4,
@@ -425,7 +446,7 @@ function defineItems(): Record<ItemId, ItemDef> {
       add(`${spec.set}_${slot}` as ItemId, name + parts[i], {
         series: spec.set, tier: spec.tier, craftLevel: 'craftLevel' in spec ? spec.craftLevel : undefined,
         quality: spec.quality, slot, material: warrior ? 'mail' : spec.material, armor: spec.armorTotal / 12 * ARMOR_WEIGHTS[i]!,
-        ...('regen' in spec ? { regen: spec.regen } : {}),
+        regen: spec.regen,
         ...(price === undefined ? {} : { buyPrice: price }),
         sellPrice: spec.sell[i]!,
       });
@@ -536,10 +557,13 @@ function defineItems(): Record<ItemId, ItemDef> {
   add('dragon_cloth', '余烬龙纹法衣', { ...dragon, slot: 'chest', material: 'cloth', armor: 48, regen: 5 });
   add('dragon_leather', '余烬龙影皮甲', { ...dragon, slot: 'chest', material: 'leather', armor: 55, regen: 2 });
   for (const d of Object.values(table)) {
-    if (!d.slot || d.set === 'scavenger' || d.classOnly) continue;
-    const classOnly = d.material ? ARMOR_CLASS[d.material] : d.slot === 'offHand' || d.id === 'sword' ? 'knight'
-      : d.weapon?.kind === 'pistol' ? 'archer' : d.weapon?.kind === 'staff' ? 'mage' : 'adventurer';
-    table[d.id] = { ...d, classOnly };
+    if (!d.slot) continue;
+    if (d.set !== 'scavenger' && !d.classOnly) {
+      const classOnly = d.material ? ARMOR_CLASS[d.material] : d.slot === 'offHand' || d.id === 'sword' ? 'knight'
+        : d.weapon?.kind === 'pistol' ? 'archer' : d.weapon?.kind === 'staff' ? 'mage' : 'adventurer';
+      table[d.id] = { ...d, classOnly };
+    }
+    table[d.id] = { ...table[d.id], attributes: gearAttributes(table[d.id]) };
   }
   return table;
 }

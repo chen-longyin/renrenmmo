@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import { defaultAppearance, bridgeById, villagePosition, DROP_LIFETIME_MS, generateMap, isWalkable, readQuestState, SPAWN_RADIUS, Terrain } from '@mmo/shared';
+import { defaultAppearance, bridgeById, villagePosition, DROP_LIFETIME_MS, generateMap, isWalkable, maxMana, playerMaxHp, readQuestState, SPAWN_RADIUS, Terrain, totalXpForLevel } from '@mmo/shared';
 import type { Inventory, ItemId, ServerMsg } from '@mmo/shared';
 import { CharacterStore, spawnFromSave } from '../src/characters';
 import type { CharacterState, Queryable, SavedCharacter } from '../src/characters';
@@ -216,6 +216,18 @@ describe('CharacterStore', () => {
     expect((await store.load(1))?.quests).toEqual(expected);
     await store.flush();
     expect((await new CharacterStore(db).load(1))?.quests).toEqual(expected);
+  });
+
+  it('读档与周期存档都按永久点、穿戴和主手宝石保留有效生命与小数法力', async () => {
+    const hp = playerMaxHp(10, 'mage') + 6, mana = maxMana('mage', 10) + 12;
+    const row = { ...state(5, 6, hp), xp: totalXpForLevel(10), class_id: 'mage', mana: mana - .25,
+      strength_points: 2, dexterity_points: 0, intelligence_points: 3, attribute_revision: 1,
+      equipment: { mainHand: 'mage_staff_1', chest: 'cloth_chest_1' }, weapon_gem: 'gem_blue_2' };
+    const store = new CharacterStore({ async query() { return { rows: [row] }; } });
+    expect(await store.load(1)).toMatchObject({ hp, mana: mana - .25, weaponGem: 'gem_blue_2',
+      attributes: { strength: 2, dexterity: 0, intelligence: 3, revision: 1 } });
+    store.markVitals(1, { x: 6, z: 7, hp: hp + 50, mana: mana + 50 });
+    expect(await store.load(1)).toMatchObject({ hp, mana, x: 6, z: 7 });
   });
 
   it('未写回的状态仍从数据库取得已确认的阵营与造型，保留旧版发型', async () => {

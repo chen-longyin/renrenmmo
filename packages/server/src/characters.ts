@@ -1,12 +1,12 @@
 import type { MilitaryEvent, Results } from './military';
 import { saveResults } from './militaryStore';
-import { allocationProblem, readFocus, isCharacterClass, maxMana, readMana, type AttributeAllocation } from '@mmo/shared';
+import { allocationProblem, readFocus, isCharacterClass, maxMana, playerMaxHp, readMana, type AttributeAllocation } from '@mmo/shared';
 import { copyBag } from '@mmo/shared';
 import type { VillageAssets } from '@mmo/shared';
 import { writeRelicChange } from './relicStore';
 import type { RelicChange } from './relicStore';
 import { randomUUID } from 'node:crypto';
-import { weaponGem, sumAttributes, gemAttributes, EMPTY_ALLOCATION, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
+import { weaponGem, sumAttributes, equipmentAttributes, EMPTY_ALLOCATION, bagTotals, cloneSlots, isFaction, levelForXp, normalizeUsername, readAffixMap, readBag, readEnhanceMap, readEquipment, readAppearance, readExpedition, readQuestState, readRunePouch, sanitizeInventory, sanitizeXp, WAREHOUSE_BASE_SIZE, WAREHOUSE_MAX_SIZE } from '@mmo/shared';
 import type { AffixMap, Appearance, CharacterProfile, BagSlots, EnhanceMap, Equipment, ExpeditionProgress, Inventory, ItemId, Point, QuestState, RunePouch } from '@mmo/shared';
 import { ChestConflictError, storedAttributes, writeLootTransfer } from './pvpLoot';
 import type { LootTransfer } from './pvpLoot';
@@ -307,7 +307,8 @@ export class CharacterStore {
       }
       // 内存快照只保存战斗与物品，永久属性始终使用已提交的行，避免下线期间读回旧分配。
       const attributes = row?.attribute_revision === undefined ? undefined : storedAttributes(row);
-      if (attributes && allocationProblem(classId, levelForXp(sanitizeXp(row?.xp)), attributes))
+      const xp = sanitizeXp(row?.xp), level = levelForXp(xp);
+      if (attributes && allocationProblem(classId, level, attributes))
         throw new Error('角色永久属性与职业或经验不匹配');
       if (pending) return { ...copyState(pending), ...moving, ...(profile ? { profile } : {}), ...(attributes && { attributes }) };
       if (!row) return undefined;
@@ -325,7 +326,8 @@ export class CharacterStore {
       const equipmentEnhance = readEnhanceMap(row.equipment_enhance, equipment);
       const gem = weaponGem(equipment.mainHand, row.weapon_gem);
       const points = attributes ?? EMPTY_ALLOCATION;
-      const xp = sanitizeXp(row.xp);
+      const active = sumAttributes(points, equipmentAttributes(classId, points, equipment, gem));
+      const hp = moving?.hp ?? row.hp;
       const warehouseSize = Number.isSafeInteger(row.warehouse_size)
         ? Math.max(WAREHOUSE_BASE_SIZE, Math.min(WAREHOUSE_MAX_SIZE, Number(row.warehouse_size)))
         : WAREHOUSE_BASE_SIZE;
@@ -336,8 +338,8 @@ export class CharacterStore {
         ...(parcel && { parcel }),
         ...(classId === 'archer' && {focus:readFocus(moving?.focus ?? row.focus)}),
         ...(attributes && { attributes }),
-        mana: readMana(moving?.mana ?? row.mana, classId, levelForXp(xp), sumAttributes(points, gemAttributes(classId, points, gem))),
-        hp: moving?.hp ?? (typeof row.hp === 'number' ? row.hp : null),
+        mana: readMana(moving?.mana ?? row.mana, classId, level, active),
+        hp: typeof hp === 'number' ? Math.min(hp, playerMaxHp(level, classId, active)) : null,
         // 库里存的是 JSON，这里只留下认识的物品和合法的数量。
         items: bagTotals(bag),
         ...(row.warehouse_slots !== undefined && { assets: { bank: readBag({ gold: row.warehouse_gold }, row.warehouse_slots, warehouseSize),
@@ -353,7 +355,7 @@ export class CharacterStore {
         ...(Object.keys(readRunePouch(row.runes)).length ? { runes: readRunePouch(row.runes) } : {}),
         ...(profile ? { profile, expedition: readExpedition(row.expedition) } : {}),
         xp,
-        quests: readQuestState(row.quests, levelForXp(xp)),
+        quests: readQuestState(row.quests, level),
       };
     }
   }

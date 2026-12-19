@@ -31,7 +31,7 @@ console.table([
 console.log('标准路线实际计入经验', Object.fromEntries(Object.entries(base.xp).map(([k, v]) => [k, v / XP_SCALE])));
 
 const routes: Route[] = ['blade', 'knight_blade', 'pistol', 'mage_pistol', 'mage_staff', 'bow'];
-console.log('职业散件对照，假定达到等级即换齐，沿途营火休息单独计时，回蓝与赶路并行。');
+console.log('职业散件满命中对照，假定达到等级即换齐，沿途营火休息单独计时，回蓝与赶路并行。');
 const costs = (route: Route, budget?: number) => {
   const r = routeEconomy(route, budget);
   return { ...summary(budget ? route + ' 每战最多 1 徽记' : route, r.run), 消耗徽记: r.sigils, 消耗药水: r.potions,
@@ -85,7 +85,7 @@ function drops(classId: CharacterClass) {
 }
 console.log('固定种子，100 次单人路线，保留首件，指定主手为二至七阶剑或法杖，未计宝箱和首领装备。');
 console.table([drops('adventurer'), drops('knight'), drops('mage'), drops('archer')]);
-console.log('逐件换装，每职业路线 100 次。五阶、六阶为达到 25、30 级时集齐的次数，缺件占比为 20 级起未穿齐当阶职业散件的战斗百分比。');
+console.log('逐件换装，每职业路线 100 次，按实际敏捷逐击独立抽取普攻命中。五阶、六阶为达到 25、30 级时集齐的次数，缺件占比为 20 级起未穿齐当阶职业散件的战斗百分比。');
 console.table(routes.map(route => fieldSummary(route)));
 
 console.log('军装五件直接制作总价，升阶只补差价。护甲按战士、骑士、法师、游侠排列，未计职业和套装加成。');

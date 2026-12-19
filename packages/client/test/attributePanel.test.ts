@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { attributeStats, EMPTY_ALLOCATION, type AddAttributes, type AttributeState } from '@mmo/shared';
+import { attributeStats, EMPTY_ALLOCATION, STATE_IDLE, type AddAttributes, type AttributeState } from '@mmo/shared';
 import type { AttributePanel } from '../src/attributePanel';
+import { EntityView } from '../src/entities';
 import { Game } from '../src/game';
 import type { Hud } from '../src/hud';
 import { setupHud } from './hudFixture';
@@ -17,10 +18,11 @@ it('加力量仅刷新本人和目标生命上限，经验更新不抹掉加成�
   const hud = { characterLevel: 10, setHp: vi.fn(), setTargetHp: vi.fn(), setAttributes: vi.fn(),
     setBanner: vi.fn(), setProgression: vi.fn() };
   const view = { setMaxHp: vi.fn(), setLevel: vi.fn() };
+  const selfView = { setMaxHp: vi.fn(), setLevel: vi.fn() };
   const remote = { view, kind: 'player', hp: 42, maxHp: 99 };
   const play = vi.fn();
   Object.assign(game, {
-    selfId: 1, selfClass: 'mage', selfHp: 55, selfMaxHp: 99, selectedId: 2, hud, sound: { play },
+    selfId: 1, selfClass: 'mage', selfHp: 55, selfMaxHp: 99, selfView, selectedId: 2, hud, sound: { play },
     remotes: new Map([[2, remote]]), targetHonor: vi.fn(), relics: {}, interactions: { progression: vi.fn() },
     military: { setPlayer: vi.fn() },
   });
@@ -29,6 +31,7 @@ it('加力量仅刷新本人和目标生命上限，经验更新不抹掉加成�
     allocation, ...attributeStats('mage', 10, allocation) };
   game.handleMessage(state);
   expect(hud.setAttributes).toHaveBeenCalledWith(state);
+  expect(selfView.setMaxHp).toHaveBeenCalledWith(105, 55);
   game.handleMessage({ t: 'progression', xp: 11700, level: 10 });
   expect(hud.setHp).toHaveBeenLastCalledWith(55, 105);
   game.handleMessage({ t: 'maxHpChanged', id: 2, maxHp: 115 });
@@ -39,8 +42,38 @@ it('加力量仅刷新本人和目标生命上限，经验更新不抹掉加成�
   expect(play).not.toHaveBeenCalled();
   expect(hud.setBanner).not.toHaveBeenCalled();
   game.handleMessage({ t: 'level', id: 1, level: 13, maxHp: 109 });
+  expect(selfView.setMaxHp).toHaveBeenLastCalledWith(109, 55);
   expect(play).toHaveBeenCalledExactlyOnceWith('levelUp');
   expect(hud.setBanner).toHaveBeenCalledWith(expect.stringContaining('获得 3 点自由属性点'));
+});
+
+it('换装同步头像和头顶血条，卸装截断不打断导航或采集，额外掉血仍会打断', () => {
+  const game: Game = Object.create(Game.prototype);
+  const hpFill = { style: { width: '' } };
+  const selfView = Object.assign(Object.create(EntityView.prototype), { maxHp: 152, hpFill });
+  const setHp = vi.fn(), interrupt = vi.fn(), cancelApproach = vi.fn();
+  Object.assign(game, {
+    selfId: 1, selfDead: false, selfHp: 152, selfMaxHp: 152, selfView,
+    hud: { setHp }, local: { onServerState() {} }, net: { serverNow: () => 10 },
+    quest: { interrupt }, interactions: { cancelApproach },
+  });
+  const cap = (maxHp: number) => game.handleMessage({ t: 'maxHpChanged', id: 1, maxHp });
+  const snap = (hp: number) => game.handleMessage({ t: 'snap', time: 10, entities: [[1, 0, 0, STATE_IDLE, hp]] });
+  cap(160);
+  expect(hpFill.style.width).toBe('95%');
+  expect(setHp).toHaveBeenLastCalledWith(152, 160);
+  snap(160);
+  cap(152);
+  expect(setHp).toHaveBeenLastCalledWith(152, 152);
+  snap(152);
+  expect(hpFill.style.width).toBe('100%');
+  expect(interrupt).not.toHaveBeenCalled();
+  expect(cancelApproach).not.toHaveBeenCalled();
+  cap(150);
+  snap(147);
+  expect(hpFill.style.width).toBe('98%');
+  expect(interrupt).toHaveBeenCalledTimes(1);
+  expect(cancelApproach).toHaveBeenCalledTimes(1);
 });
 
 it.skipIf(!chromiumPath)('打开背包直接看到力量、敏捷和智慧，换角色不沿用旧值', async () => {
@@ -227,10 +260,12 @@ it.skipIf(!chromiumPath)('永久加点只撤销草稿，防连点且只响应对
       await page.clock.fastForward(250);
       expect(await accept.isDisabled()).toBe(true);
       expect(await dialog.textContent()).not.toContain('156 → 162');
-      expect(await dialog.textContent()).toContain('替代宝石加成，当前命中值不变');
+      expect(await dialog.textContent()).toContain('替代装备加成，当前命中值不变');
       await update({ ...equipped });
       expect(await dialog.isVisible()).toBe(true);
-      await update(before);
+      // 主手宝石不变，仅更换胸甲也需要重新确认。
+      await update({ ...equipped, ...attributeStats('archer', 30, before.allocation,
+        { strength: 2, dexterity: 1, intelligence: 0 }) });
       expect(await dialog.isVisible()).toBe(false);
       await update(equipped);
       await review[activate]();
@@ -238,7 +273,7 @@ it.skipIf(!chromiumPath)('永久加点只撤销草稿，防连点且只响应对
       expect(await sent()).toHaveLength(2);
       await accept[activate]();
       expect((await sent()).at(-1)).toMatchObject({ t: 'addAttributes', revision: 4,
-        expectedGem: 'gem_green_1', increase: { dexterity: 1 } });
+        expectedGem: 'gem_green_1', expectedEquipment: equipped.equipment, increase: { dexterity: 1 } });
       await page.close();
     }
   } finally { await browser.close(); }

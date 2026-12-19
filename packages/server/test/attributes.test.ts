@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   defaultAppearance, emptyMap, EMPTY_ALLOCATION, maxMana, playerMaxHp, REGEN_DELAY_MS, totalXpForLevel,
 } from '@mmo/shared';
-import type { AddAttributes, CharacterClass, Equipment, ServerMsg } from '@mmo/shared';
+import type { AddAttributes, AttributeAllocation, CharacterClass, Equipment, ServerMsg } from '@mmo/shared';
 import { World, type WorldPersistence } from '../src/world';
 
 const now = REGEN_DELAY_MS + 10;
@@ -12,32 +12,84 @@ function request(strength = 1, dexterity = 0, intelligence = 0, requestId = 1, r
 }
 
 function setup(role: CharacterClass = 'mage', level = 30, persistence?: WorldPersistence,
-  equipment: Equipment = {}, roll = () => 0) {
+  equipment: Equipment = {}, roll = () => 0, attributes?: AttributeAllocation) {
   const world = new World(emptyMap(256), () => .99, persistence, undefined, undefined, undefined, () => .99,
     undefined, undefined, undefined, undefined, undefined, undefined, roll);
   const messages: ServerMsg[] = [];
   const profile = { characterId: 12, faction: 'stonewatch' as const, appearance: defaultAppearance('male'),
-    classId: role, xp: totalXpForLevel(level), equipment, mana: 66.75, focus: 31 };
+    classId: role, xp: totalXpForLevel(level), equipment, attributes, mana: 66.75, focus: 31 };
   const id = world.join('属性验证', { send: msg => messages.push(msg) }, 0, pos, 60, { battle_sigil: 5 }, null, profile);
   const p = world['players'].get(id)!;
   return { world, id, messages, p, profile };
 }
 
 describe('永久加点', () => {
+  it('宝石和永久点不变时也核对装备三项，拒绝省略和过期的预览', () => {
+    const { world, id, messages, p } = setup('mage', 15, undefined, { mainHand: 'mage_staff_1' });
+    const old = messages.find(m => m.t === 'attributeState')!.equipment!;
+    expect(old).toEqual({ strength: 0, dexterity: 0, intelligence: 1 });
+    p.bag.slots[0] = { item: 'cloth_chest_1', count: 1 };
+    expect(world.equip(id, 'cloth_chest_1', 0)).toBe(true);
+    const current = { ...old, strength: 1 };
+    expect(messages.filter(m => m.t === 'attributeState').at(-1)).toMatchObject({ equipment: current });
+    world.addAttributes(id, request(), now);
+    world.addAttributes(id, { ...request(1, 0, 0, 2), expectedEquipment: old }, now);
+    expect(messages.filter(m => m.t === 'attributeError').map(m => m.requestId)).toEqual([1, 2]);
+    expect(p.attributes).toEqual(EMPTY_ALLOCATION);
+    world.addAttributes(id, { ...request(1, 0, 0, 3), expectedEquipment: current }, now);
+    expect(p).toMatchObject({ attributes: { strength: 1, revision: 1 }, maxHp: playerMaxHp(15, 'mage') + 4, hp: 60 });
+  });
+
+  it('换装等待中重连只见旧属性，确认后武器与宝石同时生效，复活才补满，卸装按新上限存档', () => {
+    const pending: Parameters<WorldPersistence['transfer']>[] = [];
+    const { world, id, messages, p } = setup('mage', 10, { save() {}, transfer: (...args) => pending.push(args) });
+    const hp = playerMaxHp(10, 'mage'), mana = maxMana('mage', 10);
+    p.bag.slots[0] = { item: 'mage_staff_1', count: 1, gem: 'gem_red_2' };
+    messages.length = 0;
+    expect(world.equip(id, 'mage_staff_1', 0)).toBe(true);
+    expect(p.maxHp).toBe(hp);
+    expect(messages).toEqual([]);
+    const fresh: ServerMsg[] = [];
+    world.reconnect(id, { send: m => fresh.push(m) }, now);
+    expect(fresh.find(m => m.t === 'attributeState')).toMatchObject({ maxHp: hp, maxMana: mana });
+    expect(fresh.some(m => m.t === 'inv')).toBe(false);
+    fresh.length = 0;
+    pending.shift()![3]('换装', now);
+    expect(fresh.filter(m => m.t === 'attributeState')).toEqual([expect.objectContaining({
+      maxHp: hp + 4, maxMana: mana + 2, equipment: { strength: 2, dexterity: 0, intelligence: 1 }, weaponGem: 'gem_red_2',
+    })]);
+    expect(fresh).toContainEqual({ t: 'manaState', mana: 66.75, maxMana: mana + 2 });
+    expect(p).toMatchObject({ hp: 60, mana: 66.75 });
+    const monster = world.spawnMonster(81.5, 80.5);
+    world['dealDamage'](world['monstersById'].get(monster)!, p, 1000, now);
+    expect(world.getSaveState(id)?.hp).toBe(0);
+    world.tick(p.respawnAt);
+    expect(p).toMatchObject({ hp: hp + 4, mana: mana + 2 });
+    expect(world.unequip(id)).toBe(true);
+    expect(p).toMatchObject({ hp: hp + 4, mana: mana + 2 });
+    expect(pending[0][1]).toMatchObject({ hp, mana, equipment: {} });
+    expect(world.getVitals(id)).toMatchObject({ hp, mana });
+    expect(world.getSaveState(id)).toMatchObject({ hp, mana });
+    pending.shift()![3]('卸装', p.respawnAt + 1);
+    expect(p).toMatchObject({ hp, mana, maxHp: hp });
+    expect(fresh.filter(m => m.t === 'manaState').at(-1)).toEqual({ t: 'manaState', mana, maxMana: mana });
+  });
+
   it('换装回执与加点交错时拒绝旧宝石预览，重新核对后可按永久上限分配', () => {
-    const { world, id, messages, p } = setup('archer', 15);
-    p.attributes = { ...EMPTY_ALLOCATION, dexterity: 11, revision: 1 };
+    const { world, id, messages, p } = setup('archer', 15, undefined, {}, undefined,
+      { ...EMPTY_ALLOCATION, dexterity: 11, revision: 1 });
     p.bag.slots[0] = { item: 'bow_1', count: 1, gem: 'gem_green_1' };
     expect(world.equip(id, 'bow_1', 0, 1)).toBe(true);
+    const expectedEquipment = { strength: 0, dexterity: 1, intelligence: 0 };
     expect(messages).toContainEqual(expect.objectContaining({ t: 'attributeState', weaponGem: 'gem_green_1',
-      remaining: 3, accuracy: 162 }));
+      equipment: expectedEquipment, remaining: 3, accuracy: 162 }));
     world.addAttributes(id, request(0, 1, 0, 1, 1), now);
-    world.addAttributes(id, { ...request(0, 1, 0, 2, 1), expectedGem: 'gem_red_1' }, now);
+    world.addAttributes(id, { ...request(0, 1, 0, 2, 1), expectedGem: 'gem_red_1', expectedEquipment }, now);
     expect(messages.filter(m => m.t === 'attributeError').map(m => m.requestId)).toEqual([1, 2]);
     expect(p.attributes).toMatchObject({ dexterity: 11, revision: 1 });
-    world.addAttributes(id, { ...request(0, 1, 0, 3, 1), expectedGem: 'gem_green_1' }, now);
+    world.addAttributes(id, { ...request(0, 1, 0, 3, 1), expectedGem: 'gem_green_1', expectedEquipment }, now);
     expect(messages).toContainEqual(expect.objectContaining({ t: 'attributeState', requestId: 3, remaining: 2,
-      accuracy: 162, weaponGem: 'gem_green_1' }));
+      accuracy: 162, weaponGem: 'gem_green_1', equipment: { ...expectedEquipment, dexterity: 0 } }));
     expect(p.attributes).toMatchObject({ dexterity: 12, revision: 2 });
     expect(world.unequip(id)).toBe(true);
     world.addAttributes(id, { ...request(1, 0, 0, 4, 2), expectedGem: 'gem_green_1' }, now);
@@ -152,20 +204,41 @@ describe('永久加点', () => {
   });
 
   it('跨级、登录、复活保留分配，未确认的等级不能用于加点', () => {
-    const { world, id, p, messages, profile } = setup('mage', 5);
-    world.addAttributes(id, request(2, 0, 2), now);
+    const { world, id, p, messages, profile } = setup('mage', 5, undefined, { mainHand: 'mage_staff_1', chest: 'cloth_chest_1' });
+    const expectedEquipment = { strength: 1, dexterity: 0, intelligence: 1 };
+    world.addAttributes(id, { ...request(2, 0, 2), expectedEquipment }, now);
     world['addXp'](p, totalXpForLevel(15) - p.xp);
-    world.addAttributes(id, request(1, 0, 0, 2, 1), now);
+    const seen: ServerMsg[] = [];
+    world.join('等待升级', { send: m => seen.push(m) }, now, pos);
+    expect(seen).toContainEqual({ t: 'enter', entities: expect.arrayContaining([
+      expect.objectContaining({ id, level: 5, hp: 60, maxHp: playerMaxHp(5, 'mage') + 6 }),
+    ]) });
+    world.addAttributes(id, { ...request(1, 0, 0, 2, 1), expectedEquipment }, now);
     expect(messages.at(-1)).toMatchObject({ t: 'attributeError' });
     world['publishLevel'](p);
-    expect(messages.at(-1)).toMatchObject({ t: 'attributeState', remaining: 10, level: 15 });
+    const hp = playerMaxHp(15, 'mage') + 6, mana = maxMana('mage', 15) + 6;
+    expect(messages.at(-1)).toMatchObject({ t: 'attributeState', remaining: 10, level: 15, maxHp: hp, maxMana: mana });
     const joined = world.join('保留分配', { send() {} }, now, pos, undefined, {}, null,
       { ...profile, characterId: 90, attributes: p.attributes, xp: p.xp, mana: undefined, respawning: true });
-    expect(world.getPlayer(joined)).toMatchObject({ hp: playerMaxHp(15, 'mage') + 4, mana: maxMana('mage', 15) + 4 });
+    expect(world.getPlayer(joined)).toMatchObject({ hp, mana });
   });
 });
 
 describe('普通攻击命中', () => {
+  it('持弓的敏捷加成能使对怪普攻满命中，卸弓后恢复抽取', () => {
+    let rolls = 0;
+    const { world, id, p, messages } = setup('archer', 20, undefined, { mainHand: 'bow_1' }, () => { rolls++; return .999; });
+    const target = world.spawnMonster(81.5, 80.5, 'demon', 19);
+    world.setTarget(id, target);
+    world.attackInput(id, true, 1);
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'hit', from: id, to: target }));
+    expect(rolls).toBe(0);
+    expect(world.unequip(id)).toBe(true);
+    world.attackInput(id, true, p.nextAttackAt);
+    expect(rolls).toBe(1);
+    expect(messages).toContainEqual(expect.objectContaining({ t: 'attackMiss', id, targetId: target }));
+  });
+
   it.each([
     ['adventurer', undefined], ['adventurer', 'axe_7'], ['knight', 'knight_blade_7'],
     ['archer', 'bow_7'], ['archer', 'pistol_7'], ['mage', 'mage_staff_7'],
@@ -214,8 +287,9 @@ describe('普通攻击命中', () => {
     expect(world.getPlayer(enemy)!.hp).toBeLessThan(playerMaxHp(30, 'mage'));
     world.setTarget(id, m);
     expect(world.useSkill(id, 'fireBolt', 5000)).toBe(true);
-    p.attributes = { ...EMPTY_ALLOCATION, dexterity: 20, revision: 1 };
-    world.attackInput(id, true, 7000);
+    world.addAttributes(id, { ...request(0, 20), expectedEquipment: p.equipmentPoints }, 60000);
+    expect(p.attributes.dexterity).toBe(20);
+    world.attackInput(id, true, 60001);
     expect(calls).toBe(0);
   });
 });

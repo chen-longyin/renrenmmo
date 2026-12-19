@@ -845,8 +845,7 @@ export class Game {
         break;
       case 'attributeState':
         this.hud.setAttributes(msg);
-        this.selfMaxHp = msg.maxHp;
-        this.hud.setHp(this.selfHp, msg.maxHp);
+        this.setSelfMaxHp(msg.maxHp);
         break;
       case 'attributeError':
         this.hud.attributes.error(msg.requestId, msg.text);
@@ -951,12 +950,12 @@ export class Game {
             const gained = msg.level - this.hud.characterLevel;
             if (gained > 0 && !this.selfDead) this.hud.setBanner(`恭喜升至 ${msg.level} 级，获得 ${gained} 点自由属性点。`);
           }
-          this.selfMaxHp = msg.maxHp;
-          this.hud.setHp(this.selfHp, msg.maxHp);
+          this.setSelfMaxHp(msg.maxHp);
         } else {
           const remote = this.remotes.get(msg.id);
           if (remote) {
             remote.maxHp = msg.maxHp;
+            remote.hp = Math.min(remote.hp, msg.maxHp);
             view?.setMaxHp(msg.maxHp, remote.hp);
             if (msg.id === this.selectedId) {
               this.hud.setTargetHp(remote.hp, msg.maxHp);
@@ -1109,7 +1108,6 @@ export class Game {
       // 进入世界，或者死亡后在出生点复活（服务端按“离开再进入”处理）。
       this.selfName = info.name;
       this.selfRestAt = info.restAt ?? null;
-      this.selfMaxHp = info.maxHp;
       this.selfFaction = info.faction;
       this.selfClass = info.classId ?? 'adventurer';
       this.military.setPlayer(this.selfClass, info.level ?? this.hud.characterLevel);
@@ -1151,6 +1149,7 @@ export class Game {
       this.selfView.place(info.x, info.z);
       this.rig.snapTo(info.x, info.z);
       this.hud.show();
+      this.setSelfMaxHp(info.maxHp);
       this.onSelfState(info.x, info.z, info.state, info.hp, info.respawnAt);
       this.skillEffects.track(info.id, this.selfView, info.effects ?? [], this.net.serverNow());
       this.mageEffects.track(info.id, this.selfView, info.effects ?? []);
@@ -1283,6 +1282,14 @@ export class Game {
     this.hud.closePanels();
     this.hud.setExternalPanel(true);
     this.appearanceEditor.open(this.selfName, this.selfAppearance);
+  }
+
+  private setSelfMaxHp(maxHp: number): void {
+    this.selfMaxHp = maxHp;
+    // 可靠上限通知先于快照。只截掉已不可能保留的血量，后续快照再低才是受伤。
+    this.selfHp = Math.min(this.selfHp, maxHp);
+    this.selfView?.setMaxHp(maxHp, this.selfHp);
+    this.hud.setHp(this.selfHp, maxHp);
   }
 
   /** 服务器发来的自己的权威状态。 */

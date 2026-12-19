@@ -69,7 +69,7 @@
 
 v1.5.0 沿用迁移 032。保留累计军功、对战军功、周榜、称号和军需领取记录，不折算功勋，不追补军功。旧版因等级获授列兵但仍为零军功的角色变为未授衔。不符合条件的套装按[退装规则](MILITARY_SETS.md#老角色与回退)退回行囊或待领区。
 
-协议 49 的客户端用 `militaryBoard` 查榜，以携带周一日期的 `claimMilitary` 领取军需，用 `militaryCraft` 在导师处制作军装。所有阵营角色均收到本人的可靠 `militaryStatus`。未授衔时省略 `rank`，`enter` 不携带军衔徽章。列兵仍用编号 0，首次授衔后用 `militaryBadge` 通知已有观察者。迁移 030 新增 `military_events` 和 `military_results`，保留原功勋、角色装备、地图和快照。迁移 031 新增 `supply_rank`，用 `militaryStatus.current.claimedRank` 同步领取时的军衔。迁移 032 将军衔下标扩为 0–15。旧记录缺少这个值时，只显示「本周已领取」，不推测数量。
+协议 50 的客户端用 `militaryBoard` 查榜，以携带周一日期的 `claimMilitary` 领取军需，用 `militaryCraft` 在导师处制作军装。所有阵营角色均收到本人的可靠 `militaryStatus`。未授衔时省略 `rank`，`enter` 不携带军衔徽章。列兵仍用编号 0，首次授衔后用 `militaryBadge` 通知已有观察者。迁移 030 新增 `military_events` 和 `military_results`，保留原功勋、角色装备、地图和快照。迁移 031 新增 `supply_rank`，用 `militaryStatus.current.claimedRank` 同步领取时的军衔。迁移 032 将军衔下标扩为 0–15。旧记录缺少这个值时，只显示「本周已领取」，不推测数量。
 
 军功按服务器事件时间归周，数据库确认后发布。有关联的计分记录按发生顺序写入，普通重试沿用原记录。若宝箱冲突明确撤销了排队中的奖励，后续记录按原顺序重新核对双方 30 分钟间隔、每日两次限额、军衔差、助攻名额和少校前的剩余额度。例如上尉已有 875 军功，连续击败两名上尉，第一笔撤销后第二笔按同衔获得 10 军功，累计 885。
 

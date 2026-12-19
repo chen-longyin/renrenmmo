@@ -1,9 +1,57 @@
 import { describe, expect, it } from 'vitest';
+import { ATTRIBUTE_KEYS, EMPTY_ALLOCATION, ITEM_IDS, ITEMS, prepareEquipFromBag, readBag } from '@mmo/shared';
 import { BagPanel } from '../src/bag';
 import { itemNote } from '../src/ui';
 import { ItemTooltip, buildItemTooltip, equipmentPreview, equipmentSlotTooltipRequest } from '../src/itemTooltip';
 
 describe('物品属性提示数据', () => {
+  it('所有装备的详情和提示都列出非零固定加成，强化与宝石不计入此项', () => {
+    const labels = { strength: '力量', dexterity: '敏捷', intelligence: '智慧' };
+    for (const item of ITEM_IDS) {
+      if (!ITEMS[item].slot) continue;
+      const bonus = ITEMS[item].attributes!;
+      const note = itemNote(item, 10);
+      const { stats } = buildItemTooltip({ item, equipped: true, enhance: 10,
+        gem: ITEMS[item].weapon ? 'gem_red_3' : undefined });
+      const expected = ATTRIBUTE_KEYS.filter(key => bonus[key]).map(key => ({
+        label: labels[key], value: `+${bonus[key]}`,
+      }));
+      expect(stats.filter(row => Object.values(labels).includes(row.label)), item).toEqual(expected);
+      for (const { label, value } of expected) expect(note, item).toContain(`${label} ${value}`);
+    }
+  });
+
+  it('同款武器换宝石按永久加点后的有效总值对比，敏捷满时不显示虚增', () => {
+    const gear = { mainHand: 'bow_1' } as const;
+    const compare = (dexterity: number) => buildItemTooltip({ item: 'bow_1', gem: 'gem_green_3' },
+      gear, 30, {}, {}, 'archer', undefined, 'gem_red_3', { ...EMPTY_ALLOCATION, dexterity });
+    expect(compare(10).comparisons).toEqual([
+      { label: '力量', before: '10', after: '7', delta: '-3', tone: 'bad' },
+      { label: '敏捷', before: '26', after: '27', delta: '+1', tone: 'good' },
+    ]);
+    expect(compare(11).comparisons.map(row => row.label)).toEqual(['力量']);
+    const robe = buildItemTooltip({ item: 'cloth_head_1' }, { mainHand: 'mage_staff_1' },
+      30, {}, {}, 'mage', undefined, 'gem_blue_3', { ...EMPTY_ALLOCATION, intelligence: 2 });
+    expect(robe.comparisons.find(row => row.label === '智慧')).toMatchObject({ before: '21', after: '22' });
+  });
+
+  it('试穿清除互斥主副手，宝石与正式换装一致，卸盾及卸武器的属性都计入变化', () => {
+    const gear = { mainHand: 'blade_1', offHand: 'shield_1' } as const;
+    for (const item of ['shield_3', 'hammer_2', 'scavenger_chest'] as const) {
+      const bag = readBag({}, [{ item, count: 1 }]);
+      const next = prepareEquipFromBag(bag, gear, {}, item, 0, {}, { gem: 'gem_red_2' })!;
+      const preview = equipmentPreview(gear, {}, {}, { item }, 'gem_red_2');
+      expect(preview.equipment).toEqual(next.equipment);
+      expect(preview.gem).toBe(next.socket.gem);
+    }
+    const model = buildItemTooltip({ item: 'shield_3' }, gear, 30, {}, {}, 'knight', undefined,
+      'gem_red_2', EMPTY_ALLOCATION);
+    expect(model.comparisons.find(row => row.label === '力量')).toMatchObject({ before: '15', after: '12' });
+    const weapon = buildItemTooltip({ item: 'hammer_2' }, gear, 30, {}, {}, 'adventurer', undefined,
+      'gem_red_2', EMPTY_ALLOCATION);
+    expect(weapon.comparisons.find(row => row.label === '力量')).toMatchObject({ before: '19', after: '16' });
+  });
+
   it('拾荒者通用装备按当前职业计算减伤，跨职业物品不显示试穿属性', () => {
     const knight = { mainHand: 'knight_blade_1', offHand: 'shield_1', chest: 'plate_chest_1' } as const;
     const model = buildItemTooltip({ item: 'scavenger_chest' }, knight, 25, {}, {}, 'knight');
@@ -138,6 +186,7 @@ describe('物品属性提示数据', () => {
     expect(model.stats).toEqual([
       { label: '宝石孔', value: '空' },
       { label: '职业', value: '战士' },
+      { label: '力量', value: '+1' },
       { label: '攻击力', value: '+21' },
       { label: '攻击间隔', value: '1.1 秒' },
       { label: '双手', value: '占用主手，装备时清空副手' },
