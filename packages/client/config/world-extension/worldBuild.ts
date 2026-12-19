@@ -1,3 +1,4 @@
+import { configuredEnvironment } from './environmentConfig.ts';
 import { configuredSpace } from '../../../shared/config/world-extension/spaceConfig.ts';
 import { selectWorld } from '../../../shared/src/world-extension/worldRegistry.ts';
 
@@ -5,9 +6,11 @@ import { selectWorld } from '../../../shared/src/world-extension/worldRegistry.t
 export function worldBuild(env: NodeJS.ProcessEnv) {
   const { binding, manifest, snapshot } = selectWorld(env.MMO_WORLDS, env.MMO_WORLD);
   const space = configuredSpace(manifest, env.MMO_SPACE);
+  const environment = configuredEnvironment(env.MMO_ENVIRONMENT, !!space);
 
   return {
     define: {
+      'import.meta.env.WORLD_ENVIRONMENT': JSON.stringify(environment),
       'import.meta.env.WORLD_ENTRY': JSON.stringify(binding ? { binding, snapshot, space, seed: manifest.seed, label: manifest.label } : null),
     },
   };

@@ -96,7 +96,7 @@ import { foregroundPlayers, installPlayerModels } from './crowd';
 import type { CrowdMember } from './crowd';
 import type { QualityMode, SpaceAction } from './settings';
 import type { MouseSlot } from './mouseSkills';
-import { WorldScene } from './scene';
+import { WorldScene, type EnvironmentFactory } from './scene';
 import { distanceVolume, HEARING_DISTANCE, inventoryFeedbackDelta, inventorySound } from './sound';
 import type { SoundGroup, SoundPlayer } from './sound';
 import { ValleyAudio, meleeCue, stepCue, rangedImpactCue, SPELL_CUES, region } from './valleyAudio';
@@ -346,6 +346,7 @@ export class Game {
     preparedMap?: GameMap,
     atlases?: MapAtlases,
     terrainData?: TerrainLayerData,
+    environment?: EnvironmentFactory,
   ) {
     // 用服务器下发的种子生成和服务端完全相同的地图。
     const map = preparedMap ?? generateMap(seed);
@@ -362,8 +363,14 @@ export class Game {
       (x, z) => isWalkable(map, x, z) && !villageAt(this.villages, Math.floor(x) + .5, Math.floor(z) + .5),
     );
     this.renderer = createGameRenderer(false);
-    this.world = new WorldScene(map, landscape, this.renderer, nature, terrainData);
-    this.soundtrack = new ValleyAudio(map,this.villages,this.dragonPoint);
+    try {
+      this.world = new WorldScene(map, landscape, this.renderer, nature, terrainData, environment);
+    } catch (error) {
+      this.renderer.dispose();
+      this.renderer.forceContextLoss();
+      throw error;
+    }
+    this.soundtrack = new ValleyAudio(map, this.villages, this.dragonPoint, this.world.environment?.soundscape);
     this.world.footprints.onStep = (x, z, boots, landing) => {
       this.footfall = { cue: stepCue(map, x, z, boots), landing };
     };
@@ -1041,10 +1048,17 @@ export class Game {
     }
   }
 
+  onContextLoss(signal: AbortSignal, lost: () => void): void {
+    this.renderer.domElement.addEventListener('webglcontextlost', lost, { once: true, signal });
+  }
+
   private readonly canvasEvents = new AbortController();
+  private stopped = false;
   stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
     this.strikeSounds.clear();
-    this.sound.leaveWorld();
+    this.sound.leaveWorld(!!this.world.environment);
     this.cancelKeyboard();
     this.autoAttack.reset();
     this.renderer.setAnimationLoop(null);
@@ -2918,7 +2932,8 @@ export class Game {
     this.combatFeedback?.update(this.rig.camera, now, this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight);
     this.skillEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId,
       now < this.attackerUntil ? this.attackerId : 0, this.quality.lowDetail);
-    this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt, this.interactions.sceneryBounds);
+    this.world.update(this.rig.camera, now / 1000, { x: display.x, z: display.z }, dt, this.interactions.sceneryBounds,
+      this.world.environment ? this.net.serverNow() / 1000 : 0);
     this.world.footprints.update(now, this.rig.camera, this.selfName ? this.selfView : null, this.nearbyPlayers);
     const keyboardTravel = ordinaryRun && this.keyboardRunAt !== undefined
       ? Math.hypot(this.local.x - fromX, this.local.z - fromZ) : 0;
@@ -2932,7 +2947,7 @@ export class Game {
     this.hud.setAppearanceAvailability(appearance.available, appearance.note);
 
     this.mageEffects.update(this.net.serverNow(), this.rig.camera, this.selfId, this.selectedId, this.quality.lowDetail, now);
-    this.renderer.render(this.world.scene, this.rig.camera);
+    this.world.render(this.renderer, this.rig.camera);
     this.labels.render(this.world.scene, this.rig.camera);
     this.portraits.queue.update();
 

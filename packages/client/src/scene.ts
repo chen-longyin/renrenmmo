@@ -8,6 +8,9 @@ import type { LandscapeTextures, TerrainLayerData } from './terrain';
 import type { NatureAssets } from './natureAssets';
 import { WorldReflections } from './daylight';
 import { ValleyLight } from './valleyLight';
+import { applyEnvironmentLight, type EnvironmentFactory, type WorldEnvironment } from './world-extension/environment';
+import { FrameFinish } from './world-extension/frameFinish';
+export type { EnvironmentFactory, WorldEnvironment } from './world-extension/environment';
 
 /** 雾从离镜头这么远的地方开始，到这么远时完全盖住。按宽屏下镜头的默认远近定的。 */
 const FOG_NEAR = 37;
@@ -25,11 +28,14 @@ export class WorldScene {
   private high = true;
   private readonly light = new ValleyLight();
   private lastPhase = -Infinity;
+  readonly environment?: WorldEnvironment;
+  private finish?: FrameFinish;
   private readonly landscape: ReturnType<typeof createLandscape>;
   private readonly fog = new THREE.Fog(0, FOG_NEAR, FOG_FAR);
 
   constructor(map: GameMap, textures: LandscapeTextures, renderer: THREE.WebGLRenderer, nature: NatureAssets | null = null,
-    prepared?: TerrainLayerData) {
+    prepared?: TerrainLayerData, environment?: EnvironmentFactory) {
+    if (environment && !map.space) throw new Error('Environment requires a spatial surface');
     this.reflections = new WorldReflections(renderer.extensions, renderer.capabilities.getMaxAnisotropy());
     const scene = this.scene;
     scene.background = this.light.horizon;
@@ -50,10 +56,19 @@ export class WorldScene {
     sun.shadow.radius = 1.65;
     scene.add(sun, sun.target);
 
-    this.landscape = map.space ? spaceSurface(map.space) : createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
+    this.landscape = map.space ? spaceSurface(map.space, environment ? textures : undefined) : createLandscape(map, textures, nature, prepared, this.reflections.surfaces);
     this.footprints = new Footprints(map, this.landscape.layers, this.landscape.reserved, textures.soles);
     if (map.space) {
       scene.add(this.landscape.group, this.footprints.mesh);
+      if (environment) {
+        try {
+          this.environment = environment(map.space);
+        } catch (error) {
+          this.dispose();
+          throw error;
+        }
+        scene.add(this.environment.group);
+      }
       return;
     }
     scene.add(this.landscape.group, createSurroundings(map.size), this.footprints.mesh);
@@ -65,7 +80,7 @@ export class WorldScene {
   }
 
   setDayPhase(phase: number) {
-    if (Math.abs(phase - this.lastPhase) < 100) return;
+    if (this.environment || Math.abs(phase - this.lastPhase) < 100) return;
     this.lastPhase = phase;
     this.light.apply(valleySky(phase));
     this.fog.color.copy(this.light.horizon);
@@ -75,16 +90,29 @@ export class WorldScene {
   get lamps() { return this.light.lamps; }
 
   update(camera: THREE.Camera, seconds: number, local: Point, dt: number,
-    sites?: ReadonlyMap<THREE.Object3D, THREE.Box3>): void {
+    sites?: ReadonlyMap<THREE.Object3D, THREE.Box3>, serverSeconds = seconds): void {
     this.followSun(local.x, local.z);
+    if (this.environment) {
+      this.environment.update(local, serverSeconds, this.reduced);
+      applyEnvironmentLight(this.environment.light, this.light, this.fog, this.scene);
+      this.setViewScale(this.viewScale);
+    }
     this.landscape.update(camera, seconds, local, dt, this.light, sites);
   }
 
+  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    this.finish = FrameFinish.present(renderer, this.scene, camera, this.finish,
+      this.reduced ? undefined : this.environment?.vignette);
+  }
+
   dispose(): void {
+    this.finish?.dispose();
+    this.environment?.dispose();
     this.light.sun.shadow.dispose();
     this.footprints.dispose();
     this.landscape.dispose();
     this.reflections.dispose();
+    if (this.environment) this.scene.clear();
   }
 
   setSurfaceDetail(high: boolean): void {
@@ -110,7 +138,10 @@ export class WorldScene {
    * 竖屏时镜头会按比例拉远（CameraRig.viewScale），雾也要跟着变远，
    * 不然镜头一拉远，整个画面就都罩在雾里了。
    */
+  private viewScale = 1;
   setViewScale(scale: number): void {
+    this.viewScale = scale;
+    scale *= this.environment?.light.haze ?? 1;
     this.fog.near = FOG_NEAR * scale;
     this.fog.far = FOG_FAR * scale;
   }

@@ -233,8 +233,9 @@ export class SoundPlayer {
     this.refresh();
   }
 
-  leaveWorld(): void {
-    this.stopClips();
+  leaveWorld(immediate = false): void {
+    if (immediate) this.stopPlayback();
+    else this.stopClips();
     this.setScene(TITLE);
   }
 

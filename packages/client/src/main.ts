@@ -105,7 +105,7 @@ window.addEventListener('storage', (event) => {
 /** 模型与场景材质一起加载，缺少一项时用对应的默认样式。 */
 async function loadAssets() {
   const [items, landscape, nature, { Game }] = await Promise.all([
-    loadItemAssets(), loadLandscapeTextures(), loadNatureAssets(), import('./game'), characters.load(defaultAppearance('male')),
+    loadItemAssets(), loadLandscapeTextures(), import.meta.env.WORLD_ENVIRONMENT ? null : loadNatureAssets(), import('./game'), characters.load(defaultAppearance('male')),
   ]);
   return { items, landscape, nature, Game };
 }
@@ -198,7 +198,7 @@ function enterWorld(): void {
     if (!active()) return;
     console.error(explanation, error);
     startupFailed = true;
-    net.close();
+    lifetime.leave();
     show('ended', explanation);
   }
 
@@ -244,11 +244,23 @@ function enterWorld(): void {
       assetsPromise = null;
       throw err;
     });
-    void Promise.all([assetsPromise, prepareMap(msg.seed, controller.signal, import.meta.env.WORLD_ENTRY?.space)]).then(([assets, prepared]) => {
+    const environment = import.meta.env.WORLD_ENVIRONMENT
+      ? import('./world-extension/shore').then(({ shore }) => shore(import.meta.env.WORLD_ENVIRONMENT))
+      : undefined;
+    void Promise.all([
+      assetsPromise, prepareMap(msg.seed, controller.signal, import.meta.env.WORLD_ENTRY?.space), environment,
+    ]).then(([assets, prepared, provider]) => {
       if (!active()) return;
       try {
+        if (provider && !prepared.map.space) {
+          failStartup(new Error('Missing ground'), '缺少地图数据，请点「重新进入」加载最新版本。');
+          return;
+        }
         game = new assets.Game(app, net, hud, sound, characters, assets.items, assets.landscape, assets.nature,
-          msg.selfId, msg.seed, settings.quality, prepared.map, prepared.atlases, prepared.terrainData);
+          msg.selfId, msg.seed, settings.quality, prepared.map, prepared.atlases, prepared.terrainData, provider);
+        if (provider) game.onContextLoss(controller.signal, () => {
+          failStartup(new Error('WebGL context lost'), '游戏画面中断，请点「重新进入」恢复场景。');
+        });
         game.setAutoAttack(settings.autoAttack);
         game.setCombatFeedback(settings.combatFeedback);
         game.setSpaceAction(settings.spaceAction);

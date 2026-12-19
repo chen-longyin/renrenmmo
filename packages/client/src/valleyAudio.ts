@@ -94,7 +94,8 @@ export class ValleyAudio {
   private nextCheck = 0;
   private lastForge = -Infinity;
 
-  constructor(private readonly map: GameMap, private readonly villages: Village[], private readonly dragon: Point) {}
+  constructor(private readonly map: GameMap, private readonly villages: Village[], private readonly dragon: Point,
+    private readonly soundscape?: (at: Point) => Soundscape) {}
 
   hit(now: number, pvp: boolean, dragon: boolean): void {
     if (now-this.lastHit >= REGEN_DELAY_MS) this.firstHit = now;
@@ -119,7 +120,7 @@ export class ValleyAudio {
     play: (cue: Cue) => void, burning?:ReadonlySet<string>, night = false): Soundscape | undefined {
     if (now < this.nextCheck) return;
     this.nextCheck = now+250;
-    const area = region(this.map,this.villages,at,burning,night);
+    const area = this.soundscape?.(at) ?? region(this.map,this.villages,at,burning,night);
     if (!this.theme) this.theme = area.theme;
     if (this.candidate !== area.theme) { this.candidate = area.theme; this.changed = now; }
     if (now-this.changed >= 2000) this.theme = area.theme;

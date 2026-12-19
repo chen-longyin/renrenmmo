@@ -1,0 +1,9 @@
+{
+  "provider": "shore",
+  "revision": 1,
+  "hour": 15,
+  "daySeconds": 0,
+  "foliage": true,
+  "ambience": true,
+  "finish": true
+}

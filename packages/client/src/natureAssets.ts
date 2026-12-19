@@ -59,7 +59,7 @@ function preparedMaterial(source: THREE.Material): THREE.Material {
 }
 
 /** 把每个源模型归一到地面原点，运行时只需给高度或障碍物包围盒。 */
-function variant(root: THREE.Object3D, mode: NormalizeMode): NatureVariant {
+export function variant(root: THREE.Object3D, mode: NormalizeMode): NatureVariant {
   root.updateWorldMatrix(true, true);
   const bounds = new THREE.Box3().setFromObject(root);
   const size = bounds.getSize(new THREE.Vector3());
