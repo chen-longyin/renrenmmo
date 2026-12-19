@@ -8,7 +8,7 @@ export type OutfitStyle = 'peasant' | 'ranger' | 'wizard' | 'knight' | 'mail';
 export const BASE_BODY_LAYERS = ['Shirt', 'UpperSleeves', 'LowerSleeves', 'Hands', 'Pants', 'Boots'] as const;
 export type BodyLayer = typeof BASE_BODY_LAYERS[number];
 // 各套胸甲和上衣只替换躯干；完整手臂由 Arms 模块替换，不能随胸甲一起隐藏。
-const COVERED_LAYERS: Partial<Record<EquipSlot, readonly BodyLayer[]>> = {
+export const CLOTHING_COVERS: Partial<Record<EquipSlot, readonly BodyLayer[]>> = {
   chest: ['Shirt'], hands: ['UpperSleeves', 'LowerSleeves', 'Hands'], legs: ['Pants'], feet: ['Boots'],
 };
 
@@ -88,7 +88,7 @@ export function wornModelRef(id: ItemId, model: AvatarModel): WornModelRef | nul
   return {
     file: `${catalog.directory}/${model}_${style}.glb`,
     parts: parts.map(part => `Outfit_${part}`),
-    covers: COVERED_LAYERS[def.slot] ?? [],
+    covers: CLOTHING_COVERS[def.slot] ?? [],
   };
 }
 

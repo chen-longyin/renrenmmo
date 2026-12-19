@@ -42,7 +42,7 @@ const authAttempt = new AuthAttempt();
 const creationRoot = document.getElementById('character-creation') as HTMLElement;
 const menu = new GameMenu(document.querySelector<HTMLDialogElement>('#game-menu')!);
 const hud = new Hud(document.getElementById('hud') as HTMLElement, document.getElementById('banner') as HTMLElement, menu);
-const characters = new CharacterAssets();
+const characters = new CharacterAssets(import.meta.env.WORLD_AVATAR ?? undefined);
 let settings = loadSettings();
 // 声音从登录页就准备着：浏览器要等用户点过、按过键才让出声，登录的那一下正好算数。
 const sound = new SoundPlayer(settings);

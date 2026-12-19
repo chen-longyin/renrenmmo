@@ -42,7 +42,7 @@ export class CharacterPortraits {
   }
 
   private async render({ name, appearance }: PlayerPortraitRequest): Promise<string> {
-    if (!await this.assets.load(appearance) || this.disposed) throw new Error('头像素材暂不可用');
+    if (!await this.assets.loadForPortrait(appearance) || this.disposed) throw new Error('头像素材暂不可用');
     const view = new EntityView({ id: 0, kind: 'player', name, hp: 1, maxHp: 1, appearance }, true, this.assets, {}, this.reflections);
     this.scene.add(view.root);
     try {

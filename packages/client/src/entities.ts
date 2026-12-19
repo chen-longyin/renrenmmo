@@ -24,6 +24,8 @@ import type { ItemAssets, ItemModel } from './drops';
 import { BASE_BODY_LAYERS, npcOutfitRef, wornModelRef } from './equipmentModels';
 import type { BodyLayer } from './equipmentModels';
 import { bestSetGlow, SetGlow } from './setVisuals';
+import type { AvatarSpec } from '../config/world-extension/avatarConfig';
+import { clothingFile, bindClothing, humanRig, showClothing, type ClothingLayer } from './world-extension/worldClothing';
 import { tintOutfitMaterial } from './outfitMaterials';
 import { loadModelSource } from './modelSources';
 import { ModelSubscriptions } from './modelSubscriptions';
@@ -134,7 +136,6 @@ const CLIP_IDLE_VARIANTS = ['Idle_LookAround_Loop', 'Idle_Tired_Loop'];
 const CLIP_TALK = 'Idle_Talking_Loop';
 const CLIP_DRINK = 'Drink';
 /** 模型里右手上挂武器的节点，见 tools/models/build.mjs。 */
-const WEAPON_NODE = 'Weapon_R';
 /**
  * 挥剑动作原本一次要一秒半，比两次攻击的间隔（0.8 秒）长得多。
  * 这里加快播放，并且跳过开头一小段抬手的过程：剑在收到命中消息后大约 0.2 秒砍到，
@@ -241,6 +242,21 @@ async function loadModel(loader: GLTFLoader, file: string): Promise<CharacterMod
 
 /** 体型和发型独立缓存。一个发型可以在多个体型上共用几何体和贴图。 */
 export class CharacterAssets {
+  constructor(readonly style?: AvatarSpec) {}
+
+  async loadForPortrait(appearance: Appearance): Promise<Outfit | null> {
+    if (!this.style) return this.load(appearance);
+    const [body] = await Promise.all([
+      this.load(appearance), this.loadFile(clothingFile(this.style, appearance.model)),
+    ]);
+    return body;
+  }
+
+  watchClothing(model: AvatarModel, install: (source: CharacterModel) => void): (() => void) | undefined {
+    if (!this.style) return;
+    return this.watchFile(clothingFile(this.style, model), source => { if (source) install(source); });
+  }
+
   private readonly loader = new GLTFLoader();
   private readonly pending = new Map<string, Promise<CharacterModel | null>>();
   private readonly ready = new Map<string, CharacterModel>();
@@ -530,6 +546,9 @@ export class EntityView {
   private get reloadMs(): number { return this.weapon ? ITEMS[this.weapon].weapon?.reloadMs ?? PISTOL_RELOAD_MS : PISTOL_RELOAD_MS; }
   private bindPose: THREE.Object3D | null = null;
   private readonly worn = new Map<EquipSlot, WornLayer>();
+  private clothing?: ClothingLayer[];
+  private stopClothing?: () => void;
+  private pendingClothing?: () => void;
   private npcOutfit: WornLayer | null = null;
   private readonly equipmentRequests: Partial<Record<EquipSlot, number>> = {};
   private readonly stopEquipmentLoads: Partial<Record<EquipSlot, (() => void) | undefined>> = {};
@@ -651,6 +670,7 @@ export class EntityView {
 
   setReducedDetail(reduced: boolean): void {
     this.reducedDetail = reduced;
+    if (this.clothing) this.refreshBaseLayers();
     this.enchantEffect?.setReduced(reduced || !this.foreground);
     this.creatureMaterials.setReducedDetail(reduced);
     this.setGlow?.setReduced(reduced);
@@ -659,6 +679,7 @@ export class EntityView {
   setForeground(foreground: boolean): void {
     if (this.foreground === foreground) return;
     this.foreground = foreground;
+    if (this.clothing) this.refreshBaseLayers();
     this.label.element.classList.toggle('crowd-background', !foreground);
     this.label.visible = foreground || !!this.speech?.active;
     this.enchantEffect?.setReduced(this.reducedDetail || !foreground);
@@ -871,9 +892,9 @@ export class EntityView {
       this.model = model;
       this.mountedAppearance = this.appearance;
       this.installHair(outfit);
-      this.weaponSocket = model.getObjectByName(WEAPON_NODE) ?? null;
-      this.pistolSocket = model.getObjectByName('Pistol_R') ?? null;
-      this.shieldSocket = model.getObjectByName('Shield_L') ?? null;
+      this.weaponSocket = model.getObjectByName(humanRig.melee) ?? null;
+      this.pistolSocket = model.getObjectByName(humanRig.pistol) ?? null;
+      this.shieldSocket = model.getObjectByName(humanRig.shieldAndBow) ?? null;
       this.shieldPose = ShieldGripPose.fromModel(model);
       if (this.player) {
         this.professionPose = new ProfessionPose(model);
@@ -885,6 +906,7 @@ export class EntityView {
       this.attachRelicBag();
       this.refreshBaseLayers();
       if (this.npc) this.attachNpcOutfit();
+      if (this.player && this.assets.style) this.attachClothing(model, source, this.assets.style);
       for (const slot of EQUIP_SLOTS) if (this.equipment[slot]) this.attachItem(slot);
 
       const mixer = new THREE.AnimationMixer(model);
@@ -1217,6 +1239,11 @@ export class EntityView {
       install();
       mounted++;
     }
+    if (this.pendingClothing && mounted < limit) {
+      this.pendingClothing();
+      this.pendingClothing = undefined;
+      mounted++;
+    }
     return mounted;
   }
 
@@ -1290,8 +1317,8 @@ export class EntityView {
     weapon.scale.multiplyScalar(handScale(item, bodyScale));
     if (this.weaponKind === 'bow' && this.itemAssets[item]?.held) {
       this.bowRelease = mountBowRelease(weapon);
-      const spine = this.model?.getObjectByName('spine_02');
-      const rest = this.bindPose?.getObjectByName('spine_02');
+      const spine = this.model?.getObjectByName(humanRig.quiver);
+      const rest = this.bindPose?.getObjectByName(humanRig.quiver);
       if (spine && rest) void loadQuiver().then(bag => {
         if (this.disposed || this.weaponObject !== weapon) return;
         rest.getWorldQuaternion(bag.quaternion).invert();
@@ -1367,6 +1394,22 @@ export class EntityView {
     this.worn.set(slot, layer);
     this.refreshBaseLayers();
     this.refreshSetGlow();
+  }
+
+  /** 便装不占装备槽。实际防具完成绑定之后，才按部位替换；卸下时恢复。 */
+  private attachClothing(model: THREE.Object3D, body: CharacterModel, style: AvatarSpec): void {
+    this.stopClothing = this.assets.watchClothing(this.appearance.model, source => {
+      const install = () => {
+        if (this.disposed || this.model !== model || this.clothing) return;
+        const layers = bindClothing(style, body, source.scene,
+          (parts, covers) => this.createSkinnedLayer({ model: source, parts, covers }));
+        if (!layers) return;
+        this.clothing = layers;
+        this.refreshBaseLayers();
+      };
+      if (this.remotePlayer) this.pendingClothing = install;
+      else install();
+    });
   }
 
   private attachNpcOutfit(): void {
@@ -1451,6 +1494,12 @@ export class EntityView {
   private refreshBaseLayers(): void {
     const hidden = new Set([...this.worn.values()].flatMap(worn => worn.covers));
     for (const cover of this.npcOutfit?.covers ?? []) hidden.add(cover);
+    if (this.clothing) {
+      for (const layer of this.clothing) {
+        if (showClothing(layer, this.worn.has(layer.slot), this.foreground && !this.reducedDetail))
+          for (const cover of layer.covers) hidden.add(cover);
+      }
+    }
     for (const { material } of this.ownedMaterials) {
       if (!material.userData.entityOutfit && (BASE_BODY_LAYERS as readonly string[]).includes(material.name)) {
         material.visible = !hidden.has(material.name as BodyLayer);
@@ -1927,6 +1976,10 @@ export class EntityView {
   }
 
   private clearOutfit(): void {
+    this.stopClothing?.();
+    this.stopClothing = undefined;
+    this.pendingClothing = undefined;
+    this.clothing = undefined;
     this.contacts = undefined;
     this.relicBag?.removeFromParent();
     for (const slot of EQUIP_SLOTS) {

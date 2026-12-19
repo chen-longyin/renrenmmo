@@ -43,7 +43,7 @@ export class CharacterEditor {
   private readonly skin = new SkinPicker();
   private readonly preview = new CharacterPreview();
   private faction: Faction = 'stonewatch';
-  private appearance = defaultCreationAppearance();
+  private appearance: ReturnType<typeof defaultCreationAppearance>;
   private name = '';
   private readonly info = element('section', 'profession-card');
   private offer?: ReshapeOffer;
@@ -94,6 +94,7 @@ export class CharacterEditor {
   }
 
   constructor(private readonly root: HTMLElement, private readonly assets: CharacterAssets) {
+    this.appearance = defaultCreationAppearance(assets.style?.starter);
     const cancel = () => this.dismissConfirmation();
     this.confirmation.querySelector<HTMLButtonElement>('#reshape-back')!.onclick = cancel;
     this.confirmation.querySelector<HTMLButtonElement>('.panel-close')!.onclick = cancel;
